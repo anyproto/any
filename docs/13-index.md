@@ -1072,8 +1072,9 @@ texts that fit a loaded function keep landing. When nothing else is
 pending the drain waits, its row in `preparing`, until the child
 reports a function loaded or not used, llama.cpp taking a
 function's texts past the bound, or the path off, the
-child stops or exits, or a minute after the pass began; then it starts
-over from the head of the queue, which sends the texts it left again.
+child stops or exits, or a minute after the pass first reached the end
+of the queue, however long the pass took; then it starts over from the
+head of the queue, which sends the texts it left again.
 The same report heard in the middle of a pass restarts it
 from the head at the next page. No other line of the child does: a
 release and a single failed prediction change nothing for a text that
@@ -1099,9 +1100,9 @@ nothing left behind, where a short page would end the drain, the head
 of the queue is read once more for it. A doc that takes no vector on
 that read either is read past, also when it fills a page by itself, so
 the docs behind it embed, and it waits for the next read of the head. A nudge
-that names no doc (the sweep's, or more than 1,024 docs between two
-looks) has the pass start over instead, no sooner than a minute after
-it began. From the moment a pass starts over on texts left behind, or
+that names no doc (the sweep's), or more than 1,024 docs named between
+two looks, drops the names: the cursor reads those docs when they sort
+past it, and the next pass reads the rest. From the moment a pass starts over on texts left behind, or
 the drain has waited, the row says `preparing` until a vector comes. A drain holds a child with a Core ML path against
 idle retirement from its start delay until it returns. The
 wait for one function is bounded at 10 min from the first document

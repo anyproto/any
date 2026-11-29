@@ -292,34 +292,32 @@ const freshDocsMax = 1024
 
 // freshDocs names the docs that went pending since the embed drain last
 // took them: a drain that has left texts behind embeds these out of
-// turn, without sending the ones it left again. over: there were more
-// than it names, or docs nobody named.
+// turn, without sending the ones it left again.
 type freshDocs struct {
-	mu   sync.Mutex
-	ids  []string
-	over bool
+	mu  sync.Mutex
+	ids []string
 }
 
-// add names docs that went pending; none named = some did, unnamed.
+// add names docs that went pending. None named, or more than it holds:
+// it names none, and those docs wait for the cursor or the next pass.
 func (f *freshDocs) add(ids []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(ids) == 0 || len(f.ids)+len(ids) > freshDocsMax {
-		f.ids, f.over = nil, true
+		f.ids = nil
 		return
 	}
 	f.ids = append(f.ids, ids...)
 }
 
-// take removes and returns up to n of the docs, and whether there were
-// more than are named since the last take or reset.
-func (f *freshDocs) take(n int) (ids []string, over bool) {
+// take removes and returns up to n of the docs.
+func (f *freshDocs) take(n int) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n = min(n, len(f.ids))
-	ids, f.ids = f.ids[:n:n], f.ids[n:]
-	over, f.over = f.over, false
-	return ids, over
+	ids := f.ids[:n:n]
+	f.ids = f.ids[n:]
+	return ids
 }
 
 // any reports whether docs are named.
@@ -332,7 +330,7 @@ func (f *freshDocs) any() bool {
 func (f *freshDocs) reset() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ids, f.over = nil, false
+	f.ids = nil
 }
 
 // nudgeEmbed tells the embed loop that docs went pending: the ones
@@ -921,15 +919,15 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 	left, after := 0, ""
 	var wake <-chan struct{}
 	deferrer, _ := emb.(BulkDeferrer)
-	// passFrom is when the pass began: the docs it leaves are sent again
-	// on the embedder's word, or a period after that. quiet: the row is
-	// not embedding until a vector comes, after a wait or docs left behind.
-	var passFrom time.Time
+	// endedAt is when the pass first reached the end of the queue: the docs
+	// it left are sent again on the embedder's word, or a period after that.
+	// quiet: the row is not embedding until a vector comes, after a wait or
+	// docs left behind.
+	var endedAt time.Time
 	quiet := false
-	// behind: docs went pending that nobody named; they wait for the next
-	// pass. peeked: the last page was of newly pending docs. ended: the
-	// cursor reached the end, and only named docs are read until that pass.
-	behind, peeked, ended := false, false, false
+	// peeked: the last page was of newly pending docs. ended: the cursor
+	// reached the end, and only named docs are read until the next pass.
+	peeked, ended := false, false
 	// deferred are the inputs this pass left without a vector, by doc:
 	// none is sent again in it while its text and title stand, whichever
 	// read finds it. stuck counts the pages in a row, with nothing left
@@ -942,9 +940,8 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 		if quiet = left > 0; quiet {
 			report(EmbedStatus{Phase: EmbedPhasePreparing})
 		}
-		left, after, behind, peeked, ended, passErr = 0, "", false, false, false, nil
+		left, after, peeked, ended, passErr = 0, "", false, false, nil
 		clear(deferred.by)
-		passFrom = time.Now()
 		if deferrer != nil {
 			wake = deferrer.DeferredWake()
 		}
@@ -960,9 +957,11 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 		if left == 0 {
 			return true, nil
 		}
-		ended = true
+		if !ended {
+			ended, endedAt = true, time.Now()
+		}
 		// The period first: named docs that keep coming do not put it off.
-		if time.Since(passFrom) >= w.ix.opts.PendingEvery {
+		if time.Since(endedAt) >= w.ix.opts.PendingEvery {
 			startPass()
 			return false, nil
 		}
@@ -971,7 +970,7 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 		}
 		quiet = true
 		report(EmbedStatus{Phase: EmbedPhasePreparing})
-		timer := time.NewTimer(time.Until(passFrom.Add(w.ix.opts.PendingEvery)))
+		timer := time.NewTimer(time.Until(endedAt.Add(w.ix.opts.PendingEvery)))
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -1042,8 +1041,8 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 			startPass() // what the embedder said while it prepared is old
 		}
 		// With texts left behind, the embedder's word starts the pass over,
-		// and so do docs nobody named, once a period. Named docs get a page
-		// of their own between two from the cursor (docs/13-index.md § Embed loop).
+		// and so does a period from its end. Named docs get a page of their
+		// own between two from the cursor (docs/13-index.md § Embed loop).
 		var ids, texts []string
 		peek, short := false, false
 		if left > 0 {
@@ -1055,17 +1054,12 @@ func (w *spaceWorker) drainRounds(ctx context.Context, delay bool, progress func
 		}
 		// Past its end a pass reads named docs alone, which do not put the
 		// period off.
-		if left > 0 && ended && time.Since(passFrom) >= w.ix.opts.PendingEvery {
+		if left > 0 && ended && time.Since(endedAt) >= w.ix.opts.PendingEvery {
 			startPass()
 		}
 		// Taken only on the turn that embeds them: they keep their order.
 		if left > 0 && (!peeked || ended) {
-			fresh, over := w.fresh.take(batch * conc)
-			behind = behind || over
-			switch {
-			case behind && time.Since(passFrom) >= w.ix.opts.PendingEvery:
-				startPass()
-			case len(fresh) > 0:
+			if fresh := w.fresh.take(batch * conc); len(fresh) > 0 {
 				var err error
 				if ids, texts, err = w.ix.store.PendingByIds(ctx, spaceId, fresh); err != nil {
 					return err

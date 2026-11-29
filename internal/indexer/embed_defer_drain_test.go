@@ -958,6 +958,52 @@ func TestEmbedDrainKeepsThePeriodUnderNamedNudges(t *testing.T) {
 	}
 }
 
+// A pass over a deferred backlog that takes longer than the period is
+// followed by a period's rest: the next pass does not start the moment
+// one ends.
+func TestEmbedDrainRestsAPeriodAfterALongPass(t *testing.T) {
+	const deferred, every, call = 40, 200 * time.Millisecond, 15 * time.Millisecond
+	var texts []string
+	for i := range deferred {
+		texts = append(texts, fmt.Sprintf("long %02d", i))
+	}
+	emb := wakingEmbedder{&deferEmbedder{axisEmbedder: axisEmbedder{dim: 4}, wake: make(chan struct{})}}
+	var mu sync.Mutex
+	var starts []time.Time
+	// Two texts a call, 20 calls a pass: a pass is 300 ms, the period 200 ms.
+	emb.onCall = func(int) {
+		mu.Lock()
+		starts = append(starts, time.Now())
+		mu.Unlock()
+		time.Sleep(call)
+	}
+	w, _, _ := deferDrain(t, emb, every, texts)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.drainPending(ctx) }()
+	const perPass, passes = deferred / 2, 3
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if calls, _ := emb.counts(); calls > perPass*(passes-1) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the drain did not get to its third pass")
+		}
+	}
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	for p := 1; p < passes; p++ {
+		// From the last call of a pass to the first of the next: that call
+		// and the rest after it.
+		if gap := starts[p*perPass].Sub(starts[p*perPass-1]); gap < call+every {
+			t.Fatalf("pass %d started %s after the last call of the one before, want at least the call and a %s period",
+				p+1, gap.Round(time.Millisecond), every)
+		}
+	}
+}
+
 // A newly written text that is itself deferred is sent once, wherever it
 // sorts and whichever read finds it first, and the row does not leave
 // `preparing` for a page that embedded nothing.
