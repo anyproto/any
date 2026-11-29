@@ -112,9 +112,9 @@ CI and release artifacts: `docs/18-ci.md`.
 
 ## Architecture invariants
 
-- **A CLI command that works on server data goes through HTTP.** It
-  never opens the SDK or any-store and never talks to peers; if it needs
-  something, add an endpoint.
+- **The CLI never opens the SDK or any-store and never talks to peers.**
+  A command that works on server data goes through HTTP; if the CLI
+  needs something, add an endpoint.
 - **echo v4, every route under `/v1/`**, with routes grouped per SDK
   section (`docs/02-server.md`).
 - **Endpoints map 1:1 onto SDK methods, and server-facing CLI commands

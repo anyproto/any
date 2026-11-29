@@ -5,7 +5,7 @@ order: 20
 ---
 # CLI
 
-`any` is one binary in two roles: `any run` starts the server, and every subcommand that works on its data is an HTTP call to it. A few work without HTTP: `any init` and `any debug neural-engine` need no server, and `any stop` signals the server that holds the account's instance lock, failing when none does. A command that works on the server's data never opens the SDK or the store itself, so anything it does you can do from `curl`; not every endpoint has a command.
+`any` is one binary in two roles: `any run` starts the server, and every subcommand that works on its data is an HTTP call to it. A few work without HTTP: `any init` and `any debug neural-engine` need no server, and `any stop` signals the server that holds the account's instance lock, failing when none does. The CLI never opens the SDK or any-store, so anything a command does with the server's data you can do from `curl`; not every endpoint has a command.
 
 ## Global flags and exit codes
 
