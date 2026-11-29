@@ -791,6 +791,28 @@ func TestWorkerEmbedder_DeathReportKeepsTheCause(t *testing.T) {
 	}
 }
 
+// The exit wake comes after errDone is closed: a request it wakes finds
+// the child gone, not a stream to write to.
+func TestEmbedChild_ExitWakesAfterErrDone(t *testing.T) {
+	c := &embedChild{stderr: &lineTail{max: workerStderrTail}, errDone: make(chan struct{}), settled: make(chan struct{})}
+	wakes, closed := 0, false
+	c.onStatus = func(exited, _ bool) {
+		if !exited {
+			return
+		}
+		wakes++
+		select {
+		case <-c.errDone:
+			closed = true
+		default:
+		}
+	}
+	c.pumpStderr(strings.NewReader(aneLogPrefix+"starting\n"+aneLogPrefix+"s128 loading\n"), logger.NewNamed("indexer.test"))
+	if wakes != 1 || !closed {
+		t.Fatalf("%d exit wakes, errDone closed at the wake %v; want one, after errDone", wakes, closed)
+	}
+}
+
 func TestLineTail(t *testing.T) {
 	tail := &lineTail{max: 3}
 	for _, l := range []string{"a", "b", "c", "d"} {

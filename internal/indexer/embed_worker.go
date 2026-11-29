@@ -1461,9 +1461,10 @@ func (c *embedChild) readLoop(r *bufio.Reader) {
 // never stop early: an unread pipe fills at 64 KiB and blocks the child
 // mid-decode. Over-long lines are truncated, not fatal.
 func (c *embedChild) pumpStderr(r io.Reader, lg logger.CtxLogger) {
-	defer close(c.errDone)
-	// A child that exits has nothing loading: no text waits for it.
+	// A child that exits has nothing loading: no text waits for it. The
+	// wake comes after errDone, so a request it wakes finds the child gone.
 	defer func() {
+		close(c.errDone)
 		if c.onStatus != nil {
 			c.onStatus(true, true)
 		}
