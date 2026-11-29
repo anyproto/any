@@ -848,7 +848,10 @@ of its own, which the server follows by the child's lines (the preparation from
 `starting` to the first `s<N> loading`, `s<N> ready`, `s<N> not used`
 or `off`, a load from `s<N> loading`, an idle release between `s<N>
 releasing` and `s<N> released`): it died in Core ML, and the next child
-runs without the Neural Engine. The GPU is never charged for an idle
+runs without the Neural Engine. A child that prints no `s<N> loading`
+and no `s<N> releasing` line (one from another build) has only its
+preparation followed, so a death in a later load or in a release is
+found idle. The GPU is never charged for an idle
 death. A child that a request finds already ended is reaped the same
 way: it ended between frames, and the request spawns its own child at
 once, with the runtimes as that reap left them. A request that cannot be written to its child
@@ -1013,7 +1016,10 @@ minutes after its last use; idle retirement of the child releases all of
 them. Functions asked for while another loads are loaded smallest
 first; a load in flight is not interrupted, so a function asked for
 behind a longer one's first load waits that load out. When the smallest
-function is not used, the smallest that is stays loaded in its place. A load opens the function and has it predict four texts: two
+function is not used, the smallest one that is used is kept from release
+once it has loaded, but nothing loads it in that one's place: it loads
+on the first text that needs it, a query included, and queries go to
+llama.cpp until it has loaded. A load opens the function and has it predict four texts: two
 short ones of one length with different tokens, and two of its full
 length that differ in their second half. Each output must be a unit
 vector and no two may be alike
