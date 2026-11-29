@@ -83,7 +83,7 @@ func TestStatusAndInit_FailedWrite(t *testing.T) {
 
 	ic := newInitCmd()
 	ic.SetOut(w)
-	if err := printInitResult(ic, "Aone", true); err == nil || exitCode(err) != 1 {
+	if err := printInitResult(ic, "Aone", true, false); err == nil || exitCode(err) != 1 {
 		t.Fatalf("init's result to a closed pipe = %v, want an error that exits 1", err)
 	}
 }
@@ -105,8 +105,9 @@ func TestInit_RecoveryPhraseFailedWrite(t *testing.T) {
 	ic.SetErr(failingWriter{})
 	var out bytes.Buffer
 	ic.SetOut(&out)
-	wallet := filepath.Join(t.TempDir(), "wallet.key")
-	err = initWallet(ic, wallet, "", phrase, auth.DefaultAccountIndex, true)
+	dir := t.TempDir()
+	wallet := filepath.Join(dir, "wallet.key")
+	err = initWallet(ic, dir, wallet, "", phrase, auth.DefaultAccountIndex, true)
 	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "wallet was created") {
 		t.Fatalf("init with its phrase unwritten = %v, want an error that exits 1 and names the created wallet", err)
 	}
