@@ -795,14 +795,18 @@ func TestInstallDir_FromAnotherVolume(t *testing.T) {
 	}
 }
 
-// A compile on another volume that cannot be renamed to a temporary stage is
-// removed, not copied from a name a stop mid-copy would strand; the install
-// fails unless another process installed the compiled model meanwhile.
-func TestInstallDir_NoStageForTheCopy(t *testing.T) {
+// A compile that can be renamed neither beside the model nor to a stage in
+// the temporary directory, both on other volumes, is copied straight from
+// where Core ML put it and then removed; a model another process installed
+// meanwhile is kept.
+func TestInstallDir_CopiesStraightFromTheCompileWithNoStage(t *testing.T) {
 	for _, installed := range []bool{false, true} {
-		root, tmp := t.TempDir(), t.TempDir()
-		src := filepath.Join(tmp, "compiled")
+		root, tmp, out := t.TempDir(), t.TempDir(), t.TempDir()
+		src := filepath.Join(out, "compiled")
 		if err := os.MkdirAll(filepath.Join(src, "weights"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, "weights", "weight.bin"), []byte("w"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		dst := filepath.Join(root, "model.mlmodelc")
@@ -817,14 +821,13 @@ func TestInstallDir_NoStageForTheCopy(t *testing.T) {
 		}
 		err := installDir(src, dst, tmp)
 		renameDir = rename
-		if installed != (err == nil) {
+		if err != nil {
 			t.Fatalf("another install %v: the install with no stage to copy from returned %v", installed, err)
 		}
-		left := map[string]int{root: 0, tmp: 0}
-		if installed {
-			left[root] = 1 // the model
+		if b, err := os.ReadFile(filepath.Join(dst, "weights", "weight.bin")); installed == (err == nil) || !installed && string(b) != "w" {
+			t.Fatalf("another install %v: the compile's file in the model: %q, %v", installed, b, err)
 		}
-		for dir, want := range left {
+		for dir, want := range map[string]int{root: 1, tmp: 0, out: 0} {
 			if entries, _ := os.ReadDir(dir); len(entries) != want {
 				t.Fatalf("another install %v: %d entries left in %s, want %d", installed, len(entries), dir, want)
 			}

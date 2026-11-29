@@ -883,7 +883,8 @@ var renameDir = os.Rename
 
 // installDir moves directory src to dst, which appears whole or not at
 // all; a dst another process installed meanwhile is kept. A src on another
-// volume is copied from a stage in tempDir that removeStaleStages sweeps.
+// volume is copied from a stage in tempDir that removeStaleStages sweeps,
+// or from src itself when tempDir is not on src's volume either.
 func installDir(src, dst, tempDir string) error {
 	if tempDir == "" {
 		tempDir = os.TempDir()
@@ -891,17 +892,15 @@ func installDir(src, dst, tempDir string) error {
 	stage := stagePath(dst, os.Getpid())
 	_ = os.RemoveAll(stage)
 	if err := renameDir(src, stage); err != nil {
-		// src can sit on another volume: Core ML compiles into the system
-		// temporary directory. It is copied only from a name there that the
-		// sweep knows, so a stop mid-copy strands nothing.
+		// src can sit on another volume: Core ML compiles into the user's
+		// temporary directory, whatever TMPDIR says. A name in tempDir that
+		// the sweep knows is copied from instead, when src can move there.
 		if held := filepath.Join(tempDir, filepath.Base(stage)); held != src {
 			_ = os.RemoveAll(held)
-			if err := renameDir(src, held); err != nil {
-				_ = os.RemoveAll(src)
-				return installedMeanwhile(dst, err)
+			if renameDir(src, held) == nil {
+				src = held
+				_ = os.Chtimes(held, time.Time{}, time.Now()) // its age counts from here
 			}
-			src = held
-			_ = os.Chtimes(held, time.Time{}, time.Now()) // its age counts from here
 		}
 		err := os.CopyFS(stage, os.DirFS(src))
 		_ = os.RemoveAll(src)

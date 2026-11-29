@@ -992,11 +992,13 @@ not apply to the package. With `index.local.modelPath` nothing is
 downloaded and a package already in the models dir is used. The child
 checks the files against their checksums and compiles the package once
 into `<name>-<digest>.mlmodelc` beside it. Core ML compiles into the
-system temporary directory; when the models dir is on another volume,
-the compile is renamed there to a staging name with the child's pid and
-copied from it, and a compile that cannot be renamed is removed and not
-installed. A staging directory, there or beside the compiled model,
-that a child stopped mid-install left behind is removed by a later
+user's temporary directory, whatever `TMPDIR` says. When the models dir
+is on another volume, the compile is renamed to a staging name with the
+child's pid in the directory `TMPDIR` names (else `/tmp`) and copied
+from there; when that directory is not on the compile's volume either,
+the compile is copied straight from Core ML's output, which a child
+stopped mid-copy leaves behind. A staging directory, in that temporary
+directory or beside the compiled model, that a child stopped mid-install left behind is removed by a later
 preparation once it is an hour old and no process has its pid; a file
 or a link under a staging name is left alone. A compile, a rename or a
 copy that fails after another child installed the compiled model leaves
