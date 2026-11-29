@@ -838,22 +838,23 @@ with a Core ML path is also kept under a drain, from its start delay
 until it returns. A load the stop cuts short is asked for again by the
 next text that needs its function. The timer reaps a child it finds
 dead before it looks at a hold or the idle time, so one that died under
-a drain is reaped at the timer's next turn, not by the next request.
-Nothing was asked of an idle child,
-so one the timer finds dead is reaped with no demotion and no restart
-backoff, whether its Neural Engine path was on or off. The one
-exception is a child found dead inside a Core ML call of its own, which
-the server follows by the child's lines (the preparation from
+a drain is reaped at the timer's next turn at the latest; its exit
+wakes a drain that waits for deferred texts, whose next frame finds the
+child first. Nothing was asked of an idle child, so one found dead, by
+the timer or by a request, is reaped with no restart backoff, and with
+no demotion whether its Neural Engine path was on or off. The one
+exception to the demotion is a child found dead inside a Core ML call
+of its own, which the server follows by the child's lines (the preparation from
 `starting` to the first `s<N> loading`, `s<N> ready`, `s<N> not used`
 or `off`, a load from `s<N> loading`, an idle release between `s<N>
 releasing` and `s<N> released`): it died in Core ML, and the next child
 runs without the Neural Engine. The GPU is never charged for an idle
 death. A child that a request finds already ended is reaped the same
-way: it ended between frames, and the request spawns its own child,
-with the runtimes as that reap left them. A request that cannot be written to its child
+way: it ended between frames, and the request spawns its own child at
+once, with the runtimes as that reap left them. A request that cannot be written to its child
 was never asked of it either: the child is reaped the same way, that
 request fails as embedder-unavailable, and the next one spawns the
-child. A death that cost no runtime sets no backoff. A thread-count
+child. Only a death under a request sets the restart backoff. A thread-count
 change (`SetThreads`) and a spec that moved on stop a child as well.
 The stop
 holds the slot: a request that arrives meanwhile waits for it and spawns

@@ -711,19 +711,16 @@ func TestWorkerEmbedder_UnwrittenRequestChargesNoRuntime(t *testing.T) {
 	}
 }
 
-// The child that replaces one found dead inside a Core ML call starts
-// without the Neural Engine, also when the restart wait is over by the
-// time it is spawned.
-func TestWorkerEmbedder_ReplacementOfADeathInCoreMLRunsWithoutIt(t *testing.T) {
+// A request that finds its child dead inside a Core ML call spawns the
+// replacement at once, and the replacement starts without the Neural
+// Engine, on the GPU.
+func TestWorkerEmbedder_RequestReplacesADeathInCoreMLAtOnce(t *testing.T) {
 	h := &helperSpawner{modes: []string{"ok"}, env: []string{"ANY_EMBED_WORKER_ANE=loading", "ANY_EMBED_WORKER_MODEL_DEVICE=Vulkan0 (Test GPU)"}}
 	w := newTestWorker(t, h, -1)
 	w.mu.Lock()
 	w.spec.coremlDir = filepath.Join(t.TempDir(), "eg2.mlpackage")
 	w.mu.Unlock()
 	w.idleTimeout = time.Hour
-	// Every look at the clock is a minute on: past any restart wait.
-	clock := time.Now()
-	w.now = func() time.Time { clock = clock.Add(time.Minute); return clock }
 	ctx := context.Background()
 	if _, err := w.EmbedDocs(ctx, []string{"a"}); err != nil {
 		t.Fatal(err)
@@ -741,11 +738,51 @@ func TestWorkerEmbedder_ReplacementOfADeathInCoreMLRunsWithoutIt(t *testing.T) {
 	}
 	recvWithin(t, "stderr EOF of the killed child", c.errDone)
 	if _, err := w.EmbedQuery(ctx, "q"); err != nil {
-		t.Fatalf("the query after the death: %v", err)
+		t.Fatalf("the query after the death did not spawn its own child: %v", err)
 	}
 	if specs := h.specsCopy(); len(specs) != 2 || specs[1].coremlDir != "" || specs[1].gpuLayers == 0 {
 		t.Fatalf("spawned %d children, the last with core ml %q and gpu layers %d; want it without core ml, on the gpu",
 			len(specs), specs[len(specs)-1].coremlDir, specs[len(specs)-1].gpuLayers)
+	}
+}
+
+// A drain waiting for a deferred text is woken by its child's death
+// inside a Core ML load: its next frame spawns a child without the Neural
+// Engine, which embeds the text, and the drain ends without an error.
+func TestWorkerEmbedder_DrainWokenByADeathInCoreMLGoesOn(t *testing.T) {
+	h := &helperSpawner{modes: []string{"ok"}, env: []string{"ANY_EMBED_WORKER_ANE=loading", "ANY_EMBED_WORKER_DEFER=long"}}
+	w := newTestWorker(t, h, 0)
+	w.mu.Lock()
+	w.spec.coremlDir = filepath.Join(t.TempDir(), "eg2.mlpackage")
+	w.mu.Unlock()
+	w.bulkWait = 100 * time.Millisecond // the first function never settles in this mode
+	sw, st, _ := deferDrain(t, w, time.Hour, []string{"long one", "short"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sw.drainPending(ctx) }()
+	waitPending(t, st, 1) // the short text landed, the long one waits
+	_ = w.slot.acquire(ctx, false)
+	c := w.child
+	w.slot.release(false)
+	for deadline := time.Now().Add(10 * time.Second); c.calls.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child's load never showed")
+		}
+	}
+	// The replacement defers nothing, as a child without Core ML.
+	h.mu.Lock()
+	h.env = []string{"ANY_EMBED_WORKER_ANE=loading"}
+	h.mu.Unlock()
+	if err := c.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := recvWithin(t, "the drain's return after the death", done); err != nil {
+		t.Fatalf("the drain woken by the death failed: %v", err)
+	}
+	waitPending(t, st, 0)
+	if specs := h.specsCopy(); len(specs) != 2 || specs[1].coremlDir != "" {
+		t.Fatalf("spawned %d children, the last with core ml %q; want a replacement without it", len(specs), specs[len(specs)-1].coremlDir)
 	}
 }
 
@@ -802,9 +839,9 @@ func idleDeath(t *testing.T, mode string, hold bool) idleCost {
 	return cost
 }
 
-// An idle child found dead costs neither runtime nor a backoff, its path
-// on or off, unless it died inside a Core ML call of its own: that costs
-// the Neural Engine path, never the GPU.
+// An idle child found dead costs no backoff and neither runtime, its
+// path on or off, unless it died inside a Core ML call of its own: that
+// costs the Neural Engine path, never the GPU.
 func TestWorkerEmbedder_IdleDeathCostsNoRuntime(t *testing.T) {
 	for mode, charged := range map[string]bool{
 		"off":             false, // the path was off
@@ -815,7 +852,7 @@ func TestWorkerEmbedder_IdleDeathCostsNoRuntime(t *testing.T) {
 		"earliercached":   false, // an earlier release's child, its first function loaded
 		"earliercompiled": true,  // an earlier release's child, inside its first load
 	} {
-		if got, want := idleDeath(t, mode, false), (idleCost{coremlOff: charged, backoff: charged, foundDead: !charged}); got != want {
+		if got, want := idleDeath(t, mode, false), (idleCost{coremlOff: charged, foundDead: !charged}); got != want {
 			t.Errorf("%s: %+v, want %+v", mode, got, want)
 		}
 	}
@@ -830,11 +867,10 @@ func TestWorkerEmbedder_IdleDeathWithoutCoreMLKeepsTheGPU(t *testing.T) {
 }
 
 // A child that died while a drain holds it is reaped at the idle timer's
-// next turn, its death charged as any idle death: the restart wait runs
-// from there, not from the next search.
+// next turn, its death charged as any idle death.
 func TestWorkerEmbedder_IdleDeathUnderAHold(t *testing.T) {
 	for mode, charged := range map[string]bool{"loaded": false, "loading": true} {
-		if got, want := idleDeath(t, mode, true), (idleCost{coremlOff: charged, backoff: charged, foundDead: !charged}); got != want {
+		if got, want := idleDeath(t, mode, true), (idleCost{coremlOff: charged, foundDead: !charged}); got != want {
 			t.Errorf("%s: %+v, want %+v", mode, got, want)
 		}
 	}

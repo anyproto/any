@@ -1006,9 +1006,10 @@ const (
 func (w *workerEmbedder) failChild(cause error) { w.reapChild(cause, diedInFrame) }
 
 // reapChild is failChild for a child found in the state how names. One
-// found dead while idle had nothing asked of it: it costs neither
-// runtime, unless it died inside a Core ML call of its own (aneCalls),
-// which costs the Neural Engine path. Caller holds the slot.
+// found dead while idle had nothing asked of it: it costs no restart
+// backoff and neither runtime, unless it died inside a Core ML call of
+// its own (aneCalls), which costs the Neural Engine path. Caller holds
+// the slot.
 func (w *workerEmbedder) reapChild(cause error, how int) {
 	if w.closing.Load() {
 		w.stopChild(false)
@@ -1038,7 +1039,11 @@ func (w *workerEmbedder) reapChild(cause error, how int) {
 		w.lg.Warn("local embedder child found dead while idle", fields...)
 		return
 	}
-	w.penalize()
+	// A request that finds a child dead in Core ML spawns its replacement,
+	// which runs without it: only a death under a request puts it off.
+	if how != diedIdle {
+		w.penalize()
+	}
 	w.mu.Lock()
 	// One runtime per death, the Neural Engine path first once the
 	// child used Core ML: the death does not say which of the two
@@ -1283,7 +1288,7 @@ func (w *workerEmbedder) retireIdle() {
 		return
 	}
 	// One that ended by itself, with nothing asked of it, is reaped now,
-	// under a hold too: its restart backoff runs from here.
+	// under a hold too.
 	select {
 	case <-w.child.errDone:
 		w.reapChild(errors.New("embedder child exited"), diedIdle)
