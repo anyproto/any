@@ -280,8 +280,8 @@ type Index struct {
 	// safe but pointless). See docs/13-index.md.
 	EmbedBatch       int `yaml:"embedBatch"`
 	EmbedConcurrency int `yaml:"embedConcurrency"`
-	// EmbedStartDelay is the least time after boot before the local
-	// embedder embeds a document ("0" = none; default 2m). Searches and
+	// EmbedStartDelay is the least time after the account opens before the
+	// local embedder embeds a document ("0" = none; default 2m). Searches and
 	// HTTP embedders are not delayed (docs/13-index.md § Embed loop).
 	EmbedStartDelay string      `yaml:"embedStartDelay"`
 	Ollama          IndexOllama `yaml:"ollama"`

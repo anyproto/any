@@ -650,7 +650,8 @@ index is FTS-only.
 
 With the local embedder (`local`, and `auto` without a key) a drain
 that finds texts pending waits until `index.embedStartDelay` after the
-account boots, 2 min by default: the first minutes are left to sync,
+account opens, 2 min by default (a login on a device that holds nothing
+of the account opens after its first sync, `02-server.md` § Startup): the first minutes are left to sync,
 the full-text pass and the client's startup. Its process row says
 `waiting` meanwhile (`22-processes.md` § Internal producers). Nothing
 embeds under the delay. Where the Neural Engine path is planned and its
@@ -881,10 +882,12 @@ model discovery and the downloads all stay in the server. What it
 writes is in the model cache: the compiled Core ML model (§ Neural
 Engine).
 
-**Failure handling.** A dead child, a desynchronized stream, or a frame
-that outlives `index.local.requestTimeout` (default 3 min) kills the
-child and fails the round; the next round respawns behind an exponential
-backoff (1 s → 1 min). The timeout exists because a wedged GPU stops
+**Failure handling.** A child that dies under a frame, a desynchronized
+stream, or a frame that outlives `index.local.requestTimeout` (default
+3 min) kills the child and fails the round; the next round respawns
+behind an exponential backoff (1 s → 1 min). A child found dead between
+frames is reaped as § Idle retirement says, with no backoff. The
+timeout exists because a wedged GPU stops
 answering rather than failing; it counts as a fault and demotes the GPU
 (below). An error *frame* is not a fault — the child stays. The child's
 stderr is logged, llama.cpp's error lines included (under `llama.cpp: `),
@@ -1020,8 +1023,9 @@ first; a load in flight is not interrupted, so a function asked for
 behind a longer one's first load waits that load out. When the smallest
 function is not used, the smallest one that is used is kept from release
 once it has loaded, but nothing loads it in that one's place: it loads
-on the first text that needs it, a query included, and queries go to
-llama.cpp until it has loaded. A load opens the function and has it predict four texts: two
+on the first text that needs it, a query included, and until it has
+loaded a query runs on a larger loaded function that holds it, else on
+llama.cpp. A load opens the function and has it predict four texts: two
 short ones of one length with different tokens, and two of its full
 length that differ in their second half. Each output must be a unit
 vector and no two may be alike
