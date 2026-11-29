@@ -67,6 +67,10 @@ func runEmbedHelper(mode string) int {
 			gpu = v
 		}
 		threads, _ := strconv.Atoi(os.Getenv("ANY_EVAL_LOCAL_THREADS"))
+		// ANY_EMBED_WORKER_ORPHAN_GRACE shortens the wait after stdin ends.
+		if d, err := time.ParseDuration(os.Getenv("ANY_EMBED_WORKER_ORPHAN_GRACE")); err == nil {
+			workerOrphanGrace = d
+		}
 		cfg := EmbedWorkerConfig{
 			ModelPath: os.Getenv("ANY_EVAL_LOCAL_MODEL"),
 			LibDir:    os.Getenv("ANY_EVAL_LOCAL_LIBDIR"),
