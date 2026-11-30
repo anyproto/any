@@ -265,8 +265,8 @@ sdk.store_corrupt                # 500 — the account's SDK store (sdk.db) has 
 
 storage.no_space                 # 507 — the device has no disk space left: POST /v1/auth could not create the account dir, write the device key or open a store; free space and retry
 
-network.unreachable              # 503 — a call that needs an answer from the any-sync network reached no coordinator or node: POST …/retry-push, GET …/children, the /v1/children/:childId routes, and DELETE /v1/spaces/:spaceId on an organization this account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete (not reached, none within five seconds, or a failure); nothing was changed, retry when the network is back
-server.unavailable               # 503 — request cancelled / engine tearing down; POST …/invites, …/guest-key or …/acl/add whose 20 seconds ran out after the wait for the space's first push
+network.unreachable              # 503 — a call that needs an answer from the any-sync network reached no coordinator or node: POST …/retry-push, GET …/children, the /v1/children/:childId routes, and DELETE /v1/spaces/:spaceId on an organization this account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete (not reached, none within five seconds, or a failure); nothing was changed, retry when the network is back. Also POST …/invites, …/guest-key and …/acl/add when no coordinator or node could be reached
+server.unavailable               # 503 — request cancelled / engine tearing down; POST …/invites, …/guest-key or …/acl/add when a request that publishes the record is not answered within 30 seconds (the record may stand)
 server.internal                  # 500 — the embedded usecase catalog failed to compile (catalog routes, and every write the catalog handles gate: type and collection create, a bundle install, an xkey rename)
 internal                         # 500 — catch-all
 ```

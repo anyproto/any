@@ -10,6 +10,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	anynet "github.com/anyproto/any-sync/net"
 
 	"github.com/anyproto/any/internal/api"
 )
@@ -167,10 +168,11 @@ func aclIdentityOpError(c echo.Context, err error, field string, details map[str
 	return aclOpError(c, err, details)
 }
 
-// shareTimeout bounds the SDK call of a route that shares a space
-// (invite create, guest key, direct add). The SDK's own wait for the
-// space's first push, 35 s, outlasts the 30 s request timeout of the CLI
-// and of the Go client.
+// shareTimeout bounds the wait for the space's first push on a route
+// that shares a space (invite create, guest key, direct add): the SDK
+// ends that wait with the caller's context, and nothing after it. Its
+// own wait, 35 s, outlasts the 30 s request timeout of the CLI and of
+// the Go client.
 var shareTimeout = 20 * time.Second
 
 // firstPushRetryAfter is the Retry-After, in seconds, of 409
@@ -189,11 +191,15 @@ func shareContext(c echo.Context) (context.Context, context.CancelFunc) {
 // a call that takes none.
 func shareOpError(c echo.Context, err error, field string, details map[string]any) error {
 	// The wait for the space's first push ran out: the SDK's own, or the
-	// call's time during it. Time that runs out in a later step is the
-	// context error alone.
+	// call's time during it.
 	if errors.Is(err, space.ErrSpaceUnknown) {
 		c.Response().Header().Set(echo.HeaderRetryAfter, firstPushRetryAfter)
 		return spaceNotPushedError(c, details)
+	}
+	// No coordinator or node could be reached.
+	if errors.Is(err, anynet.ErrUnableToConnect) {
+		return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
+			"the network could not be reached", details)
 	}
 	if field != "" {
 		return aclIdentityOpError(c, err, field, details)

@@ -155,7 +155,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 // aclAdd handles POST /v1/spaces/:spaceId/acl/add.
 //
 //	@Summary	Add members directly (bypasses invite flow)
-//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.
+//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request.
 //	@Tags		acl
 //	@Accept		json
 //	@Param		spaceId	path	string			true	"Space ID"
@@ -166,7 +166,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion"
 //	@Header		409	{integer}	Retry-After		"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500	{object}	api.ErrorEnvelope
-//	@Failure	503	{object}	api.ErrorEnvelope	"server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
 //	@Router		/spaces/{spaceId}/acl/add [post]
 func (d *deps) aclAdd(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAddRequest](c, "")

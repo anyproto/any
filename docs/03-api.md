@@ -5215,11 +5215,20 @@ network by itself. Repeat the call after that time. A child the
 coordinator refused is not waited for: the mint and a direct add answer
 the code of its refusal (§ Child spaces).
 
-`409 space.not_pushed` is for time that runs out in that wait. A call
-whose 20 seconds run out in a later step, with the space on the
-network, answers `503 server.unavailable`. Either answer comes within
-the default request timeout of the CLI (`--timeout`) and of the Go
-client (`internal/client`), 30 seconds.
+The 20 seconds bound that wait and nothing after it, so
+`409 space.not_pushed` comes within the default request timeout of the
+CLI (`--timeout`) and of the Go client (`internal/client`), 30 seconds.
+Once the space is on the network the call runs to its end, whatever
+becomes of the request: a record that is published gets its key stored
+and its accounts notified. Each request that publishes has 30 seconds
+of its own. One the network does not answer in that time fails the call
+with `503 server.unavailable`, and a record that did land then stands
+without its key or its notifications: an invite with a token nobody
+holds, for which the next mint is `409 invite.duplicate` until it is
+revoked, or an added account that is a member and was not notified.
+
+With no coordinator or node in reach the three answer
+`503 network.unreachable`.
 
 Owners share the token out-of-band; joiners pass it back verbatim:
 

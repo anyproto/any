@@ -17,6 +17,7 @@ import (
 
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/coordinator/coordinatorproto"
+	anynet "github.com/anyproto/any-sync/net"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
@@ -967,12 +968,14 @@ func TestShareOpError_Mapping(t *testing.T) {
 	}
 }
 
-// A share call that runs out of its own time in the wait for the first
-// push answers as the SDK's own wait does: the SDK returns
-// ErrSpaceUnknown with the context error in the chain. Time that runs
-// out in a later step is the context error alone, and 503 with no
-// Retry-After. The errors are shaped as the SDK returns them.
-func TestShareOpError_Timeout(t *testing.T) {
+// A share call whose own time ends its wait for the first push answers
+// as the SDK's own wait does: the SDK returns ErrSpaceUnknown with the
+// context error in the chain. Past the wait the call's time cuts
+// nothing: a request that publishes has its own 30 seconds, and one
+// that is not answered is 503 with no Retry-After. A network that
+// cannot be reached is 503 network.unreachable, in the wait and past
+// it. The errors are shaped as the SDK returns them.
+func TestShareOpError_WaitAndNetwork(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		err       error
@@ -982,12 +985,14 @@ func TestShareOpError_Timeout(t *testing.T) {
 	}{
 		{"the wait for the first push", fmt.Errorf("acl: make shareable: %w: %w", space.ErrSpaceUnknown, context.DeadlineExceeded),
 			http.StatusConflict, "space.not_pushed", "30"},
-		{"the invite record", fmt.Errorf("acl: publish invite: %w", context.DeadlineExceeded),
+		{"an invite record not answered", fmt.Errorf("acl: publish invite: %w", context.DeadlineExceeded),
 			http.StatusServiceUnavailable, "server.unavailable", ""},
-		{"the guest account record", fmt.Errorf("acl: add guest account: %w", context.DeadlineExceeded),
+		{"a guest account record not answered", fmt.Errorf("acl: add guest account: %w", context.DeadlineExceeded),
 			http.StatusServiceUnavailable, "server.unavailable", ""},
-		{"the wait for the ACL log of a direct add", context.DeadlineExceeded,
-			http.StatusServiceUnavailable, "server.unavailable", ""},
+		{"no coordinator in reach", fmt.Errorf("acl: make shareable: %w", anynet.ErrUnableToConnect),
+			http.StatusServiceUnavailable, "network.unreachable", ""},
+		{"no node in reach for the record", fmt.Errorf("acl: publish invite: %w", anynet.ErrUnableToConnect),
+			http.StatusServiceUnavailable, "network.unreachable", ""},
 	} {
 		for _, field := range []string{"", "accounts"} {
 			rec, env := mapErrorReply(t, func(c echo.Context) error {
@@ -1003,9 +1008,47 @@ func TestShareOpError_Timeout(t *testing.T) {
 	}
 }
 
-// The routes that share a space give the SDK call shareTimeout: on a
-// network that never answers each replies once that time is over, and
-// not with 409 space.not_pushed, which no coordinator has said.
+// shareRoutes is the three routes that share the space id, with a body
+// that passes their own checks.
+func shareRoutes(t *testing.T, id string) []struct{ name, path, body string } {
+	t.Helper()
+	return []struct{ name, path, body string }{
+		{"invite create", "/v1/spaces/" + id + "/invites", ""},
+		{"guest key", "/v1/spaces/" + id + "/guest-key", ""},
+		{"direct add", "/v1/spaces/" + id + "/acl/add", fmt.Sprintf(`{"accounts":[{"identity":%q,"permission":"reader"}]}`, newIdentity(t))},
+	}
+}
+
+// expectUnreachable asserts 503 network.unreachable with the space
+// named and no Retry-After.
+func expectUnreachable(t *testing.T, what, id string, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	var env api.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("%s: %v: %s", what, err, rec.Body.String())
+	}
+	if rec.Code != http.StatusServiceUnavailable || env.Error.Code != "network.unreachable" || env.Error.Details["spaceId"] != id {
+		t.Errorf("%s: %d %s, want 503 network.unreachable naming the space", what, rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "" {
+		t.Errorf("%s: Retry-After %q, want none", what, got)
+	}
+}
+
+// With no coordinator in reach the routes that share a space answer 503
+// network.unreachable at once.
+func TestServer_ShareRoutes_NoNetwork(t *testing.T) {
+	_, e := newOfflineServer(t)
+	id := createSpace(t, e, "plain")
+	for _, r := range shareRoutes(t, id) {
+		expectUnreachable(t, r.name, id, doJSON(t, e, http.MethodPost, r.path, r.body))
+	}
+}
+
+// The routes that share a space give the SDK's wait shareTimeout: on a
+// network that takes the connection and never answers, each replies
+// once that time is over, with 503 network.unreachable and not with
+// 409 space.not_pushed, which no coordinator has said.
 func TestServer_ShareRoutes_Timeout(t *testing.T) {
 	prev := shareTimeout
 	shareTimeout = 50 * time.Millisecond
@@ -1013,20 +1056,14 @@ func TestServer_ShareRoutes_Timeout(t *testing.T) {
 
 	_, e := newSilentServer(t)
 	id := createSpace(t, e, "plain")
-	for _, r := range []struct{ name, suffix, body string }{
-		{"invite create", "/invites", ""},
-		{"guest key", "/guest-key", ""},
-		{"direct add", "/acl/add", fmt.Sprintf(`{"accounts":[{"identity":%q,"permission":"reader"}]}`, newIdentity(t))},
-	} {
+	for _, r := range shareRoutes(t, id) {
 		start := time.Now()
-		rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+r.suffix, r.body)
+		rec := doJSON(t, e, http.MethodPost, r.path, r.body)
 		// Left to the network's own timeouts the call takes far longer.
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("%s: answered after %v, want it within the %v of the call", r.name, took, shareTimeout)
 		}
-		if rec.Code < 500 || rec.Header().Get("Retry-After") != "" {
-			t.Errorf("%s: %d %s (Retry-After %q), want a 5xx with no Retry-After", r.name, rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
-		}
+		expectUnreachable(t, r.name, id, rec)
 	}
 }
 

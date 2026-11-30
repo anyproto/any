@@ -8915,7 +8915,7 @@ const docTemplate = `{
         },
         "/spaces/{spaceId}/acl/add": {
             "post": {
-                "description": "The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
+                "description": "The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -9007,7 +9007,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
+                        "description": "network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
                     }
                 },
                 "summary": "Add members directly (bypasses invite flow)",
@@ -11932,7 +11932,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key. The space must be on the network: the call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
+                "description": "Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key. The space must be on the network: the call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -11991,7 +11991,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
+                        "description": "network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
                     }
                 },
                 "summary": "Create (or return) the space's guest key — public read-only access",
@@ -12198,7 +12198,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat. The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
+                "description": "Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat. The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -12267,7 +12267,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
+                        "description": "network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
                     }
                 },
                 "summary": "Create an invite",
