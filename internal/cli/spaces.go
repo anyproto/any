@@ -49,7 +49,7 @@ func newSpaceCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&req.Description, "description", "", "description")
 	cmd.Flags().StringVar(&req.IconCID, "icon-cid", "", "icon CID")
 	cmd.Flags().StringVar(&req.SpaceType, "type", "", "space type: any.space (the default) or any.organization, a space that can have child spaces")
-	cmd.Flags().StringVar(&req.AnySpaceType, "any-space-type", "", "what the account uses the space for, a lowercase slug such as bao; not with --parent")
+	cmd.Flags().StringVar(&req.AnySpaceType, "any-space-type", "", "what the account uses the space for, a lowercase slug such as bao")
 	cmd.Flags().StringVar(&req.ParentSpaceId, "parent", "", "create the space as a child of this organization (writer or above in it)")
 	return cmd
 }

@@ -717,10 +717,11 @@ other value is `400 request.invalid_field`.
 
 **`anySpaceType` says what the account uses a space for.** It is a
 lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`;
-anything else is `400 request.invalid_field`), given at create; no
-route changes it afterwards. An organization takes it like any space; a
-request that carries it together with `parentSpaceId` is
-`400 request.invalid_field` (`details.field: "anySpaceType"`).
+anything else is `400 request.invalid_field`,
+`details.field: "anySpaceType"`), given at create; no route changes it
+afterwards. An organization and a child take it like any space: the tag
+of a child is the creating account's own, and a child takes none from
+its organization.
 `SpaceInfo.anySpaceType` reads it back on every space route, list and
 query rows included; a space the account gave no use omits it. The
 value is the account's own: it is stored on
@@ -1152,8 +1153,10 @@ parent.
 
 Only this form creates a child: `spaceType` beside `parentSpaceId` is
 `any.organization.space` or empty, and that type with no `parentSpaceId`
-is `400 request.invalid_field`. So is `anySpaceType` beside
-`parentSpaceId` (`details.field: "anySpaceType"`).
+is `400 request.invalid_field`. `anySpaceType` beside `parentSpaceId`
+says what the account uses the child for, as on any space (§ Spaces): a
+request that names none leaves the child without one, whatever its
+organization carries.
 
 The parent is an organization of the account's own list. The call
 refuses what that list already shows, and names the parent in

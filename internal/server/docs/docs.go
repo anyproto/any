@@ -8182,7 +8182,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "spaceType names the type of the space: any.space, also when empty, or any.organization, a space that can have child spaces. With parentSpaceId the space is created as a child of that organization, of type any.organization.space. Creation is local either way; the network accepts a child when it is first pushed, and SpaceInfo.refusal names a check it failed. anySpaceType says what the account uses the space for and is read back on the space; a request that carries it together with parentSpaceId is refused.",
+                "description": "spaceType names the type of the space: any.space, also when empty, or any.organization, a space that can have child spaces. With parentSpaceId the space is created as a child of that organization, of type any.organization.space. Creation is local either way; the network accepts a child when it is first pushed, and SpaceInfo.refusal names a check it failed. anySpaceType says what the account uses the space for and is read back on the space, a child's included: a child takes none from its organization.",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -8222,7 +8222,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters, or comes with parentSpaceId"
+                        "description": "request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters"
                     },
                     "403": {
                         "content": {

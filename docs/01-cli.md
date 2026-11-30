@@ -252,7 +252,8 @@ row shows the account as a reader fails with
 no network; the network accepts a child when it is first pushed, and
 `refusal` on the row names a check it failed. `--any-space-type` is the
 request's `anySpaceType`, what the account uses the space for
-(`docs/03-api.md` § Spaces); it is not given with `--parent`.
+(`docs/03-api.md` § Spaces). With `--parent` it is the child's own: a
+child takes none from its organization.
 
 ```
 any space create --name Acme --type any.organization

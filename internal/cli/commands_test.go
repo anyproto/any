@@ -182,6 +182,7 @@ func TestSpaceCreateFlags(t *testing.T) {
 		{"space", "create", "--name", "Design", "--parent", "org1"},
 		{"space", "create", "--parent", "org1", "--type", "any.organization.space"},
 		{"space", "create", "--name", "Bao", "--any-space-type", "bao"},
+		{"space", "create", "--name", "Notes", "--parent", "org1", "--any-space-type", "notes"},
 	} {
 		if _, err := runCLI(t, addr, args...); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -193,6 +194,7 @@ func TestSpaceCreateFlags(t *testing.T) {
 		{http.MethodPost, "/v1/spaces", map[string]any{"name": "Design", "parentSpaceId": "org1"}},
 		{http.MethodPost, "/v1/spaces", map[string]any{"parentSpaceId": "org1", "spaceType": "any.organization.space"}},
 		{http.MethodPost, "/v1/spaces", map[string]any{"name": "Bao", "anySpaceType": "bao"}},
+		{http.MethodPost, "/v1/spaces", map[string]any{"name": "Notes", "parentSpaceId": "org1", "anySpaceType": "notes"}},
 	}
 	if got := calls(); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests = %+v\nwant %+v", got, want)

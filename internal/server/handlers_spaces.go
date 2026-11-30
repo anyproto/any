@@ -260,13 +260,13 @@ func registerSpaceRoutes(g *echo.Group, d *deps) {
 var anySpaceTypeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // @Summary		Create a space
-// @Description	spaceType names the type of the space: any.space, also when empty, or any.organization, a space that can have child spaces. With parentSpaceId the space is created as a child of that organization, of type any.organization.space. Creation is local either way; the network accepts a child when it is first pushed, and SpaceInfo.refusal names a check it failed. anySpaceType says what the account uses the space for and is read back on the space; a request that carries it together with parentSpaceId is refused.
+// @Description	spaceType names the type of the space: any.space, also when empty, or any.organization, a space that can have child spaces. With parentSpaceId the space is created as a child of that organization, of type any.organization.space. Creation is local either way; the network accepts a child when it is first pushed, and SpaceInfo.refusal names a check it failed. anySpaceType says what the account uses the space for and is read back on the space, a child's included: a child takes none from its organization.
 // @Tags			spaces
 // @Accept			json
 // @Produce		json
 // @Param			body	body		api.SpaceCreateRequest	true	"Space params"
 // @Success		201		{object}	api.SpaceInfo
-// @Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters, or comes with parentSpaceId"
+// @Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters"
 // @Failure		403		{object}	api.ErrorEnvelope	"space.parent_permission_denied — the row of the parent shows the account's role below writer; nothing is created"
 // @Failure		404		{object}	api.ErrorEnvelope	"space.not_found — the account has no space parentSpaceId"
 // @Failure		409		{object}	api.ErrorEnvelope	"space.parent_invalid — the parent is not an organization; space.deleted, space.not_accepted — the parent is not an accepted space of the account"
@@ -277,13 +277,13 @@ func (d *deps) spaceCreate(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	if req.ParentSpaceId != "" {
-		return d.spaceCreateChild(c, req)
-	}
 	if req.AnySpaceType != "" && !anySpaceTypeRe.MatchString(req.AnySpaceType) {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"anySpaceType must be a lowercase slug of at most 64 characters",
 			map[string]any{"field": "anySpaceType"})
+	}
+	if req.ParentSpaceId != "" {
+		return d.spaceCreateChild(c, req)
 	}
 	sp, err := d.sdk.Spaces().Create(c.Request().Context(), space.CreateRequest{
 		Name:         req.Name,
@@ -307,24 +307,19 @@ func (d *deps) spaceCreate(c echo.Context) error {
 
 // spaceCreateChild serves POST /v1/spaces with a parentSpaceId —
 // Service.CreateChild. A child has one type, so spaceType names that
-// type or nothing. CreateChild takes no AnySpaceType, so the request
-// carries none.
+// type or nothing.
 func (d *deps) spaceCreateChild(c echo.Context, req *api.SpaceCreateRequest) error {
 	if req.SpaceType != "" && req.SpaceType != space.SpaceTypeOrganizationSpace {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"unsupported spaceType with a parentSpaceId (allowed: any.organization.space or empty)",
 			map[string]any{"spaceType": req.SpaceType})
 	}
-	if req.AnySpaceType != "" {
-		return writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"anySpaceType is not accepted with a parentSpaceId",
-			map[string]any{"field": "anySpaceType"})
-	}
 	sp, err := d.sdk.Spaces().CreateChild(c.Request().Context(), space.CreateChildRequest{
 		ParentSpaceId: req.ParentSpaceId,
 		Name:          req.Name,
 		Description:   req.Description,
 		IconCID:       req.IconCID,
+		AnySpaceType:  req.AnySpaceType,
 	})
 	if err != nil {
 		if errors.Is(err, space.ErrBadSpaceId) {

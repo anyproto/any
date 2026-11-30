@@ -9,8 +9,8 @@ import "time"
 // AnySpaceType says what the account uses the space for: a lowercase
 // slug such as "bao" for the account's agent space. It is written on
 // the account's own row of the space and read back as
-// SpaceInfo.AnySpaceType; no route changes it afterwards. A request
-// that carries it together with ParentSpaceId is refused.
+// SpaceInfo.AnySpaceType; no route changes it afterwards. A child
+// takes it like any space, and none from its organization.
 type SpaceCreateRequest struct {
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`

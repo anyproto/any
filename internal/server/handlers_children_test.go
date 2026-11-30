@@ -290,9 +290,10 @@ func TestSpaceCreateChild_RoleBelowWriter(t *testing.T) {
 	}
 }
 
-// POST /v1/spaces refuses anySpaceType together with parentSpaceId and
-// creates no space; an organization takes one, and its children are
-// created without.
+// POST /v1/spaces takes anySpaceType with parentSpaceId: the child
+// carries the tag the request gives, on the create reply and on later
+// reads, and none of its organization's. A value that is not a slug is
+// 400 beside a parent as without one, and creates no space.
 func TestServer_ChildSpace_Create_AnySpaceType(t *testing.T) {
 	_, e := newOfflineServer(t)
 
@@ -305,6 +306,25 @@ func TestServer_ChildSpace_Create_AnySpaceType(t *testing.T) {
 		t.Fatalf("organization = %+v, want an %s with anySpaceType team", org, space.SpaceTypeOrganization)
 	}
 
+	for _, body := range []string{
+		fmt.Sprintf(`{"name":"tagged","parentSpaceId":%q,"anySpaceType":"bao"}`, org.Id),
+		fmt.Sprintf(`{"name":"tagged","parentSpaceId":%q,"spaceType":%q,"anySpaceType":"bao"}`, org.Id, space.SpaceTypeOrganizationSpace),
+	} {
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces", body)
+		var child api.SpaceInfo
+		if err := json.Unmarshal(rec.Body.Bytes(), &child); err != nil || rec.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %v %s", body, rec.Code, err, rec.Body.String())
+		}
+		if child.ParentSpaceId != org.Id || child.Type != space.SpaceTypeOrganizationSpace || child.AnySpaceType != "bao" {
+			t.Errorf("%s: child = %+v, want a child of %s with anySpaceType bao", body, child, org.Id)
+		}
+		var got api.SpaceInfo
+		rec = doJSON(t, e, http.MethodGet, "/v1/spaces/"+child.Id, "")
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.AnySpaceType != "bao" {
+			t.Errorf("GET of the child: %v %s, want anySpaceType bao", err, rec.Body.String())
+		}
+	}
+
 	listed := func() int {
 		t.Helper()
 		rec := doJSON(t, e, http.MethodGet, "/v1/spaces", "")
@@ -315,27 +335,21 @@ func TestServer_ChildSpace_Create_AnySpaceType(t *testing.T) {
 		return len(list.Spaces)
 	}
 	before := listed()
-
-	// A well-formed value is refused beside a parent like a malformed one.
-	for _, body := range []string{
-		fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"team"}`, org.Id),
-		fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"spaceType":%q,"anySpaceType":"team"}`, org.Id, space.SpaceTypeOrganizationSpace),
-		fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"Not A Slug"}`, org.Id),
-	} {
-		rec := doJSON(t, e, http.MethodPost, "/v1/spaces", body)
-		expectError(t, body, rec, http.StatusBadRequest, "request.invalid_field")
-		var env api.ErrorEnvelope
-		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
-			t.Fatal(err)
-		}
-		if got := env.Error.Details["field"]; got != "anySpaceType" {
-			t.Errorf("%s: details %v, want field anySpaceType", body, env.Error.Details)
-		}
+	body := fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"Not A Slug"}`, org.Id)
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces", body)
+	expectError(t, body, rec, http.StatusBadRequest, "request.invalid_field")
+	var env api.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if got := env.Error.Details["field"]; got != "anySpaceType" {
+		t.Errorf("%s: details %v, want field anySpaceType", body, env.Error.Details)
 	}
 	if after := listed(); after != before {
-		t.Errorf("the refused requests left %d spaces, want %d", after, before)
+		t.Errorf("the refused request left %d spaces, want %d", after, before)
 	}
 
+	// Nothing of the organization's row is inherited.
 	child := createChild(t, e, org.Id, "child")
 	if child.ParentSpaceId != org.Id || child.AnySpaceType != "" {
 		t.Errorf("child = %+v, want a child of %s with no anySpaceType", child, org.Id)
