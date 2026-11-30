@@ -1223,7 +1223,9 @@ Only this form creates a child: `spaceType` beside `parentSpaceId` is
 is `400 request.invalid_field`. `anySpaceType` beside `parentSpaceId`
 says what the account uses the child for, as on any space (§ Spaces): a
 request that names none leaves the child without one, whatever its
-organization carries.
+organization carries. A use the account's derived space serves is
+`409 space.derived_exists` for a child too, while the device holds that
+space.
 
 The parent is an organization of the account's own list. The call
 refuses what that list already shows, and names the parent in

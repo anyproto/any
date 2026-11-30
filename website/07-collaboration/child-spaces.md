@@ -81,7 +81,7 @@ any space create --name Acme --type any.organization
 any space create --name Design --parent $PARENT
 ```
 
-Only the second form creates a child: `spaceType` beside `parentSpaceId` is `any.organization.space` or empty, and that type with no `parentSpaceId` is `400 request.invalid_field`. [`anySpaceType`](../database/spaces.html) beside `parentSpaceId` says what the account uses the child for, as on any space: a request that names none leaves the child without one, whatever its organization carries.
+Only the second form creates a child: `spaceType` beside `parentSpaceId` is `any.organization.space` or empty, and that type with no `parentSpaceId` is `400 request.invalid_field`. [`anySpaceType`](../database/spaces.html) beside `parentSpaceId` says what the account uses the child for, as on any space: a request that names none leaves the child without one, whatever its organization carries. A use the account's [derived space](derived-spaces.html) serves is `409 space.derived_exists` for a child too, while the device holds that space.
 
 Both creates are local, like any other, and need no network. The caller owns the child, and nothing is written to the parent. `SpaceInfo.parentSpaceId` names the parent from then on and never changes. A member finds the children it belongs to in its own [space list](../realtime/space-list.html), by that field:
 

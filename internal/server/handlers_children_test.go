@@ -292,6 +292,48 @@ func TestSpaceErrorDetails_ParentPermissionDenied(t *testing.T) {
 	}
 }
 
+// A child takes the use the account's derived space serves no more
+// than a top-level space does: while the device holds that space the
+// create is 409 space.derived_exists, names it and makes no child. A
+// child with another use is created.
+func TestServer_ChildSpace_Create_DerivedUse(t *testing.T) {
+	d, e := offlineDeps(t)
+	postAuth(t, e, `{}`)
+	baoId := deriveBao(t, d)
+
+	ctx := context.Background()
+	rec := createDirect(t, d, e, ctx, fmt.Sprintf(`{"name":"org","spaceType":%q}`, space.SpaceTypeOrganization))
+	var org api.SpaceInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &org); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("create the organization: %d %v %s", rec.Code, err, rec.Body.String())
+	}
+
+	rec = createDirect(t, d, e, ctx, fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"bao"}`, org.Id))
+	var env api.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body.String())
+	}
+	if rec.Code != http.StatusConflict || env.Error.Code != "space.derived_exists" || env.Error.Details["spaceId"] != baoId {
+		t.Fatalf("a child with the derived space's use: %d %s, want 409 space.derived_exists naming %s", rec.Code, rec.Body.String(), baoId)
+	}
+	rows, err := d.sdk.Spaces().List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.ParentSpaceId != "" {
+			t.Errorf("the refused create left the child %+v", row)
+		}
+	}
+
+	rec = createDirect(t, d, e, ctx, fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"notes"}`, org.Id))
+	var child api.SpaceInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &child); err != nil || rec.Code != http.StatusCreated ||
+		child.ParentSpaceId != org.Id || child.AnySpaceType != "notes" {
+		t.Fatalf("a child with another use: %d %v %s", rec.Code, err, rec.Body.String())
+	}
+}
+
 // POST /v1/spaces takes anySpaceType with parentSpaceId: the child
 // carries the tag the request gives, on the create reply and on later
 // reads, and none of its organization's. A value that is not a slug is
