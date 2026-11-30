@@ -1302,16 +1302,18 @@ if there is one. `409 space.has_children` with no
 `details.childSpaceId` is the coordinator's: a child is left on the
 network, so read the list again.
 
-The delete of a parent the account owns needs the network:
-`503 network.unreachable` changed nothing, so make it again when the
-network is back. A deleted parent whose row reads
-`refusal: "has_children"` was deleted with no answer from the
-coordinator, by a device on a release that does not know the type, and
-waits for its children too; the server sends its delete again by
-itself. While a delete waits, the parent is an active space on the
-network: only an account that is a writer or above in it and holds it
-as an active space creates children under it, and each new child is one
-more to delete first.
+The delete of a parent the account owns, or whose owner this device
+does not know, needs the network: `503 network.unreachable` changed
+nothing, so make it again when the network is back. A deleted parent
+whose row reads `refusal: "has_children"` was deleted with no answer
+from the coordinator about its children, in one of three ways: by a
+device on a release that does not know the two types; on this release
+while its row had no type yet; or while a deletion of the account
+itself was pending and was then taken back. It waits for its children
+too, and the server sends its delete again by itself. While a delete
+waits, the parent is an active space on the network: only an account
+that is a writer or above in it and holds it as an active space creates
+children under it, and each new child is one more to delete first.
 
 ## See also
 

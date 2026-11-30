@@ -803,9 +803,10 @@ not reached, gave no answer in that time, or failed.
 On `409 space.has_children` and on `503 network.unreachable` nothing is
 changed, local or remote, and nothing repeats the call: make it again
 once the children are gone or the network is back. A delete the
-coordinator accepted whose answer was lost completes by itself: the
-reconciler finds the space in deletion on a later pass, marks the row
-deleted and removes the local copy.
+coordinator accepted whose answer was lost completes by itself once the
+coordinator reports the space deleted: until then the row and the local
+copy stay, and a repeated delete, answered that the space is in
+deletion, completes at once.
 
 The delete of any other space the account is a member of returns `204`
 with no network round trip on the call path: a space of type
@@ -1487,18 +1488,23 @@ delete is made again; it names the next one, if there is one. The same
 refusal with no `details.childSpaceId` is the coordinator's, for a
 child that is left on the network.
 
-The delete of a parent the account owns needs the coordinator's answer:
-without one it is `503 network.unreachable`, with nothing changed
-either, and is made again when the network is back.
+The delete of a parent the account owns, or whose owner this device
+does not know, needs the coordinator's answer: without one it is
+`503 network.unreachable`, with nothing changed either, and is made
+again when the network is back.
 
 A refused delete changes nothing on the network: the parent stays an
 active space there. Only an account that is a writer or above in the
 parent and holds it as an active space creates children under it, and
 each new child is one more the delete waits for.
 
-An organization can be deleted with no answer from the coordinator: by
-a device on a release that does not know the two types, which deletes
-it like any space, and on this release while its row has no type yet.
+An organization can be deleted with no answer from the coordinator
+about its children, in three ways: by a device on a release that does
+not know the two types, which deletes it like any space; on this
+release while its row has no type yet; and while a deletion of the
+account itself is pending, when the coordinator holds the organization
+in deletion and answers the delete with that, and the organization is
+active on the network again once the account's deletion is taken back.
 The row reads `deleted` at once and the network delete is sent later.
 When the coordinator refuses it for children, the deleted row reads
 `refusal: "has_children"`. `GET …/children` and
