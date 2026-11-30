@@ -228,7 +228,7 @@ func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 	})
 	deletedAt := time.Now()
 	for _, p := range []*peer{writer, stays} {
-		waitSpace(t, p, child.Id, "the deleted child goes", 5*time.Minute, func(si api.SpaceInfo) bool {
+		waitSpace(t, p, child.Id, "the deleted child goes", deletedRowWait, func(si api.SpaceInfo) bool {
 			return si.Status == api.SpaceStatusDeleted
 		})
 		t.Logf("%s read the child deleted %s after the delete", p.name, time.Since(deletedAt).Round(time.Second))
@@ -837,21 +837,21 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 	}
 	deletedAt := time.Now()
 
-	// The writer's device has not heard of the deletion: it holds the
-	// parent as an active space and creates a child under it. The
-	// coordinator refuses that child for a parent that is deleted, the
-	// server does not ask again by itself, and retry-push gets the same
-	// answer.
+	// The writer's device has not heard of the deletion, which takes a
+	// pass of the coordinator and then one of the device: it holds the
+	// parent as an active space and creates a child under it.
+	orphan := createChild(t, writer, parent.Id, "Child of a deleted parent")
+
+	waitSpace(t, writer, parent.Id, "the member sees the parent go", deletedRowWait, func(si api.SpaceInfo) bool {
+		return si.Status == api.SpaceStatusDeleted
+	})
+	t.Logf("the member read the parent deleted %s after the delete", time.Since(deletedAt).Round(time.Second))
+	wantError(t, owner, http.MethodGet, "/v1/spaces/"+parent.Id+"/children", "", http.StatusConflict, "space.deleted")
+
+	// The coordinator refuses that child for a parent that is deleted,
+	// the server does not ask again by itself, and retry-push gets the
+	// same answer.
 	t.Run("ChildOfADeletedParent", func(t *testing.T) {
-		body, _ := json.Marshal(api.SpaceCreateRequest{Name: "Child of a deleted parent", ParentSpaceId: parent.Id})
-		resp, raw := doRequest(t, http.MethodPost, writer.base+"/v1/spaces", string(body))
-		if resp.StatusCode == http.StatusConflict && errorCode(t, raw) == "space.deleted" {
-			t.Skip("the writer's device heard of the deletion before it created the child")
-		}
-		var orphan api.SpaceInfo
-		if err := json.Unmarshal(raw, &orphan); err != nil || resp.StatusCode != http.StatusCreated || orphan.ParentSpaceId != parent.Id {
-			t.Fatalf("create under the deleted parent: %d %v %s, want a child of %s", resp.StatusCode, err, raw, parent.Id)
-		}
 		refused := waitSpace(t, writer, orphan.Id, "the coordinator's answer reaches the child's row", 5*time.Minute, func(si api.SpaceInfo) bool {
 			return si.Refusal != ""
 		})
@@ -871,11 +871,6 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 		// A child whose parent is gone is removed from the account.
 		mustStatus(t, http.MethodDelete, writer.base+"/v1/spaces/"+orphan.Id, "", http.StatusNoContent)
 	})
-	waitSpace(t, writer, parent.Id, "the member sees the parent go", 5*time.Minute, func(si api.SpaceInfo) bool {
-		return si.Status == api.SpaceStatusDeleted
-	})
-	t.Logf("the member read the parent deleted %s after the delete", time.Since(deletedAt).Round(time.Second))
-	wantError(t, owner, http.MethodGet, "/v1/spaces/"+parent.Id+"/children", "", http.StatusConflict, "space.deleted")
 }
 
 // TestE2E_MultipeerChildSpaces_DeleteWithoutTheNetwork: the delete of an

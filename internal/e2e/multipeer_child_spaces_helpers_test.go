@@ -83,6 +83,12 @@ func createChild(t *testing.T, p *peer, parentId, name string) api.SpaceInfo {
 	return sp
 }
 
+// deletedRowWait bounds the wait for a member's row of a space its
+// owner deleted to read deleted: the coordinator makes the deletion
+// final within the three minutes the suite asks of the network, and the
+// device asks the coordinator on a pass of its own, three minutes apart.
+const deletedRowWait = 7 * time.Minute
+
 // waitSpace polls p's GET /v1/spaces/:id until ok accepts the row.
 func waitSpace(t *testing.T, p *peer, id, what string, within time.Duration, ok func(api.SpaceInfo) bool) api.SpaceInfo {
 	t.Helper()
