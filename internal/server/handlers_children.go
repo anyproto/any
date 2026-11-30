@@ -144,8 +144,8 @@ func childStatusString(s space.ChildStatus) string {
 }
 
 // childMembers handles GET /v1/children/:childId/members —
-// Service.ChildMembers with Service.ChildRotationPending, both read
-// from the ACL the nodes serve.
+// Service.ChildMembers: the accounts and the pending rotation, from one
+// read of the ACL the nodes serve.
 //
 //	@Summary		List the accounts of a child space from the parent side
 //	@Description	The accounts of the child with role and status, read from the ACL the nodes serve: the identities to remove, and the active members one of whom can become the owner. No names: the caller holds no key of the child. rotationPending is true while members removed from the parent side still hold the child's read key. The nodes serve a space's ACL to any account, so no role is checked. Needs the network.
@@ -160,11 +160,7 @@ func childStatusString(s space.ChildStatus) string {
 //	@Router			/children/{childId}/members [get]
 func (d *deps) childMembers(c echo.Context) error {
 	id := c.Param("childId")
-	members, err := d.sdk.Spaces().ChildMembers(c.Request().Context(), id)
-	if err != nil {
-		return childOpError(c, err, id, "")
-	}
-	pending, err := d.sdk.Spaces().ChildRotationPending(c.Request().Context(), id)
+	members, pending, err := d.sdk.Spaces().ChildMembers(c.Request().Context(), id)
 	if err != nil {
 		return childOpError(c, err, id, "")
 	}

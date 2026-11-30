@@ -189,7 +189,8 @@ func TestServer_ChildSpace_Create(t *testing.T) {
 	plain := createSpace(t, e, "plain")
 
 	derived := api.SpaceInfo{Id: deriveBao(t, d)}
-	gone := createOrganization(t, e, "gone")
+	// A deleted row is refused before its type is read.
+	gone := createSpace(t, e, "gone")
 	if rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+gone, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete %s: %d %s", gone, rec.Code, rec.Body.String())
 	}
@@ -445,9 +446,10 @@ func TestServer_ChildSpace_ParentOnEveryRead(t *testing.T) {
 }
 
 // An organization with a child in the account's own list is not
-// deleted, with no network; a child is deleted like any space, and its
-// parent after it.
-func TestServer_ChildSpace_DeleteParentAfterChildren(t *testing.T) {
+// deleted, with no network. A child is deleted like any space. The
+// delete of the organization the account owns then needs the
+// coordinator: with none in reach it is 503 and changes nothing.
+func TestServer_ChildSpace_DeleteParent(t *testing.T) {
 	_, e := newOfflineServer(t)
 	parent := createOrganization(t, e, "parent")
 	child := createChild(t, e, parent, "child")
@@ -471,8 +473,11 @@ func TestServer_ChildSpace_DeleteParentAfterChildren(t *testing.T) {
 	if rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+child.Id, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete the child: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+parent, ""); rec.Code != http.StatusNoContent {
-		t.Fatalf("delete the parent after its child: %d %s", rec.Code, rec.Body.String())
+	rec = doJSON(t, e, http.MethodDelete, "/v1/spaces/"+parent, "")
+	expectError(t, "delete the parent with no coordinator in reach", rec, http.StatusServiceUnavailable, "network.unreachable")
+	rec = doJSON(t, e, http.MethodGet, "/v1/spaces/"+parent, "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Status != api.SpaceStatusActive {
+		t.Errorf("the parent after its unsettled delete: %v %s, want it active", err, rec.Body.String())
 	}
 }
 
