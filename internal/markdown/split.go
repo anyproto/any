@@ -28,7 +28,8 @@ import (
 //   - HTML block (line starting with `<`): consecutive non-blank lines.
 //   - Table (line starting with `|`): consecutive non-blank lines.
 //   - Paragraph: anything else, until a blank line or a different
-//     block opens.
+//     block opens. Of HTML, only CommonMark block kinds 1-6 end it; an
+//     inline tag (`<u>`) or autolink line continues it.
 //   - Empty paragraph: a blank line not acting as a block separator,
 //     returned as an empty entry.
 //
@@ -100,6 +101,12 @@ func split(md string, document bool) (out []string, frontMatter bool) {
 		case i+1 < len(lines) && isSetextUnderline(lines[i+1]) && !looksLikeAnyOpener(lines[i]):
 			out = append(out, lines[i]+"\n"+lines[i+1])
 			i += 2
+		case isDividerLine(lines[i]) && i+1 < len(lines) && isHTMLBlockLine(lines[i+1]):
+			// A divider before an HTML line is its own block. Before text it
+			// opens a paragraph: `---\nkey: v` that is not front matter stays
+			// one block.
+			out = append(out, lines[i])
+			i++
 		case isBlockquoteLine(lines[i]):
 			block, next := consumeBlockquote(lines, i)
 			out = append(out, block)

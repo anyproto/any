@@ -379,3 +379,20 @@ func TestSplit_ParagraphInterruptHTML(t *testing.T) {
 		assert.Equal(t, c.want, Split(c.in), "%q", c.in)
 	}
 }
+
+func TestSplit_DividerBeforeHTML(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"a\n\n---\n<u>b</u>\n", []string{"a", "---", "<u>b</u>"}},
+		{"***\n<img src=x>\n", []string{"***", "<img src=x>"}},
+		{"___\n<https://example.com>\n", []string{"___", "<https://example.com>"}},
+		{"---\n<div>\n", []string{"---", "<div>"}},
+		{"---\nfoo\n<u>b</u>\n", []string{"---\nfoo\n<u>b</u>"}},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, Split(c.in), "%q", c.in)
+		assert.Equal(t, c.want, Split(Join(Split(c.in))), "round-trip %q", c.in)
+	}
+}
