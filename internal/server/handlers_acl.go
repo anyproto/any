@@ -155,7 +155,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 // aclAdd handles POST /v1/spaces/:spaceId/acl/add.
 //
 //	@Summary	Add members directly (bypasses invite flow)
-//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request.
+//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call runs to its end, whatever becomes of the request. It can outlast the caller's own timeout: a client whose connection ended reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds only the accounts that list does not show. A batch that names an account that is a member by then is refused, and nobody of it is added.
 //	@Tags		acl
 //	@Accept		json
 //	@Param		spaceId	path	string			true	"Space ID"

@@ -43,6 +43,12 @@ The space is the account's own and reaches the network by itself: the server tri
 
 The 20 seconds bound that wait and nothing after it, so `409 space.not_pushed` comes within the CLI's default request timeout of 30 seconds. Once the space is on the network the call runs to its end, whatever becomes of the request: a record that is published gets its key stored and its accounts notified. Each request that publishes has 30 seconds of its own. One the network does not answer in that time fails the call with `503 server.unavailable`, and a record that did land then stands without its key or its notifications: an invite with a token nobody holds, for which the next mint answers `409 invite.duplicate` until it is revoked, or an added account that is a member and was not notified.
 
+Past the wait the call can outlast the caller: it runs to its end on the server, which can take longer than the CLI's 30 seconds. A client whose connection ended finds the result where the space keeps it:
+
+- the invite on `GET …/invites`, with its `inviteToken` on a device of the account that minted it;
+- the guest key by calling `POST …/guest-key` again, which answers the same token;
+- the added accounts on the members list (`GET …/members`). Read it before repeating a direct add, and add only the accounts it does not show: a batch that names an account that is a member by then is refused, and nobody of it is added.
+
 With no coordinator or node in reach the three answer `503 network.unreachable`.
 
 A [child space](child-spaces.html#a-refused-child) the coordinator refused is not waited for: the mint and a direct add answer the code of its refusal.

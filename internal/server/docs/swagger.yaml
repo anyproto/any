@@ -6384,7 +6384,11 @@ paths:
       description: 'The space must be on the network: the owner''s call waits for
         the first push of a space the coordinator does not know yet, 20 seconds at
         most, and then answers 409 space.not_pushed with Retry-After. Once the space
-        is on the network the call runs to its end, whatever becomes of the request.'
+        is on the network the call runs to its end, whatever becomes of the request.
+        It can outlast the caller''s own timeout: a client whose connection ended
+        reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds
+        only the accounts that list does not show. A batch that names an account that
+        is a member by then is refused, and nobody of it is added.'
       parameters:
       - description: Space ID
         in: path
@@ -8271,7 +8275,9 @@ paths:
         The space must be on the network: the call waits for the first push of a space
         the coordinator does not know yet, 20 seconds at most, and then answers 409
         space.not_pushed with Retry-After. Once the space is on the network the call
-        runs to its end, whatever becomes of the request.'
+        runs to its end, whatever becomes of the request. It can outlast the caller''s
+        own timeout: a client whose connection ended calls again and gets the same
+        token.'
       parameters:
       - description: Space ID
         in: path
@@ -8448,7 +8454,8 @@ paths:
         call waits for the first push of a space the coordinator does not know yet,
         20 seconds at most, and then answers 409 space.not_pushed with Retry-After.
         Once the space is on the network the call runs to its end, whatever becomes
-        of the request.'
+        of the request. It can outlast the caller''s own timeout: a client whose connection
+        ended finds the invite, with its token, on GET /v1/spaces/{spaceId}/invites.'
       parameters:
       - description: Space ID
         in: path
