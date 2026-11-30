@@ -828,6 +828,8 @@ func spaceRefusalString(r space.Refusal) string {
 	switch r {
 	case space.RefusalParentNotAvailable:
 		return api.SpaceRefusalParentNotAvailable
+	case space.RefusalParentDeleted:
+		return api.SpaceRefusalParentDeleted
 	case space.RefusalParentInvalid:
 		return api.SpaceRefusalParentInvalid
 	case space.RefusalParentPermissionDenied:

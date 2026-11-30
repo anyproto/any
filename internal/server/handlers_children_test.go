@@ -34,6 +34,7 @@ var childSpaceErrors = []struct {
 }{
 	{space.ErrOffline, http.StatusServiceUnavailable, "network.unreachable"},
 	{space.ErrParentSpaceNotAvailable, http.StatusConflict, "space.parent_not_available"},
+	{space.ErrParentSpaceDeleted, http.StatusConflict, "space.parent_deleted"},
 	{space.ErrParentSpaceInvalid, http.StatusConflict, "space.parent_invalid"},
 	{space.ErrParentPermissionDenied, http.StatusForbidden, "space.parent_permission_denied"},
 	{space.ErrChildSpacesLimitReached, http.StatusConflict, "space.child_limit_reached"},
@@ -440,7 +441,7 @@ func TestServer_ChildSpace_ParentOnEveryRead(t *testing.T) {
 
 	// The refusal is a readable row field: a filter on it is taken, and
 	// no space of this account was refused.
-	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/query", `{"filter":{"refusal":{"$in":["parent_not_available","parent_invalid","parent_permission_denied","child_limit_reached","has_children"]}}}`)
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/query", `{"filter":{"refusal":{"$in":["parent_not_available","parent_deleted","parent_invalid","parent_permission_denied","child_limit_reached","has_children"]}}}`)
 	snap = api.QueryResponse{}
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil || rec.Code != http.StatusOK || len(snap.Records) != 0 {
 		t.Errorf("POST /v1/spaces/query filtered on refusal: %d %v %s, want 200 and no rows", rec.Code, err, rec.Body.String())
@@ -876,6 +877,7 @@ func TestShareOpError_Mapping(t *testing.T) {
 		wantCode string
 	}{
 		{refused(space.ErrParentSpaceNotAvailable, "parent_not_available"), http.StatusConflict, "space.parent_not_available"},
+		{refused(space.ErrParentSpaceDeleted, "parent_deleted"), http.StatusConflict, "space.parent_deleted"},
 		{refused(space.ErrParentSpaceInvalid, "parent_invalid"), http.StatusConflict, "space.parent_invalid"},
 		{refused(space.ErrParentPermissionDenied, "parent_permission_denied"), http.StatusForbidden, "space.parent_permission_denied"},
 		{refused(space.ErrChildSpacesLimitReached, "child_limit_reached"), http.StatusConflict, "space.child_limit_reached"},
@@ -1041,6 +1043,7 @@ func TestUnpushedSpaceError(t *testing.T) {
 	}{
 		{space.RefusalNone, http.StatusConflict, "space.not_pushed"},
 		{space.RefusalParentNotAvailable, http.StatusConflict, "space.parent_not_available"},
+		{space.RefusalParentDeleted, http.StatusConflict, "space.parent_deleted"},
 		{space.RefusalParentInvalid, http.StatusConflict, "space.parent_invalid"},
 		{space.RefusalParentPermissionDenied, http.StatusForbidden, "space.parent_permission_denied"},
 		{space.RefusalChildLimitReached, http.StatusConflict, "space.child_limit_reached"},

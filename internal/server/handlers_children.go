@@ -39,7 +39,7 @@ func registerChildSpaceRoutes(g *echo.Group, d *deps) {
 //	@Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403		{object}	api.ErrorEnvelope	"space.parent_permission_denied — the account is not an admin or the owner of the space, or the space is a child the coordinator refused for the role in its parent"
 //	@Failure		404		{object}	api.ErrorEnvelope	"space.not_found — the coordinator does not know the space and the account does not hold it as an active space"
-//	@Failure		409		{object}	api.ErrorEnvelope	"space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused"
+//	@Failure		409		{object}	api.ErrorEnvelope	"space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused"
 //	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached"
 //	@Router			/spaces/{spaceId}/children [get]
 func (d *deps) spaceChildren(c echo.Context) error {
@@ -86,6 +86,8 @@ func signRefusalError(r space.Refusal) error {
 	switch r {
 	case space.RefusalParentNotAvailable:
 		return space.ErrParentSpaceNotAvailable
+	case space.RefusalParentDeleted:
+		return space.ErrParentSpaceDeleted
 	case space.RefusalParentInvalid:
 		return space.ErrParentSpaceInvalid
 	case space.RefusalParentPermissionDenied:
@@ -193,7 +195,7 @@ func childMembersToAPI(members []space.ChildMember, rotationPending bool) api.Ch
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.missing_field — identities is empty; request.invalid_field — an identity is listed more than once or is malformed, or childId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — the account is not an admin or the owner of the parent, or an admin removes an account that is an admin or the owner of the parent; acl.forbidden — the child's owner or the caller is among the identities, or the space is a top-level space of another account"
 //	@Failure		404	{object}	api.ErrorEnvelope	"members.not_found — an identity is no member of the child; space.not_found — the coordinator does not know the space"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached; nothing changed"
 //	@Router			/children/{childId}/acl/remove [post]
 func (d *deps) childRemoveMembers(c echo.Context) error {
@@ -227,7 +229,7 @@ func (d *deps) childRemoveMembers(c echo.Context) error {
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.missing_field — newOwner or oldOwnerPerm is missing; request.invalid_field — oldOwnerPerm is none, guest or owner, or childId is not a space id; request.schema — an unknown permission"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — the account is neither the owner of the parent nor the child's own owner; acl.forbidden — the new owner is the owner already, or the space is a top-level space of another account"
 //	@Failure		404	{object}	api.ErrorEnvelope	"members.not_found — the new owner is no member of the child; space.not_found — the coordinator does not know the space"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached; nothing changed"
 //	@Router			/children/{childId}/acl/ownership [post]
 func (d *deps) childChangeOwner(c echo.Context) error {
@@ -260,7 +262,7 @@ func (d *deps) childChangeOwner(c echo.Context) error {
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.invalid_field — childId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — the account is neither the owner of the parent nor the child's own owner"
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found — the coordinator does not know the space"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent, or the coordinator shows an active top-level space of another account; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.not_child — the account's space list shows the space has no parent, or the coordinator shows an active top-level space of another account; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached; nothing changed"
 //	@Router			/children/{childId} [delete]
 func (d *deps) childDelete(c echo.Context) error {
@@ -301,14 +303,14 @@ func badSpaceIdError(c echo.Context, field string) error {
 // reply: 204 clears SpaceInfo.refusal, a refusal sets it.
 //
 //	@Summary		Ask the coordinator now to accept a refused child space
-//	@Description	For a child whose SpaceInfo.refusal is set, once the cause is gone; left alone, the server asks again by itself, less and less often. 204: the coordinator accepted the space, the refusal is cleared and the space is pushed to the nodes in the background. A refusal answers its own code and is recorded on the row.
+//	@Description	For a child whose SpaceInfo.refusal is set, once the cause is gone; left alone, the server asks again by itself, less and less often, and never after parent_invalid or parent_deleted. 204: the coordinator accepted the space, the refusal is cleared and the space is pushed to the nodes in the background. A refusal answers its own code and is recorded on the row.
 //	@Tags			spaces
 //	@Param			spaceId	path	string	true	"Space ID of the child"
 //	@Success		204
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — refused again: the account is below writer in the parent"
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_invalid, space.child_limit_reached — refused again; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached; nothing changed"
 //	@Router			/spaces/{spaceId}/retry-push [post]
 func (d *deps) spaceRetryPush(c echo.Context) error {
@@ -332,7 +334,10 @@ func childSpaceError(c echo.Context, err error, details map[string]any) (error, 
 			"the network could not be reached; nothing was changed", details), true
 	case errors.Is(err, space.ErrParentSpaceNotAvailable):
 		return writeError(c, http.StatusConflict, "space.parent_not_available",
-			"the parent space does not exist on the network or is deleted, or the coordinator cannot read its ACL", details), true
+			"the parent space is not on the network yet: the coordinator does not know it or cannot read its ACL", details), true
+	case errors.Is(err, space.ErrParentSpaceDeleted):
+		return writeError(c, http.StatusConflict, "space.parent_deleted",
+			"the parent space is deleted, or its deletion is under way", details), true
 	case errors.Is(err, space.ErrParentSpaceInvalid):
 		return writeError(c, http.StatusConflict, "space.parent_invalid",
 			"the parent is not an organization: only a space of type any.organization has child spaces", details), true

@@ -115,12 +115,13 @@ The network accepts a child when it is first pushed. The coordinator then checks
 |-----------|-------|--------------|---------------|
 | `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent | ask an admin of the parent for the role, then retry |
 | `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children | tell the parent's owner; retry once they have room |
-| `parent_not_available` | the parent does not exist on the network or is deleted | nothing, for a deleted parent | delete the child, or keep it as a local space |
+| `parent_not_available` | the parent is not on the network yet: the coordinator does not know it, or cannot read its ACL | the parent reaching the network; nothing, for a parent that was deleted before it reached the network | wait, or retry to ask at once |
+| `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; a retry, once the owner of the parent has taken its deletion back | delete the child, or keep it as a local space |
 | `parent_invalid` | the parent is not an organization | nothing | delete the child, or keep it as a local space |
 
 `refusal` is omitted when nothing is refused. It is synced: every device of the account reads it, also one that holds no copy of the child, and the raw rows of the [space-list stream](../realtime/space-list.html) deliver it being set and cleared.
 
-Each device that holds the child asks again by itself: a minute after a refusal, then after two, four and so on, up to once an hour, and once after a restart. No device asks again by itself after `parent_invalid`. To ask at once:
+Each device that holds the child asks again by itself: a minute after a refusal, then after two, four and so on, up to once an hour, and once after a restart. No device asks again by itself after `parent_invalid` or `parent_deleted`. To ask at once:
 
 ```bash
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$CHILD/retry-push
@@ -130,8 +131,8 @@ any space retry-push $CHILD
 | Reply | Meaning |
 |-------|---------|
 | `204` | accepted: `refusal` is cleared and the space is pushed to the nodes in the background |
-| `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_invalid` | refused again; `refusal` names that check |
-| `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own and no node holds it yet; the coordinator was not asked, and the server asks when one does |
+| `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid` | refused again; `refusal` names that check |
+| `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet; the coordinator was not asked, and the server asks when one does |
 | `503 network.unreachable` | the coordinator could not be reached; nothing changed |
 | `409 space.not_child` | the account's list shows the space has no parent |
 | `409 space.not_stored` | this device has no copy of the space; a device that holds it retries the push |
@@ -156,7 +157,7 @@ A child's own admins and owner manage its members with the ordinary [ACL](acl.ht
 | `POST /v1/spaces/join` | this account is not a member of the parent; no row is written |
 | `POST …/acl/ownership` | the new owner is not a member of the parent, whoever hands the child over |
 
-The same calls answer `409 space.parent_not_available` while the coordinator cannot read the ACL of the parent, which passes by itself.
+The same calls answer `409 space.parent_not_available` while the ACL of the parent is not on the network yet, which passes by itself, and `409 space.parent_deleted` when that parent is deleted or its deletion is under way.
 
 ## No guest role
 
@@ -258,7 +259,8 @@ An account added with [`POST …/acl/add`](acl.html) is an `active` member in th
 | 404 | `members.not_found` | an identity is no member of the child: one of the removed, or the new owner |
 | 403 | `acl.forbidden` | the child's ACL forbids the record: the child's owner or the caller among the removed identities; a new owner who is the owner already |
 | 409 | `space.not_child` | the space has no parent: the account's list shows it for a space the account holds; `DELETE` also answers it for an active top-level space of another account, an organization included |
-| 409 | `space.parent_not_available` | the coordinator cannot read the ACL of the child's parent |
+| 409 | `space.parent_not_available` | the coordinator cannot read the ACL of the child's parent, and the parent is not deleted: its ACL can reach the network later |
+| 409 | `space.parent_deleted` | the parent of the child is deleted, or its deletion is under way |
 | 404 | `space.not_found` | the coordinator does not know the space |
 | 409 | `space.deleted` | the coordinator holds the space as deleted or in deletion; `DELETE` of such a child is done and answers `204` |
 | 400 | `request.invalid_field` | the id is not a space id, an identity is malformed or listed more than once, or `oldOwnerPerm` is `none`, `guest` or `owner` |

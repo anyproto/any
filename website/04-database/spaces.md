@@ -41,7 +41,7 @@ Every single-space response (`POST /v1/spaces`, `GET /v1/spaces/:spaceId`) retur
 | `settings` | Your account-private per-space settings (omitted when never written). |
 | `derived` | `true` for permanent account-derived spaces (see [Derived spaces](../collaboration/derived-spaces.html)). |
 | `parentSpaceId` | The parent of a child space; omitted on a top-level space (see [Child spaces](../collaboration/child-spaces.html)). |
-| `refusal` | What the coordinator refused for the space: `parent_not_available`, `parent_invalid`, `parent_permission_denied`, `child_limit_reached` on a child the network did not accept, `has_children` on a deleted space whose deletion waits for its children. Omitted when nothing is refused. |
+| `refusal` | What the coordinator refused for the space: `parent_not_available`, `parent_deleted`, `parent_invalid`, `parent_permission_denied`, `child_limit_reached` on a child the network did not accept, `has_children` on a deleted space whose deletion waits for its children. Omitted when nothing is refused. |
 | `push` | Push key material `{spaceKey, encKey, encKeyId}` (see [Push](../notifications/push.html)). |
 
 ## List spaces

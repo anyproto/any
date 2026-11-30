@@ -1178,7 +1178,8 @@ node holds it. `SpaceInfo.refusal` names the failed check:
 
 | `refusal` | Cause | What ends it |
 |-----------|-------|--------------|
-| `parent_not_available` | the parent does not exist on the network or is deleted | nothing, for a deleted parent |
+| `parent_not_available` | the parent is not on the network yet: the coordinator does not know it, or cannot read its ACL | the parent reaching the network; nothing, for a parent that was deleted before it reached the network |
+| `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; `retry-push`, once the owner of the parent has taken its deletion back |
 | `parent_invalid` | the parent is not an organization | nothing |
 | `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent |
 | `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children |
@@ -1193,7 +1194,16 @@ that holds no copy of the child. It clears when the coordinator accepts
 the space for any device that holds it. Each such device asks again by
 itself — a minute after a refusal, then after two, four and so on, up
 to once an hour, and once after a restart — except after
-`parent_invalid`, which no retry changes.
+`parent_invalid`, which no retry changes, and after `parent_deleted`,
+which only `retry-push` asks about.
+
+The two refusals for the parent call for different things.
+`parent_not_available` passes when the parent reaches the network: wait,
+or ask at once with `retry-push`. `parent_deleted` does not pass by
+itself: remove the child with `DELETE /v1/spaces/:spaceId`, or keep it
+as a local space. A parent that was deleted before it ever reached the
+network is one the coordinator does not know: its child keeps
+`parent_not_available` until it is removed.
 
 `POST /v1/spaces/:spaceId/retry-push` (`Service.RetryPush`) asks the
 coordinator at once, for a child whose cause is gone. No body. The
@@ -1202,8 +1212,8 @@ coordinator's answer is on the row before the reply:
 | Reply | Meaning |
 |-------|---------|
 | `204` | Accepted. `refusal` is cleared and the space is pushed to the nodes in the background. |
-| `409 space.parent_not_available`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
-| `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own and no node holds it yet. The coordinator was not asked; the server asks when one does. |
+| `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
+| `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet. The coordinator was not asked; the server asks when one does. |
 | `503 network.unreachable` | The coordinator could not be reached. Nothing changed. |
 | `409 space.not_child` | The account's list shows the space has no parent. |
 | `409 space.not_stored` | This device has no copy of the space. A device that holds it retries the push. |
@@ -1213,8 +1223,9 @@ coordinator's answer is on the row before the reply:
 A refused child is shared with nobody: no node holds it. On it
 `POST …/invites` and `POST …/acl/add` answer at once with the code of
 the recorded refusal, the one `retry-push` answers:
-`409 space.parent_not_available`, `409 space.parent_invalid`,
-`403 space.parent_permission_denied` or `409 space.child_limit_reached`.
+`409 space.parent_not_available`, `409 space.parent_deleted`,
+`409 space.parent_invalid`, `403 space.parent_permission_denied` or
+`409 space.child_limit_reached`.
 `GET …/children` on it answers the same code. An add at `guest` answers
 `409 acl.no_guest_role` instead: that refusal comes first.
 
@@ -1323,7 +1334,8 @@ is removed.
 | `404 members.not_found` | An identity is no member of the child: one of the removed, or the new owner. |
 | `403 acl.forbidden` | The child's ACL forbids the record: the child's owner or the caller among the removed identities; a new owner who is the owner already. |
 | `409 space.not_child` | The space has no parent. The account's list shows it for a space the account holds, and nothing is sent. `DELETE` also answers it for an active top-level space of another account, an organization included, which the coordinator shows. |
-| `409 space.parent_not_available` | The coordinator cannot read the ACL of the child's parent (`acl/remove`, `acl/ownership`, `DELETE`). |
+| `409 space.parent_not_available` | The coordinator cannot read the ACL of the child's parent, and the parent is not deleted: its ACL can reach the network later (`acl/remove`, `acl/ownership`, `DELETE`). |
+| `409 space.parent_deleted` | The parent of the child is deleted, or its deletion is under way (`acl/remove`, `acl/ownership`, `DELETE`). |
 | `404 space.not_found` | The coordinator does not know the space. |
 | `409 space.deleted` | The coordinator holds the space as deleted or in deletion. `DELETE` of such a child is done and answers `204`. |
 | `400 request.invalid_field` | `childId` is not a space id (`details.field: "childId"`), an identity is malformed or listed more than once (`details.field: "identities"`), or `oldOwnerPerm` is `none`, `guest` or `owner`. |
@@ -1395,8 +1407,10 @@ checks every way in, and its refusal is `409 acl.not_parent_member`:
 | `POST /v1/spaces/join` | this account is not a member of the parent; no row is written |
 | `POST …/acl/ownership` | the new owner is not a member of the parent, whoever hands the child over |
 
-The same calls answer `409 space.parent_not_available` while the
-coordinator cannot read the ACL of the parent, which passes by itself.
+The same calls answer `409 space.parent_not_available` while the ACL
+of the parent is not on the network yet, which passes by itself, and
+`409 space.parent_deleted` when that parent is deleted or its deletion
+is under way.
 
 Every other members, invite and ACL route works on a child as on any
 space, on the caller's role in the child.

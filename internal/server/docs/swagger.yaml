@@ -3364,6 +3364,7 @@ components:
             nothing is refused.
           enum:
           - parent_not_available
+          - parent_deleted
           - parent_invalid
           - parent_permission_denied
           - child_limit_reached
@@ -4462,8 +4463,9 @@ paths:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: space.not_child — the account's space list shows the space
             has no parent, or the coordinator shows an active top-level space of another
-            account; space.parent_not_available — the coordinator cannot read the
-            ACL of the child's parent
+            account; space.parent_not_available — the ACL of the child's parent is
+            not on the network yet; space.parent_deleted — the child's parent is deleted
+            or in deletion
         "503":
           content:
             application/json:
@@ -4536,8 +4538,9 @@ paths:
           description: space.not_child — the account's space list shows the space
             has no parent; space.deleted — the coordinator holds the space as deleted
             or in deletion; acl.not_parent_member — the new owner is no member of
-            the parent; space.parent_not_available — the coordinator cannot read the
-            ACL of the child's parent
+            the parent; space.parent_not_available — the ACL of the child's parent
+            is not on the network yet; space.parent_deleted — the child's parent is
+            deleted or in deletion
         "503":
           content:
             application/json:
@@ -4611,8 +4614,9 @@ paths:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: space.not_child — the account's space list shows the space
             has no parent; space.deleted — the coordinator holds the space as deleted
-            or in deletion; space.parent_not_available — the coordinator cannot read
-            the ACL of the child's parent
+            or in deletion; space.parent_not_available — the ACL of the child's parent
+            is not on the network yet; space.parent_deleted — the child's parent is
+            deleted or in deletion
         "503":
           content:
             application/json:
@@ -6258,7 +6262,8 @@ paths:
           description: acl.limit_reached — the owner's plan is at its limit of readers
             or writers for the space; acl.not_parent_member — in a child space, the
             joiner is not a member of the parent; space.parent_not_available — in
-            a child space, the coordinator cannot read the ACL of the parent; acl.no_guest_role
+            a child space, the parent's ACL is not on the network yet; space.parent_deleted
+            — in a child space, the parent is deleted or in deletion; acl.no_guest_role
             — permission guest in an organization or one of its child spaces
         "500":
           content:
@@ -6320,9 +6325,10 @@ paths:
             and nobody of the batch is added; space.derived_unshareable — a derived
             space; space.not_pushed — the space's first push has not landed within
             the call's 20 seconds; Retry-After says when to call again; space.parent_not_available,
-            space.parent_invalid, space.child_limit_reached — a child the coordinator
-            refused; space.parent_not_available — also in a child space, when the
-            coordinator cannot read the ACL of the parent
+            space.parent_deleted, space.parent_invalid, space.child_limit_reached
+            — a child the coordinator refused; space.parent_not_available, space.parent_deleted
+            — also in a child space, when the parent's ACL is not on the network yet,
+            or the parent is deleted or in deletion
           headers:
             Retry-After:
               description: 'With space.not_pushed: 30, the seconds between two tries
@@ -6469,7 +6475,8 @@ paths:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: acl.not_parent_member — in a child space, the new owner is
             not a member of the parent; space.parent_not_available — in a child space,
-            the coordinator cannot read the ACL of the parent
+            the parent's ACL is not on the network yet; space.parent_deleted — in
+            a child space, the parent is deleted or in deletion
         "500":
           content:
             application/json:
@@ -7031,7 +7038,7 @@ paths:
             or in deletion; space.not_pushed — the account's own active space has
             not reached the network yet and holds no refusal; space.parent_not_available
             — the parent's ACL has not reached the network yet, or the space is a
-            child refused for it; space.parent_invalid, space.child_limit_reached
+            child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached
             — the space is a child the coordinator refused
         "503":
           content:
@@ -8362,8 +8369,9 @@ paths:
             space's invite; acl.limit_reached — the owner's plan is at its shared-spaces
             limit; space.derived_unshareable — a derived space; space.not_pushed —
             the space's first push has not landed within the call's 20 seconds; Retry-After
-            says when to call again; space.parent_not_available, space.parent_invalid,
-            space.child_limit_reached — a child the coordinator refused
+            says when to call again; space.parent_not_available, space.parent_deleted,
+            space.parent_invalid, space.child_limit_reached — a child the coordinator
+            refused
           headers:
             Retry-After:
               description: 'With space.not_pushed: 30, the seconds between two tries
@@ -10656,10 +10664,10 @@ paths:
   /spaces/{spaceId}/retry-push:
     post:
       description: 'For a child whose SpaceInfo.refusal is set, once the cause is
-        gone; left alone, the server asks again by itself, less and less often. 204:
-        the coordinator accepted the space, the refusal is cleared and the space is
-        pushed to the nodes in the background. A refusal answers its own code and
-        is recorded on the row.'
+        gone; left alone, the server asks again by itself, less and less often, and
+        never after parent_invalid or parent_deleted. 204: the coordinator accepted
+        the space, the refusal is cleared and the space is pushed to the nodes in
+        the background. A refusal answers its own code and is recorded on the row.'
       parameters:
       - description: Space ID of the child
         in: path
@@ -10694,10 +10702,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: space.parent_not_available, space.parent_invalid, space.child_limit_reached
-            — refused again; space.not_child — the account's space list shows the
-            space has no parent; space.not_stored — this device holds no copy of the
-            space; space.deleted; space.not_accepted
+          description: space.parent_not_available, space.parent_deleted, space.parent_invalid,
+            space.child_limit_reached — refused again; space.not_child — the account's
+            space list shows the space has no parent; space.not_stored — this device
+            holds no copy of the space; space.deleted; space.not_accepted
         "503":
           content:
             application/json:
@@ -12247,7 +12255,8 @@ paths:
             token); space.already_member — guest token for a space this account already
             tracks; acl.not_parent_member — a child space, and this account is not
             a member of its parent; space.parent_not_available — a child space, and
-            the coordinator cannot read the ACL of its parent
+            its parent's ACL is not on the network yet; space.parent_deleted — a child
+            space, and its parent is deleted or in deletion
         "410":
           content:
             application/json:

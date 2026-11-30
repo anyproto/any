@@ -123,7 +123,7 @@ type SpaceInfo struct {
 	// has_children on a deleted space whose deletion waits for its
 	// children. Synced across the account's devices; absent when
 	// nothing is refused.
-	Refusal string `json:"refusal,omitempty" enums:"parent_not_available,parent_invalid,parent_permission_denied,child_limit_reached,has_children"`
+	Refusal string `json:"refusal,omitempty" enums:"parent_not_available,parent_deleted,parent_invalid,parent_permission_denied,child_limit_reached,has_children"`
 }
 
 // ChildSpace is a child of a parent space as the coordinator lists it
@@ -264,9 +264,12 @@ const (
 // Space refusal string values for SpaceInfo.Refusal. Mirror the
 // space.Refusal enum; "none" is an absent field.
 const (
-	// SpaceRefusalParentNotAvailable: the parent does not exist on the
-	// network or is deleted.
+	// SpaceRefusalParentNotAvailable: the parent is not on the network
+	// yet.
 	SpaceRefusalParentNotAvailable = "parent_not_available"
+	// SpaceRefusalParentDeleted: the parent is deleted, or its deletion
+	// is under way. Only retry-push asks again.
+	SpaceRefusalParentDeleted = "parent_deleted"
 	// SpaceRefusalParentInvalid: the parent is not an organization.
 	// Final.
 	SpaceRefusalParentInvalid = "parent_invalid"

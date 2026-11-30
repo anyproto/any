@@ -120,6 +120,7 @@ func TestSpaceInfoToAPI_ParentAndRefusal(t *testing.T) {
 	for refusal, want := range map[space.Refusal]string{
 		space.RefusalNone:                   "",
 		space.RefusalParentNotAvailable:     api.SpaceRefusalParentNotAvailable,
+		space.RefusalParentDeleted:          api.SpaceRefusalParentDeleted,
 		space.RefusalParentInvalid:          api.SpaceRefusalParentInvalid,
 		space.RefusalParentPermissionDenied: api.SpaceRefusalParentPermissionDenied,
 		space.RefusalChildLimitReached:      api.SpaceRefusalChildLimitReached,

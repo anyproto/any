@@ -4025,6 +4025,7 @@ const docTemplate = `{
                         "description": "Refusal names what the coordinator refused for the space: the\ncheck a child failed when it was not accepted on the network, or\nhas_children on a deleted space whose deletion waits for its\nchildren. Synced across the account's devices; absent when\nnothing is refused.",
                         "enum": [
                             "parent_not_available",
+                            "parent_deleted",
                             "parent_invalid",
                             "parent_permission_denied",
                             "child_limit_reached",
@@ -5550,7 +5551,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.not_child — the account's space list shows the space has no parent, or the coordinator shows an active top-level space of another account; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+                        "description": "space.not_child — the account's space list shows the space has no parent, or the coordinator shows an active top-level space of another account; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
                     },
                     "503": {
                         "content": {
@@ -5645,7 +5646,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
                     },
                     "503": {
                         "content": {
@@ -5740,7 +5741,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the coordinator cannot read the ACL of the child's parent"
+                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
                     },
                     "503": {
                         "content": {
@@ -8412,7 +8413,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks; acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and the coordinator cannot read the ACL of its parent"
+                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks; acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
                     },
                     "410": {
                         "content": {
@@ -8872,7 +8873,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the coordinator cannot read the ACL of the parent; acl.no_guest_role — permission guest in an organization or one of its child spaces"
+                        "description": "acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
                     },
                     "500": {
                         "content": {
@@ -8957,7 +8958,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available — also in a child space, when the coordinator cannot read the ACL of the parent",
+                        "description": "acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
@@ -9178,7 +9179,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the coordinator cannot read the ACL of the parent"
+                        "description": "acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion"
                     },
                     "500": {
                         "content": {
@@ -10081,7 +10082,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused"
+                        "description": "space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused"
                     },
                     "503": {
                         "content": {
@@ -12217,7 +12218,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused",
+                        "description": "invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
@@ -15954,7 +15955,7 @@ const docTemplate = `{
         },
         "/spaces/{spaceId}/retry-push": {
             "post": {
-                "description": "For a child whose SpaceInfo.refusal is set, once the cause is gone; left alone, the server asks again by itself, less and less often. 204: the coordinator accepted the space, the refusal is cleared and the space is pushed to the nodes in the background. A refusal answers its own code and is recorded on the row.",
+                "description": "For a child whose SpaceInfo.refusal is set, once the cause is gone; left alone, the server asks again by itself, less and less often, and never after parent_invalid or parent_deleted. 204: the coordinator accepted the space, the refusal is cleared and the space is pushed to the nodes in the background. A refusal answers its own code and is recorded on the row.",
                 "parameters": [
                     {
                         "description": "Space ID of the child",
@@ -16008,7 +16009,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.parent_not_available, space.parent_invalid, space.child_limit_reached — refused again; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
                     },
                     "503": {
                         "content": {

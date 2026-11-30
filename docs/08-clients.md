@@ -1193,16 +1193,18 @@ off the row (it is synced to every device of the account) and offer:
 |-----------|-------|
 | `parent_permission_denied` | Ask an admin of the parent for the writer role, then retry. |
 | `child_limit_reached` | Tell the owner of the parent: the limit is theirs (`GET /v1/account/limits` → `childSpaces` on their account). Retry once they have room. |
-| `parent_not_available` | The parent is deleted, or not on the network yet. For a deleted parent, delete the child or keep it as a local space. |
+| `parent_not_available` | The parent is not on the network yet. Wait: the server asks again by itself. Retry to ask at once. |
+| `parent_deleted` | The parent is deleted, or its deletion is under way. Delete the child or keep it as a local space: the server does not ask again by itself. |
 | `parent_invalid` | Final. Delete the child or keep it as a local space. |
 
 Retry with `POST /v1/spaces/:spaceId/retry-push`: `204` means accepted,
 and the row's `refusal` clears; a refusal answers the code of the
 failed check, and the row holds the same answer. The server also asks
-again by itself, so the button is for "the cause is gone, ask now", not
-a requirement. `503 network.unreachable` changed nothing. A refused
-child is on no node, so sharing it (invite, direct add) answers the
-refusal's code at once: clear the refusal first.
+again by itself, except after `parent_invalid` and `parent_deleted`, so
+the button is for "the cause is gone, ask now", not a requirement.
+`503 network.unreachable` changed nothing. A refused child is on no
+node, so sharing it (invite, direct add) answers the refusal's code at
+once: clear the refusal first.
 
 **Members.** Only a member of the parent becomes a member of a child. A
 direct add, an accept or a join that would admit an outsider answers
