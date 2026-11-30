@@ -83,6 +83,10 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, space.ErrNotFound) {
 		return writeError(c, http.StatusNotFound, "members.not_found", err.Error(), details)
 	}
+	if errors.Is(err, space.ErrAclRecordNotFound) {
+		return writeError(c, http.StatusNotFound, "acl.record_not_found",
+			"the space's ACL holds no such record", details)
+	}
 	// The coordinator's own refusal: make-shareable, the precondition
 	// of invite create and direct add, is owner-only.
 	if errors.Is(err, space.ErrCoordinatorForbidden) {
@@ -102,8 +106,6 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
 	case strings.Contains(msg, "insufficient permissions"):
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
-	case strings.Contains(msg, "no record"):
-		return writeError(c, http.StatusNotFound, "acl.record_not_found", msg, details)
 	}
 	return sdkOpError(c, err, details)
 }

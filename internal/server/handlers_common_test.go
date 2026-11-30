@@ -92,3 +92,20 @@ func TestOpError_CoordinatorLimitReached(t *testing.T) {
 		}
 	}
 }
+
+// Declining an identity with no pending join request names a record the
+// ACL does not hold: a 404, not a server fault.
+func TestAclOpError_RecordNotFound(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	err := fmt.Errorf("decline: %w", space.ErrAclRecordNotFound)
+	if werr := aclIdentityOpError(c, err, "identity", map[string]any{"spaceId": "s"}); werr != nil {
+		t.Fatalf("aclIdentityOpError returned %v", werr)
+	}
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+	if got := errEnvCode(t, rec.Body.Bytes()); got != "acl.record_not_found" {
+		t.Errorf("code = %q, want acl.record_not_found", got)
+	}
+}
