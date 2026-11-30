@@ -91,7 +91,7 @@ space.deleted                    # 409 — space is deleted (row is a tombstone)
 space.already_member             # 409 — POST /v1/spaces/join for a space this account already tracks as a member
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
-space.read_only                  # 403 — synced write into a space this account cannot write (guest access or reader role)
+space.read_only                  # 403 — synced write into a space this account cannot write (guest access, reader role, or removed from the space)
 space.derived_exists             # 409 — POST /v1/spaces with an anySpaceType the account's derived space serves, on a device that holds that space; details.spaceId names it
 space.derived_undeletable        # 409 — DELETE on a derived space; derived spaces are permanent
 space.derived_unshareable        # 409 — invite create, guest key or direct add on a derived space; a derived space belongs to its account alone

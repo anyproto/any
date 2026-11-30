@@ -223,9 +223,8 @@ func (d *deps) objectDelete(c echo.Context) error {
 			return writeError(c, http.StatusConflict, api.ErrObjectDerivedUndeletable,
 				"derived objects are permanent and cannot be deleted", details)
 		}
-		if errors.Is(err, space.ErrReadOnlySpace) {
-			return writeError(c, http.StatusForbidden, "space.read_only",
-				"space is read-only for this account (guest access or reader role)", details)
+		if writeRefused(err) {
+			return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage, details)
 		}
 		if resp, done := unsupportedError(c, err, details); done {
 			return resp

@@ -100,11 +100,18 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusConflict, "acl.space_deleted",
 			"the network refuses ACL changes for this space: it is deleted there, or its owner's account deletion is pending", details)
 	}
+	// Before sdkOpError, which reads the same sentinel on a content
+	// write as space.read_only.
+	if errors.Is(err, space.ErrInsufficientPermissions) {
+		return writeError(c, http.StatusForbidden, "acl.forbidden",
+			"the space's ACL refuses this operation for this account's role", details)
+	}
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "no permissions") || strings.Contains(msg, "permission denied"):
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
 	case strings.Contains(msg, "insufficient permissions"):
+		// STOPGAP: a node's refusal of an ACL record arrives as text.
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
 	}
 	return sdkOpError(c, err, details)
