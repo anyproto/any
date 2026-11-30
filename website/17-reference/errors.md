@@ -31,7 +31,7 @@ Every error response from the any server — whatever the status code — has th
 |---|---|
 | 400 | validation error on body, path params or query string |
 | 401 | `auth.required` — the server has no account booted yet; `access.signature_rejected` — the invite service refused this account's signature |
-| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest and reader writes (`space.read_only`), ACL roles (`acl.forbidden`), foreign topic namespaces |
+| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest and reader writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
 | 404 | target not found (space, object, type, collection, record, version, route) |
 | 405 | the surface is not available on the tech space (`space.unsupported`) |
 | 409 | conflict — duplicate, precondition failed, not converged yet, feature disabled |
@@ -42,7 +42,7 @@ Every error response from the any server — whatever the status code — has th
 | 500 | unexpected engine or server failure (`internal`); the stack goes to the server log only — plus the typed `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501 | route registered for an SDK surface that is not implemented yet |
 | 502 | the invite service is unreachable or answered unexpectedly (`access.unavailable`) |
-| 503 | not ready — request cancelled, shutting down, the embedder is unreachable, or the any-sync network is out of reach for a call that needs its answer |
+| 503 | not ready — request cancelled, shutting down, the embedder is unreachable, or the any-sync network is out of reach for a call that needs its answer (`network.unreachable`) |
 | 507 | the device has no disk space left (`storage.no_space`) |
 
 Panics are converted to `500 internal` with a generic message.
