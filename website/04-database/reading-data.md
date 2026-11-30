@@ -54,7 +54,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/datasets/query \
 }
 ```
 
-The vocabulary is closed. An unknown key — `"filters"`, say — answers `400 request.unknown_field` listing the accepted set rather than silently querying the whole space. A serialised nil `objectId` (`"null"`, `"undefined"`) is `400 object.id_required`. A per-object read of an object the space does not have answers `404 object.not_found`; the cross-object query just returns zero rows. A shared-dataset read of a dataset that is not declared `shared`, or one the space does not hold, is `400 dataset.not_shared`.
+The vocabulary is closed. An unknown key — `"filters"`, say — answers `400 request.unknown_field` listing the accepted set rather than silently querying the whole space. A serialised nil `objectId` (`"null"`, `"undefined"`) is `400 object.id_required`. A per-object read of an object the space does not have answers `404 object.not_found`; the cross-object query just returns zero rows. On an object the space has, a per-object read of a dataset the space does not have — a mistyped name, or one whose declaring part is not on this device — answers `400 dataset.unknown`; one the space has reads as zero rows on an object with no records of it. A shared-dataset read of a dataset that is not declared `shared`, or one the space does not hold, is `400 dataset.not_shared`.
 
 Response:
 
@@ -85,7 +85,7 @@ Multiple keys in one filter object are AND-ed. A bare value means `$eq`.
 { "$or": [ { "<ownerId>.<propA>": 1 }, { "<ownerId>.<propB>": "x" } ] }
 ```
 
-An operator outside this set is `400 filter.unknown_operator`, with the token in `details.operator` and the supported list in the message; any other malformed filter is `400 filter.invalid`, located by `details.path`.
+An operator outside this set is `400 filter.unknown_operator`, with the token in `details.operator` and the supported list in the message; any other malformed filter is `400 filter.invalid`, located by `details.path`. `$and`, `$or` and `$nor` take a non-empty array: an empty one is `400 filter.invalid`.
 
 ### Arrays
 
@@ -93,7 +93,7 @@ When a field is an array, the filter compares against its elements:
 
 - a **scalar** means *contains*: `{"any.tags": "food"}`;
 - **`$in`** means *intersects*: `{"any.tags": {"$in": ["a", "b"]}}`;
-- **`$all`** means *superset*: `{"any.tags": {"$all": ["a", "b"]}}`.
+- **`$all`** means *superset*: `{"any.tags": {"$all": ["a", "b"]}}`. `{"$all": []}` matches nothing.
 
 There is deliberately no `$contains` — the scalar spelling already is it. `any.collections` is the array that matters most: `{"any.collections": "<collectionId>"}` lists what is filed under a collection, `$all` demands several at once, `$nin` excludes.
 
