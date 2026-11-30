@@ -1273,25 +1273,42 @@ the parent's owner or the child's own owner.
 
 A parent is deleted after its children, and a deleted child counts
 until the coordinator has finished deleting it. Delete the children,
-then delete the parent once the list is empty:
+delete the parent once the list is empty, and remove each child the
+delete then names:
 
 ```
 GET    /v1/spaces/:parentId/children     // DELETE /v1/children/:childId each "active" one
 GET    /v1/spaces/:parentId/children     // later, until {"children": []}
-DELETE /v1/spaces/:parentId              // 204
+DELETE /v1/spaces/:parentId              // 204: done
+                                         // 409 space.has_children with details.childSpaceId:
+                                         //   DELETE /v1/spaces/:childSpaceId, then the parent again
+                                         // 409 space.has_children without it: read the list again
+                                         // 503 network.unreachable: again when the network is back
 ```
 
 A child in deletion stays in the list as `deletion_pending` and leaves
 it when its deletion is final. Until then the parent's delete answers
 `409 space.has_children` and changes nothing: wait for the empty list
-instead of retrying the delete. `details.childSpaceId`, when set, names
-a child that is in the account's own space list. The delete of a parent
-the account owns needs the network: `503 network.unreachable` changed
-nothing, so make it again when the network is back. A deleted parent
-whose row reads `refusal: "has_children"` was deleted with no answer
-from the coordinator, by a device on a release that does not know the
-type, and waits for the same thing; the server sends its delete again
-by itself. While a delete waits, the parent is an active space on the
+instead of retrying the delete.
+
+The list is the coordinator's, and a child that no node holds is not in
+it: one the coordinator refused, or one not pushed yet. Such a child is
+in the account's own space list alone, and it blocks the delete as
+well: the parent's delete answers `409 space.has_children` with its id
+in `details.childSpaceId`. Remove it with
+`DELETE /v1/spaces/:spaceId`, the delete of a space of the account's
+own list, and delete the parent again; the answer names the next one,
+if there is one. `409 space.has_children` with no
+`details.childSpaceId` is the coordinator's: a child is left on the
+network, so read the list again.
+
+The delete of a parent the account owns needs the network:
+`503 network.unreachable` changed nothing, so make it again when the
+network is back. A deleted parent whose row reads
+`refusal: "has_children"` was deleted with no answer from the
+coordinator, by a device on a release that does not know the type, and
+waits for its children too; the server sends its delete again by
+itself. While a delete waits, the parent is an active space on the
 network: only an account that is a writer or above in it and holds it
 as an active space creates children under it, and each new child is one
 more to delete first.

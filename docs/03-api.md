@@ -1463,21 +1463,33 @@ included, it removes the child from the account alone.
 
 A parent is deleted after its children, and a deleted child is one
 until the coordinator has finished deleting it. So delete the children,
-and delete the parent once `GET /v1/spaces/:spaceId/children` lists
-none:
+delete the parent once `GET /v1/spaces/:spaceId/children` lists none,
+and remove each child that delete names:
 
 ```
 GET    /v1/spaces/:parentId/children     → the children; DELETE /v1/children/:childId each active one
 GET    /v1/spaces/:parentId/children     → later: {"children": []}
 DELETE /v1/spaces/:parentId              → 204
+                                         → 409 space.has_children with details.childSpaceId:
+                                           DELETE /v1/spaces/:childSpaceId, then the parent again
 ```
 
 While the list still holds a child, one in deletion included, the
 delete of the parent answers `409 space.has_children` with nothing
-changed (§ Spaces, above), and is made again later. The delete of a
-parent the account owns needs the coordinator's answer: without one it
-is `503 network.unreachable`, with nothing changed either, and is made
-again when the network is back.
+changed (§ Spaces, above), and is made again later.
+
+The list is the coordinator's: a child that no node holds, one the
+coordinator refused or one not pushed yet, is not in it. It is in the
+account's own space list, and blocks the delete of the parent as well:
+`409 space.has_children` then carries its id in `details.childSpaceId`.
+`DELETE /v1/spaces/:spaceId` removes such a child, and the parent's
+delete is made again; it names the next one, if there is one. The same
+refusal with no `details.childSpaceId` is the coordinator's, for a
+child that is left on the network.
+
+The delete of a parent the account owns needs the coordinator's answer:
+without one it is `503 network.unreachable`, with nothing changed
+either, and is made again when the network is back.
 
 A refused delete changes nothing on the network: the parent stays an
 active space there. Only an account that is a writer or above in the

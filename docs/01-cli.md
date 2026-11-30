@@ -238,7 +238,11 @@ most five seconds. While a child space is left it fails with
 `space.has_children`, and without an answer that settles it with
 `network.unreachable`; nothing is changed either way. Delete the
 children with `any child delete`, then the organization once
-`any space children` lists none.
+`any space children` lists none. A child that no node holds, refused or
+not pushed yet, is not in that list and blocks the delete too:
+`any space query --filter '{"parentSpaceId": "<organizationId>"}'`
+shows the children of the account's own list, and `any space delete`
+removes one.
 
 `any space create` wraps `POST /v1/spaces` and prints the new space's
 `SpaceInfo`. `--type` is the request's `spaceType`: `any.space`, the

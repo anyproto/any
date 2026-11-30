@@ -355,7 +355,7 @@ func childSpaceError(c echo.Context, err error, details map[string]any) (error, 
 			"an organization and its child spaces have no guest role and no guest key: a read-only member is a reader", details), true
 	case errors.Is(err, space.ErrSpaceHasChildren):
 		return writeError(c, http.StatusConflict, "space.has_children",
-			"the space still has child spaces: delete them, then delete the space once its children list is empty", details), true
+			"the space still has child spaces: delete them, then delete the space", details), true
 	case errors.Is(err, space.ErrNotChildSpace):
 		return writeError(c, http.StatusConflict, "space.not_child",
 			"the space has no parent: the account's space list or the coordinator shows a top-level space", details), true

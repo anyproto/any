@@ -316,7 +316,7 @@ After a removal the network checks a change against the ACL record the change na
 | `DELETE /v1/spaces/:spaceId` | for the child's owner: deletes it on the network; for any other member, the parent's owner included: removes it from the account alone |
 | `DELETE /v1/children/:childId` | for the parent's owner and for the child's own owner: deletes it on the network for everyone; the coordinator answers before the reply, and a copy in the account's own list then reads `deleted` |
 
-An organization is deleted after its children, and a deleted child is one until the coordinator has finished deleting it. So delete the children, and delete the parent once the list is empty:
+An organization is deleted after its children, and a deleted child is one until the coordinator has finished deleting it. So delete the children, delete the parent once the list is empty, and remove each child that delete names:
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/spaces/$PARENT/children          # list them
@@ -329,8 +329,21 @@ curl -s -X DELETE http://127.0.0.1:2046/v1/spaces/$PARENT          # then the pa
 A child in deletion stays in the list as `deletion_pending` and leaves it when its deletion is final. While the list still holds one, the delete of the parent is refused and changes nothing:
 
 ```json
-{"error": {"code": "space.has_children", "message": "the space still has child spaces: delete them, then delete the space once its children list is empty", "details": {"spaceId": "bafyrei…"}}}
+{"error": {"code": "space.has_children", "message": "the space still has child spaces: delete them, then delete the space", "details": {"spaceId": "bafyrei…"}}}
 ```
+
+The list is the coordinator's: a child that no node holds, one the coordinator [refused](#a-refused-child) or one not pushed yet, is not in it. It is in the account's own space list, and it blocks the delete of the parent as well. The refusal then carries its id:
+
+```json
+{"error": {"code": "space.has_children", "message": "the space still has child spaces: delete them, then delete the space", "details": {"spaceId": "bafyrei…", "childSpaceId": "bafyrei…"}}}
+```
+
+```bash
+curl -s -X DELETE http://127.0.0.1:2046/v1/spaces/$CHILD           # the child in details.childSpaceId
+curl -s -X DELETE http://127.0.0.1:2046/v1/spaces/$PARENT          # then the parent again
+```
+
+`DELETE /v1/spaces/:spaceId` removes such a child, and the parent's delete names the next one, if there is one. The refusal with no `details.childSpaceId` is the coordinator's, for a child that is left on the network: read the list again.
 
 That answer is given before anything is written. A child in the account's own space list refuses the delete with no network, and `details.childSpaceId` names it; otherwise the signed delete is sent on the call path, the call waits for the coordinator at most five seconds, and the coordinator refuses it for a child the account is no member of or one still in deletion, naming none.
 
