@@ -1320,7 +1320,8 @@ the parent, as the owner of any space changes its owner and deletes it.
 
 `GET …/members` is how the parent side learns who is in a child: the
 identities to remove, and the active members one of whom can become the
-owner. It reads the child's ACL off the nodes. An ACL names accounts by
+owner. It reads the child's ACL off the nodes once: the accounts and
+`rotationPending` come from that one read. An ACL names accounts by
 identity, so a row is `{identity, permission, status}` with no `name`
 or `iconCid`: those are not readable without the child's keys. Resolve
 a name from the parent's own roster (`GET /v1/spaces/:parentId/members`)
@@ -1381,7 +1382,7 @@ key: they are members no longer, and read what is written until the key
 changes. `GET /v1/spaces/:spaceId/members` of the child reports it as
 `rotationPending: true`, to the members of the child.
 `GET /v1/children/:childId/members` reports the same state to the
-parent side (`Service.ChildRotationPending`), read from the ACL the
+parent side (`Service.ChildMembers`), from its read of the ACL the
 nodes serve: `true` from the removal until the child's key is changed.
 
 No call ends it. A device writes the key change by itself when its
