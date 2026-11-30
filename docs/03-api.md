@@ -1298,7 +1298,7 @@ a hit is kept only if its object's `objects` row matches, in every mode;
 property write (a bin move: `{"any.collections": {"$nin": ["bin"]}}`) is
 honored by the next search with no re-index. Record fields of the hit's
 own dataset (a message's `creator`, a block's `type`) are not
-filterable. `null` means no filter; a bad one is the query endpoints'
+filterable. `null` and `{}` mean no filter; a bad one is the query endpoints'
 own `400 filter.invalid` / `filter.unknown_operator`. The reply carries
 `truncated: true` (absent otherwise) when the server's read budget
 under the filter ended before `limit` matching records were found — a
@@ -2574,6 +2574,17 @@ The cross-object `objects/query` has no such failure mode: a filter on
 a dead id just returns zero rows. Search hits can briefly outlive their
 object (the index evicts asynchronously), so a client following a hit
 into `/query` must treat 404 as "stale hit", not an error.
+
+On an object the space has, `…/query`, `…/query/subscribe` and
+`…/aggregate` answer `400 dataset.unknown` for a `dataset` the space
+does not have: a mistyped name, or one whose declaring part is not on
+this device — not arrived yet, or removed.
+`GET /v1/spaces/:spaceId/datasets` lists a dataset once these reads
+admit it. Records of a removed part stay readable on an object the
+server still holds in memory. A dataset the space has reads as empty
+on an object with no records of it. A subscribe on an object not on
+this device yet opens an empty window, whatever the `dataset`. A
+client following a search hit treats `dataset.unknown` as a stale hit.
 
 #### Snapshot request body (shared by both `…/query` and `…/query/subscribe`)
 
