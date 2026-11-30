@@ -1053,6 +1053,8 @@ func TestBeforeModify_TextAttachmentsRules(t *testing.T) {
 	multi.Set(FieldText, arena.NewString(""))
 	multi.Set(FieldAttachments, attachmentsMap(arena, "a1", "https://e/1"))
 	multiSet := handler.Op{Type: handler.OpSet, Payload: multi}
+	bigText := text(strings.Repeat("x", MaxTextBytes+1))
+	unsetText := handler.Op{Type: handler.OpUnset, Path: []string{FieldText}}
 
 	plain := existingMessage(arena, alice, 1700000000, "msg")
 	withAtts := existingMessage(arena, alice, 1700000000, "msg")
@@ -1075,6 +1077,11 @@ func TestBeforeModify_TextAttachmentsRules(t *testing.T) {
 		{"attachments $unset beside text", []handler.Op{text("x"), unsetAtts}, unsetAtts, true},
 		{"attachments $unset beside empty text", []handler.Op{text(""), unsetAtts}, unsetAtts, false},
 		{"attachments $unset alone", []handler.Op{unsetAtts}, unsetAtts, false},
+		// A third op that fails on its own refuses both, never just one.
+		{"empty text beside $set and an oversized text", []handler.Op{text(""), setAtts, bigText}, text(""), false},
+		{"attachments $set beside empty and oversized text", []handler.Op{text(""), setAtts, bigText}, setAtts, false},
+		{"empty text beside $set and a text $unset", []handler.Op{text(""), setAtts, unsetText}, text(""), false},
+		{"attachments $set beside empty text and a text $unset", []handler.Op{text(""), setAtts, unsetText}, setAtts, false},
 	}
 	for _, tc := range cases {
 		for name, before := range map[string]*anyenc.Value{"plain": plain, "with attachments": withAtts} {

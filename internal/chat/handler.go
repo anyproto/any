@@ -622,7 +622,7 @@ func validateTextEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *han
 		return rejectOp("text must be a string")
 	}
 	text := op.Payload.GetStringBytes()
-	if len(text) == 0 && !setsAttachments(rec) {
+	if len(text) == 0 && !shapeOf(rec).emptyTextOK() {
 		return rejectOp("text required: an empty text needs a non-empty attachments $set in the same change")
 	}
 	if len(text) > MaxTextBytes {
@@ -658,43 +658,57 @@ func validateAttachmentsEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, 
 			return err
 		}
 	}
-	if !setsText(rec, op.Type == handler.OpUnset) {
-		if op.Type == handler.OpUnset {
-			return rejectOp("text required: removing the attachments needs a non-empty text $set in the same change")
-		}
-		return rejectOp("attachments edit needs a text $set in the same change")
+	s := shapeOf(rec)
+	if !s.textLands() {
+		return rejectOp("attachments edit needs a text $set that lands in the same change")
+	}
+	if op.Type == handler.OpUnset && s.emptyText {
+		return rejectOp("text required: removing the attachments needs a non-empty text")
 	}
 	deriveModifiedAt(ctx, sink)
 	return nil
 }
 
-// setsAttachments reports whether rec writes attachments and every such
-// write is a $set of a valid non-empty map. Within a change the first
-// write to a path wins, so every one must qualify.
-func setsAttachments(rec *handler.RecordChange) bool {
-	ws := fieldWrites(rec, FieldAttachments)
-	for _, w := range ws {
-		if w.Type != handler.OpSet || w.Payload == nil || validateAttachments(w.Payload, rejectOp) != nil {
-			return false
-		}
-	}
-	return len(ws) > 0
+// writeShape summarises a change's whole-field text and attachments
+// writes. Both ops' verdicts derive from it, so neither lands while
+// the other is refused. Within a change the first write to a path
+// wins, so every write must qualify.
+type writeShape struct {
+	ok        bool // every write is a valid text $set, or a valid non-empty attachments $set or an $unset
+	text      bool
+	emptyText bool
+	atts      bool
+	unsetAtts bool
 }
 
-// setsText reports whether rec writes text and every such write is a
-// $set of a valid string, non-empty when nonEmpty is set.
-func setsText(rec *handler.RecordChange, nonEmpty bool) bool {
-	ws := fieldWrites(rec, FieldText)
-	for _, w := range ws {
-		if w.Type != handler.OpSet || w.Payload == nil || w.Payload.Type() != anyenc.TypeString {
-			return false
-		}
-		n := len(w.Payload.GetStringBytes())
-		if n > MaxTextBytes || (nonEmpty && n == 0) {
-			return false
+func shapeOf(rec *handler.RecordChange) writeShape {
+	s := writeShape{ok: true}
+	for _, w := range fieldWrites(rec, FieldText) {
+		s.text = true
+		if w.Type != handler.OpSet || w.Payload == nil || w.Payload.Type() != anyenc.TypeString ||
+			len(w.Payload.GetStringBytes()) > MaxTextBytes {
+			s.ok = false
+		} else if len(w.Payload.GetStringBytes()) == 0 {
+			s.emptyText = true
 		}
 	}
-	return len(ws) > 0
+	for _, w := range fieldWrites(rec, FieldAttachments) {
+		s.atts = true
+		if w.Type == handler.OpUnset {
+			s.unsetAtts = true
+		} else if w.Payload == nil || validateAttachments(w.Payload, rejectOp) != nil {
+			s.ok = false
+		}
+	}
+	return s
+}
+
+// emptyTextOK: every attachments write lands a non-empty map.
+func (s writeShape) emptyTextOK() bool { return s.ok && s.atts && !s.unsetAtts }
+
+// textLands: the change writes text and every text write is accepted.
+func (s writeShape) textLands() bool {
+	return s.ok && s.text && (!s.emptyText || s.emptyTextOK())
 }
 
 // fieldWrites lists rec's ops that write field whole: the single-path

@@ -995,6 +995,10 @@ func TestServer_Chat_EditAttachments(t *testing.T) {
 		}
 		modify(plain, `[{"type":"$set","path":"text","value":""}]`)
 		modify(withAtt, `[{"type":"$unset","path":"attachments"}]`)
+		// A third op that fails on its own must not let the empty text land.
+		modify(plain, `[{"type":"$set","path":"text","value":""},`+
+			`{"type":"$set","path":"attachments","value":{"a1":{"type":"link","link":"https://example.com/a"}}},`+
+			`{"type":"$set","path":"text","value":"`+strings.Repeat("x", 33*1024)+`"}]`)
 		if msg := getChatMsg(t, e, base, plain); msg.Text != "plain 2" {
 			t.Errorf("plain message emptied: %+v", msg)
 		}
