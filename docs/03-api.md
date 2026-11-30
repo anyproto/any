@@ -266,7 +266,8 @@ restart.
   closed until its space registry (the tech space) has synced once,
   from a sync node or from another device of the account reached
   directly. Until then `GET /v1/auth` reads `authorized: false` with a
-  `login` object, and every guarded route answers
+  `login` object, and every guarded route but
+  `DELETE /v1/account/deletion` (§ Account → Deletion) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
   itself returns at once; poll `GET /v1/auth`. With no network the
@@ -316,7 +317,9 @@ a managed one allows.
 ```
 
 `login.sync: "offline"` means nothing the tech space could sync from is
-connected, so the wait cannot end yet. `GET /v1/health` carries the same
+connected, so the wait cannot end yet. `login.deletion` is the
+account's deletion state on the network (§ Account → Deletion), present
+once the network has answered. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
 
 A managed server reports every capability `true` and an empty
@@ -427,8 +430,9 @@ open, so the server removes nothing and the login keeps waiting. A removal that 
 holds the dir) ends the login and leaves a dir that still reads as a
 waiting login, never as an open account.
 
-Errors: `503 auth.login_pending` (on every guarded route while a login
-waits for the account's first sync; `GET /v1/auth` reports the wait),
+Errors: `503 auth.login_pending` (on every guarded route but
+`DELETE /v1/account/deletion` while a login waits for the account's
+first sync; `GET /v1/auth` reports the wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
 `400 request.invalid_field` (mnemonic+accountId together, index
 without mnemonic, `replace` without a credential, `accountId` on a
@@ -481,12 +485,15 @@ full).
 | DELETE | `/v1/account/icon`           | `Account.DeleteIcon`                   |
 | POST   | `/v1/account/access-code`    | redeem an alpha invite code (any-invite) |
 | GET    | `/v1/account/limits`         | `Account.Limits` — storage pool, shared-spaces limit, child-spaces limit |
+| POST   | `/v1/account/deletion`       | `Account.RequestDeletion` — delete the account from the network |
+| DELETE | `/v1/account/deletion`       | `Account.RevertDeletion` — cancel a pending deletion |
 
-`GET /v1/account` → `{id, techSpaceId, metadata?}`. `metadata`
+`GET /v1/account` → `{id, techSpaceId, metadata?, deletion?}`. `metadata`
 (`{name?, description?, iconCid?}`) is the locally stored profile,
 omitted when none was written. `techSpaceId` is the account's tech
 space, the `:spaceId` for account-level bundles (§ Bundles → Tech-space
-bundles); it never appears in `GET /v1/spaces`.
+bundles); it never appears in `GET /v1/spaces`. `deletion` is the
+account's deletion state on the network (**Deletion** below).
 
 ```json
 // PUT /v1/account/metadata
@@ -613,6 +620,63 @@ finished backup shows some minutes later. A file the pool has no room
 for stays `limited` (docs/17-files.md § Durability states) until the
 pool grows or files are deleted.
 
+**Deletion.** `POST /v1/account/deletion` (`Account.RequestDeletion`)
+asks the network to delete the account, and
+`DELETE /v1/account/deletion` (`Account.RevertDeletion`) cancels the
+request while it is pending. Both answer the deletion state, which
+`GET /v1/account` carries as `deletion`:
+
+```jsonc
+{
+  "state":     "pending",               // active | pending | deleted
+  "deleteAt":  "2026-09-19T17:06:40Z",  // when the network deletes the data; only while pending
+  "fetchedAt": "2026-08-20T17:06:40Z"   // when the network gave this answer
+}
+```
+
+- A request moves every space the account owns to pending deletion
+  until `deleteAt`; the network sets the period. Spaces the account
+  only joined are not touched.
+- Nothing changes on the device, and the request does not sign out.
+  Local reads and writes keep working. Until a revert the network may
+  stop syncing the spaces the account owns: it refuses their ACL
+  changes (`409 acl.space_deleted`, § ACL operations) and does not
+  register a space the account creates meanwhile, and a sync node
+  refuses a pending space it has to load. After a revert a node may
+  take about a minute to serve such a space again.
+- After `deleteAt` the network deletes the data and the state reads
+  `deleted`. The server then offloads those spaces on every device
+  that holds them, members' devices included. The account's derived
+  spaces and its tech space stay on a device until the host removes
+  the account dir.
+- The state is the network's last answer, kept on the device. The
+  server reads it at boot, every five minutes, and on a request or a
+  revert, so `GET /v1/account` never waits for the network and serves
+  the state offline. `deletion` is omitted while the network has never
+  answered on this device. A change publishes `account.deletion` on
+  the event bus (docs/21-events.md).
+- A login from a device that holds nothing of the account ends once a
+  sync node serves the account, and a node may refuse an account
+  whose deletion is pending. While the login waits, `GET /v1/auth`
+  reports the state as `login.deletion` and
+  `DELETE /v1/account/deletion` answers: the revert needs the account
+  key, not the account's data. A login that ends while the deletion
+  is pending opens the account with `deletion.state: "pending"`.
+- A managed server takes both writes only with the control token
+  (`403 control.forbidden`).
+
+Errors: `409 account.deletion_pending` (a request while one is
+pending), `409 account.deletion_not_pending` (a revert with none
+pending), `409 account.deleted` (either, once the network has deleted
+the data), `409 account.not_on_network` (either, for an account the
+network has never registered: it holds nothing of it),
+`503 account.network_unavailable` (the network did not complete the
+call; the server answers within about a minute, so give the request a
+longer timeout; the network may still have taken the call, so read the
+state before retrying: `deletion` on `GET /v1/account`, or `login.deletion`
+while a login waits), `503 server.unavailable` (a revert during a
+waiting login that ended mid-call; retry).
+
 ### Identities (account-global directory)
 
 | Method | Path                          | Purpose                              |
@@ -703,8 +767,6 @@ streams — see [events](04-events.md)).
 | POST   | `/v1/spaces/:spaceId/invite/accept`       | `Service.AcceptInvite` — direct-add invite |
 | POST   | `/v1/spaces/:spaceId/invite/decline`      | `Service.DeclineInvite`             |
 | POST   | `/v1/spaces/:spaceId/search`    | local search index (no SDK method — see below) |
-| GET    | `/v1/spaces/derived`            | embedded registry → `Service.DeriveId` per entry |
-| POST   | `/v1/spaces/derived/:name`      | `Service.Derive` on a registry entry this device holds a row for |
 
 `POST /v1/spaces` takes `{name?, description?, iconCid?, spaceType?,
 anySpaceType?, parentSpaceId?}` → `201 SpaceInfo`. `spaceType` names the
@@ -718,31 +780,37 @@ other value is `400 request.invalid_field`.
 **`anySpaceType` says what the account uses a space for.** It is a
 lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`;
 anything else is `400 request.invalid_field`,
-`details.field: "anySpaceType"`), given at create; no route changes it
-afterwards. An organization and a child take it like any space: the tag
-of a child is the creating account's own, and a child takes none from
-its organization.
-`SpaceInfo.anySpaceType` reads it back on every space route, list and
-query rows included; a space the account gave no use omits it. The
-value is the account's own: it is stored on
-the account's row of the space in the tech space, syncs across the
-account's devices with the space list, is readable before the space
-itself has loaded, and is never visible to the space's other members.
-A device whose `any` predates the field receives the row without it,
-and can keep reading it that way after it updates.
+`details.field: "anySpaceType"`), given at create; the
+server writes it on the account's derived agent space (§ Derived
+spaces), and no route changes it afterwards. An organization and a
+child take it like any space: the tag of a child is the creating
+account's own, and a child takes none from its organization.
+`SpaceInfo.anySpaceType`
+reads it back on every space route and in the list; a space the account
+gave no use omits it. The raw rows of `POST /v1/spaces/query[/subscribe]` carry it
+as `settings.anySpaceType`, and a query filters on that path. The value
+is the account's own: it is stored on the account's row of the space in
+the tech space, syncs across the account's devices with the space list,
+is readable before the space itself has loaded, and is never visible to
+the space's other members. A device on an older `any` keeps the value
+and reads it once it updates; until then it lists it inside `settings`,
+and a settings patch there can change it.
 
 **The account's agent space carries `anySpaceType: "bao"`.** A client
-finds it in the space list: the active row with that value, and with
-more than one the row with the earliest `createdAt` (the lower `id` on
-a tie). It creates it with
+finds it in the space list: the active row with that value. With more
+than one, a regular space comes before a derived one (`derived: true`),
+and among regular spaces the earliest `createdAt` wins (the lower `id`
+on a tie). A client applies the rule to the list as it changes, so its
+choice moves when a row that comes first arrives. With no such row the
+account has no agent space, and the client creates it with
 `POST /v1/spaces {"name": "Bao", "anySpaceType": "bao"}`, which works
 with no network: the space index is written with the space, so its
 bundles work at once (§ Bundles). Creating is an explicit act: the
 create-account flow, or a user's "set up" action on an account that has
 no such space — never a boot step. A device that logged in has synced
-the space list once (§ Auth), so an absent row there means no device
-had created one by then, or that this device received the row while
-its `any` predated the field. On a later start the list is what the
+the space list once (§ Auth), so a list without such a row means no
+device had set one up by then, or the server is about to mark the
+account's derived space (below). On a later start the list is what the
 device held when it stopped: the account opens without waiting for the
 network, and a row another device created meanwhile arrives with the
 tech space's next sync. So a client offers the create only while the
@@ -751,11 +819,16 @@ list has no such row and the tech space reads `state: "synced"`
 watching the list: a row from a device that was offline can still
 arrive.
 
-**Raw `Service.Derive` / `DeriveId` are not exposed.** A client-supplied
+An account that set up its agent space as the derived `bao` space keeps
+it (§ Derived spaces). The server writes the value on that space's row
+shortly after the account starts or the row arrives, so a list read at
+that moment can show the row without it. While the device holds that
+space, the create answers `409 space.derived_exists` and creates
+nothing; `details.spaceId` names the space.
+
+**`Service.Derive` / `DeriveId` are not exposed.** A client-supplied
 seed would mint a *permanent* space (derived spaces cannot be deleted)
-and invite silent seed collisions between consumers. Derivation is
-reachable only through the closed registry vocabulary of
-`/v1/spaces/derived` (below).
+and invite silent seed collisions between consumers.
 
 **`DELETE` is a real, offline-first deletion.** It has two halves. The
 local half is the same for every space: the SDK writes the synced
@@ -896,7 +969,8 @@ so don't gate owner-only actions on `ownRole == "owner"` for
 settings object (free-form single-level keys, scalar values) — written
 per key via `PATCH /v1/spaces/:spaceId/settings` (§ Per-space
 settings), synced across the account's own devices through the tech
-space, never visible to other members. Omitted when never written.
+space, never visible to other members. `anySpaceType` is never among
+its keys. Omitted when it holds no key.
 
 `SpaceInfo.push` is the space's push-notification key material —
 `{spaceKey, encKey, encKeyId}`, mirrored from ACL state by the SDK so
@@ -920,40 +994,28 @@ cleared.
 
 A derived space is a per-account space whose id is computed from the
 account keys and a fixed seed: the same account resolves the same
-spaceId on every device. The vocabulary is a small **embedded
-registry** compiled into `any` (`internal/server/derivedspaces.go`;
-seeds follow the `any/space/<name>/v1` convention) — one entry: `bao`.
+spaceId on every device. `any` knows a small **embedded registry** of
+them (`internal/server/derivedspaces.go`; seeds follow the
+`any/space/<name>/v1` convention) — one entry: `bao`, the agent space
+of an account that set it up as a derived space.
 
-**The server creates no derived space.** An account's agent space is a
-regular space with `anySpaceType: "bao"` (above). An account can hold a
-derived `bao` space that an earlier installation created as its agent
-space: the account keeps it and the server opens it. Its row carries no
-`anySpaceType`, so it is not the agent space, and this registry is the
-one place that names it.
-
-```
-GET  /v1/spaces/derived        → 200 {spaces: [{name, spaceId, created, status?}]}
-POST /v1/spaces/derived/:name  → 200 SpaceInfo   (404 space.derived_unknown,
-                                                  404 space.derived_not_created,
-                                                  409 space.deleted)
-```
-
-- **GET resolves, never creates.** Ids are computed once at engine boot
-  (`Service.DeriveId` — pure computation over the account keys);
-  `created` reports whether this device holds a usable tech-space row:
-  written here, or received from another of the account's devices
-  (rows sync). `created: false` means no device had created the space
-  as of this device's last sync of the space list; an account that
-  logged in here has synced it at least once (§ Auth).
-  `status` is the row status when a row exists; a `deleted` row
-  reports `created:false`.
-- **POST opens a derived space this device holds a row for**
-  (`Service.Derive` on an existing row) and returns the full
-  single-space `SpaceInfo`. It creates no space; on a device that
-  downloaded the space its bundles answer once its registry has arrived
-  (§ Bundles). Without a row the answer is
-  `404 space.derived_not_created`, and none is written. A tombstoned
-  row is refused with `409 space.deleted`.
+- **The server creates no derived space,** and no route derives one. A
+  new account's agent space is a regular space with
+  `anySpaceType: "bao"` (above).
+- **The server marks the account's derived `bao` space.** When this
+  device holds a row of that space with no `anySpaceType`, the server
+  writes `anySpaceType: "bao"` on it (`Service.SetAnySpaceType`): when
+  the account starts, and when the row arrives from another device. It
+  needs no network. The value and the row are the same on every device,
+  so marking on several devices is safe. A deleted row and a row that
+  already carries another value are left as they are. The account's
+  devices find the space by that value; a regular space with the value
+  comes first (above).
+- **No second agent space next to it.** While this device holds a row
+  of the derived `bao` space that is not deleted and carries `bao` or
+  no value, `POST /v1/spaces` with `anySpaceType: "bao"` writes the
+  value on a row that lacks it and answers `409 space.derived_exists`
+  (`details: {anySpaceType, spaceId}`).
 - **Derived spaces are permanent.** `DELETE /v1/spaces/:spaceId`
   refuses them with `409 space.derived_undeletable` — the
   deterministic id means delete + re-derive would replace history, and
@@ -1664,7 +1726,8 @@ row** — separate from `PATCH /v1/spaces/:spaceId`, which writes the
   (owner-only ACL), so settings sync across the account's own devices
   and are invisible to other space members.
 - **Keys** are the caller's vocabulary — non-empty, single-level (no
-  dots; `400 request.invalid_field`). Push reads `notifyMode`
+  dots; `400 request.invalid_field`). `anySpaceType` is not a setting
+  and is refused the same way. Push reads `notifyMode`
   (`all | mentions | none`, `docs/20-push.md`); other client settings
   live alongside.
 - **Values** are scalars only: string, number, or bool
@@ -1679,6 +1742,7 @@ row** — separate from `PATCH /v1/spaces/:spaceId`, which writes the
 Reads are passthrough — no bespoke read endpoint: `SpaceInfo.settings`
 on `GET /v1/spaces[/:id]`, or the raw rows from
 `POST /v1/spaces/query[/subscribe]` for live cross-device updates.
+The raw rows' `settings` also hold `anySpaceType`.
 
 #### Force a head-sync round (sync now)
 
@@ -3951,7 +4015,8 @@ collection}` (or inline in the part's `datasets` on `POST …/parts`):
   another device is dropped at apply, so an id is never burned; object
   deletion still purges). `none` needs no stamp, so with `idRule: user`
   and `mutableBy: any` fields it is the shape that converges under
-  concurrent same-id creates by different members.
+  concurrent same-id creates, by different members or by two devices
+  of one account.
 - per-field `mutableBy` — `never` (default, write-once: writable only
   in the creating change); `author` (requires a `stamp: creator` field)
   or `any` opt into post-create edits. Every allowed edit bumps the
@@ -4195,10 +4260,13 @@ absent → created (one multi-field set); present → mutable fields
 against stored values, each changed field lands as a
 single-path set, identical records are skipped. Re-running an identical
 batch is a no-op. One CRDT change per page (`pageSize` default 500). Not
-transactional against concurrent writers. Concurrent creates of one id
-by different members converge unless the dataset declares write-once
-fields (a field without `mutableBy` is one), stamps or author gates;
-such a dataset keeps one writer per id. A create that fails a required
+transactional against concurrent writers. Concurrent creates of one id,
+by different members or by two devices of one account that have not
+synced, converge unless the dataset declares write-once fields (a field
+without `mutableBy` is one), stamps or author gates. A write-once field
+then keeps, on each device, the value of the create that device applied
+first, and nothing reports it; such a dataset keeps one writer per id.
+A create that fails a required
 field or a value shape is screened whole only when it applies first,
 so writers keep the local pre-flight (the SDK's
 [`docs/user-datasets.md` § The IdRule: user contract](https://github.com/anyproto/any-sync-sdk/blob/main/docs/user-datasets.md#the-idrule-user-contract)).
@@ -5393,7 +5461,10 @@ also answer `409 acl.not_parent_member` (§ Child spaces): an added
 account, a joiner or a new owner that is not a member of the parent. In
 an organization and in a child space `add`, `permissions` and `accept`
 answer `409 acl.no_guest_role` when they name the `guest` role, for the
-whole batch.
+whole batch. Every ACL write — these routes, the invite and
+guest-key writes, and `POST /v1/spaces/join` with a member invite —
+answers `409 acl.space_deleted` while the network holds the space as
+deleted or in pending deletion (§ Account → Deletion).
 
 `cancel-join` is the one ACL op that never resolves the space: a
 pending join is never materialized, so the server posts the withdrawal

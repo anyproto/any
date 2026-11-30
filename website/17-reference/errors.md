@@ -88,6 +88,11 @@ Panics are converted to `500 internal` with a generic message.
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |
 | `account.icon_too_large` | 413 | the avatar upload is over 1 MiB |
 | `account.icon_not_image` | 415 | the avatar upload is not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image by signature (SVG refused) |
+| `account.deletion_pending` | 409 | `POST /v1/account/deletion` while a deletion is already pending |
+| `account.deletion_not_pending` | 409 | `DELETE /v1/account/deletion` with no deletion pending |
+| `account.deleted` | 409 | a deletion request or revert once the network has deleted the account's data |
+| `account.not_on_network` | 409 | a deletion request or revert for an account the network has never registered |
+| `account.network_unavailable` | 503 | the network did not complete a deletion request or revert |
 | `access.disabled` | 409 | `POST /v1/account/access-code` with no `access.redeemUrl` configured |
 | `access.request_rejected` | 400 | the invite service refused the request (`details.code`) |
 | `access.signature_rejected` | 401 | the invite service could not verify this account's signature |
@@ -104,8 +109,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.not_accepted` | 409 | join pending approval; space not materialized |
 | `space.deleted` | 409 | the row is a tombstone; a declined or withdrawn join is re-requestable via `POST /v1/spaces/join`; on `GET …/children` and the `/v1/children/:childId` routes, a space the coordinator holds as deleted or in deletion |
 | `space.join_not_pending` | 409 | `POST …/acl/cancel-join` with nothing to withdraw: the row is not `joining`, or the owner already accepted (the row settles to `active` on its own) |
-| `space.derived_unknown` | 404 | name outside the derived-spaces registry |
-| `space.derived_not_created` | 404 | this device holds no row for that derived space; none is created |
+| `space.derived_exists` | 409 | create with an `anySpaceType` the account's derived space serves, on a device that holds that space; `details.spaceId` names it |
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
@@ -127,6 +131,7 @@ Panics are converted to `500 internal` with a generic message.
 | `acl.record_not_found` | 404 | the ACL record named (a join request) does not exist |
 | `acl.not_parent_member` | 409 | only a member of the parent space becomes a member of a child space: a direct add, an accept or a join that would admit an account outside the parent |
 | `acl.no_guest_role` | 409 | an organization and its [child spaces](../collaboration/child-spaces.html#no-guest-role) have no guest role: the guest key routes always, and a direct add, a permission change or an accept that names `guest`; for any caller, with nothing sent |
+| `acl.space_deleted` | 409 | the network refuses an ACL change for a space it holds as deleted or in pending deletion: its owner [requested the deletion of their account](../auth/accounts.html#deleting-the-account-from-the-network), or the space is deleted on the network |
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
 | `invite.not_found` | 404 | unknown invite record |
 | `invite.duplicate` | 409 | this device's copy of the ACL holds the space's invite: a space holds one, and a mint replaces nothing. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: it then answers this code |

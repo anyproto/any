@@ -92,8 +92,7 @@ space.already_member             # 409 — POST /v1/spaces/join for a space this
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
 space.read_only                  # 403 — synced write into a space this account cannot write (guest access or reader role)
-space.derived_unknown            # 404 — POST /v1/spaces/derived/:name outside the embedded registry
-space.derived_not_created        # 404 — POST /v1/spaces/derived/:name on a device that holds no row for that derived space; none is created
+space.derived_exists             # 409 — POST /v1/spaces with an anySpaceType the account's derived space serves, on a device that holds that space; details.spaceId names it
 space.derived_undeletable        # 409 — DELETE on a derived space; derived spaces are permanent
 space.derived_unshareable        # 409 — invite create, guest key or direct add on a derived space; a derived space belongs to its account alone
 space.unsupported                # 405 — the route is not available on the tech space (allowed there: bundles, type reads and dataset declarations on bundle roots, records on bundle roots, GET space, sync-status, debug)
@@ -113,6 +112,7 @@ acl.limit_reached                # 409 — the coordinator refuses an ACL operat
 acl.record_not_found             # 404 — the ACL record the operation names does not exist
 acl.not_parent_member            # 409 — only a member of the parent space becomes a member of a child space: POST …/acl/add when an added account is not one (nobody of the batch is added), POST …/acl/accept when the joiner left the parent after asking, POST /v1/spaces/join when this account is not one (no row is written), an ownership change (POST …/acl/ownership on the child, or under /v1/children/:childId) whose new owner is not one
 acl.no_guest_role                # 409 — an organization (type any.organization) and its child spaces (any.organization.space) have no guest role: POST and DELETE …/guest-key always, and POST …/acl/add, …/acl/permissions and …/acl/accept when they name the guest role (nobody of the batch is added, no change of it is made). For any caller, before its role is checked and with nothing sent; a read-only member is a reader
+acl.space_deleted                # 409 — the network refuses an ACL change for a space it holds as deleted or in pending deletion: the space's owner requested the deletion of their account (POST /v1/account/deletion), or the space is deleted on the network
 invite.invalid                   # 400 — invite token malformed or not decodable as an invite
 invite.duplicate                 # 409 — POST …/invites while this device's copy of the ACL holds the space's invite, whoever minted it: a space holds one, and a mint replaces nothing — revoke it to mint another. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: repeated once the device has that invite, it answers this code
 invite.not_found                 # 404 — GET …/invites/:recordId for an unknown record
@@ -123,6 +123,11 @@ identity.icon_not_found          # 404 — GET /v1/identities/:identity/icon: id
 account.icon_not_found           # 404 — GET /v1/account/icon with no avatar set
 account.icon_too_large           # 413 — PUT /v1/account/icon body over the 1 MiB avatar cap
 account.icon_not_image           # 415 — PUT /v1/account/icon whose bytes are not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image (by signature; SVG refused)
+account.deletion_pending         # 409 — POST /v1/account/deletion while a deletion is already pending
+account.deletion_not_pending     # 409 — DELETE /v1/account/deletion with no deletion pending
+account.deleted                  # 409 — POST or DELETE /v1/account/deletion once the network has deleted the account's data
+account.not_on_network           # 409 — POST or DELETE /v1/account/deletion for an account the network has never registered
+account.network_unavailable      # 503 — POST or DELETE /v1/account/deletion: the network did not complete the call
 
 bundle.not_found                 # 404 — no live install for the bundle id in this space (on DELETE …/bundles/:bundleId: no row for the id; a dead winner's row still gets its losers swept, 204)
 bundle.not_ready                 # 409 — the winner's tree (or the registry) has not reached this device yet, incl. a tree the SDK does not hold at all right after a join; retry

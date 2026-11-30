@@ -188,7 +188,7 @@ func TestLogin_WaitsForFirstSync(t *testing.T) {
 		if h.Account != "" || h.Login == nil || h.Login.AccountId != account {
 			t.Fatalf("%s: health: %s", when, rec.Body.String())
 		}
-		for _, route := range []string{"/v1/spaces", "/v1/spaces/derived", "/v1/account"} {
+		for _, route := range []string{"/v1/spaces", "/v1/account"} {
 			rec := doJSON(t, e, http.MethodGet, route, "")
 			if rec.Code != http.StatusServiceUnavailable || errEnvCode(t, rec.Body.Bytes()) != "auth.login_pending" {
 				t.Fatalf("%s: GET %s: %d %s, want 503 auth.login_pending", when, route, rec.Code, rec.Body.String())
@@ -667,25 +667,13 @@ func TestBundles_RefusedOnDownloadedSpace(t *testing.T) {
 	d, e := offlineDeps(t)
 	postAuth(t, e, `{}`)
 
-	var derived struct {
-		Spaces []struct {
-			Name    string `json:"name"`
-			SpaceId string `json:"spaceId"`
-		} `json:"spaces"`
+	def, ok := d.derivedSpaceForUse("bao")
+	if !ok {
+		t.Fatal("no bao entry in the derived-space registry")
 	}
-	rec := doJSON(t, e, http.MethodGet, "/v1/spaces/derived", "")
-	if err := json.Unmarshal(rec.Body.Bytes(), &derived); err != nil || len(derived.Spaces) == 0 {
-		t.Fatalf("derived registry: %v %s", err, rec.Body.String())
-	}
-	spaceId := derived.Spaces[0].SpaceId
+	spaceId := def.SpaceId
 	if err := d.sdk.Spaces().Track(context.Background(), spaceId); err != nil {
 		t.Fatal(err)
-	}
-	// The space exists as far as this device knows: the call opens it
-	// and creates nothing.
-	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/derived/"+derived.Spaces[0].Name, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("open the downloaded derived space: %d %s", rec.Code, rec.Body.String())
 	}
 
 	bundles := "/v1/spaces/" + spaceId + "/bundles"

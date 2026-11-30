@@ -43,7 +43,7 @@ agent = { space = "bafyreig…", invite = "2gChBt…" }
 traces = "traces"                     # local trace folder: anyrt run traces, trace blobs
 ```
 
-`agent.space = "bao"` names the account's derived agent space — every device of the account resolves the same space id, so there is nothing to create by hand. The `agent` overlay is the repo space that ships the agent's own programs and skills; your working space can shadow any module by name ([Modules and overlays](../programs/modules-and-overlays.html)).
+`agent.space = "bao"` names the account's agent space: the space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). The runtime finds it in the account's space list and creates no space on its own; the agent space is set up once per account. The `agent` overlay is the repo space that ships the agent's own programs and skills; your working space can shadow any module by name ([Modules and overlays](../programs/modules-and-overlays.html)).
 
 ## 2. Seed the LLM key
 
@@ -86,7 +86,7 @@ anyrt trace ls --program hello                       # newest first
 anyrt trace show <run_id> --stats                    # per-turn tokens, cells, effects
 ```
 
-Publish it to the working space so a trigger can run it. `deploy` without `--target` writes to the working space, creating it if needed:
+Publish it to the working space so a trigger can run it. `deploy` without `--target` writes to the working space and creates no space:
 
 ```bash
 anyrt deploy --source myrepo
@@ -98,7 +98,7 @@ A schedule is a record in the `agent_triggers` dataset on the working space's tr
 
 ```bash
 API=http://127.0.0.1:2046/v1
-BAO=$(any space derived | jq -er '.spaces[] | select(.name=="bao") | .spaceId')
+BAO=$(curl -s $API/spaces | jq -er '[.spaces[] | select(.anySpaceType=="bao")] | sort_by(.derived == true, .createdAt, .id)[0].id')
 TRG=$(curl -s "$API/spaces/$BAO/types?includeHidden=true" \
   | jq -er '.types[] | select(.xKey=="agent_trigger") | .id')
 ANCHOR=$(curl -s -X POST $API/spaces/$BAO/bundles/bao%2Fv1/children \

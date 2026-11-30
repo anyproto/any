@@ -123,7 +123,8 @@ type deps struct {
 	// live and false as the first step of its teardown. Until then the
 	// /v1 guard middleware rejects every route except
 	// health/shutdown/auth with 401 auth.required (503
-	// auth.login_pending for a waiting login), so handlers never
+	// auth.login_pending for a waiting login, but the deletion revert,
+	// which runs on the login's own SDK), so handlers never
 	// observe a nil sdk. The store happens after the engine fields
 	// above are populated; the middleware's atomic load is the acquire
 	// edge that makes them visible. Tests building deps by hand must

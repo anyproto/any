@@ -284,8 +284,9 @@ client-settings surface):
 |--------|------|---------|
 | PATCH  | `/v1/spaces/:spaceId/settings` | per-key `{set, unset}` of the account-private settings object (204) |
 
-Settings keys are non-empty and dot-free, values are scalars (string,
-number, bool), and a key may not appear in both `set` and `unset`
+Settings keys are non-empty, dot-free and not `anySpaceType`, values
+are scalars (string, number, bool), and a key may not appear in both
+`set` and `unset`
 (`400 request.invalid_field`); an empty patch is `400
 request.missing_field`. The write works on any known row — deleted and
 pending ones included.

@@ -15,7 +15,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces \
   -d '{"name": "Project Phoenix", "description": "shared notes + chat"}'
 ```
 
-The body is `{name?, description?, iconCid?, spaceType?, anySpaceType?, parentSpaceId?}`. The reply is a `201` with the space's `SpaceInfo`. `spaceType` names the type of the space: `any.space`, also when empty, or `any.organization`, a space that can have [child spaces](../collaboration/child-spaces.html) and has no guest role. The type is in the space's immutable header and cannot be patched later. With `parentSpaceId` the space is created as a child of that organization, of type `any.organization.space`. Any other `spaceType` is `400 request.invalid_field`. `anySpaceType` says what the account uses the space for: a lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`, else `400 request.invalid_field`), given at create; no route changes it afterwards. An organization and a child take it like any space: a child's is the creating account's own, and a child takes none from its organization.
+The body is `{name?, description?, iconCid?, spaceType?, anySpaceType?, parentSpaceId?}`. The reply is a `201` with the space's `SpaceInfo`. `spaceType` names the type of the space: `any.space`, also when empty, or `any.organization`, a space that can have [child spaces](../collaboration/child-spaces.html) and has no guest role. The type is in the space's immutable header and cannot be patched later. With `parentSpaceId` the space is created as a child of that organization, of type `any.organization.space`. Any other `spaceType` is `400 request.invalid_field`. `anySpaceType` says what the account uses the space for: a lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`, else `400 request.invalid_field`), given at create; the server writes it on the account's [derived](../collaboration/derived-spaces.html) agent space, and no route changes it afterwards. An organization and a child take it like any space: a child's is the creating account's own, and a child takes none from its organization.
 
 ```bash
 any space create --name "Project Phoenix" --description "shared notes + chat"
@@ -38,7 +38,7 @@ Every single-space response (`POST /v1/spaces`, `GET /v1/spaces/:spaceId`) retur
 | `ownRole` | Your role: `owner` / `admin` / `writer` / `reader` / `guest` / `none`. `none` also means "not mirrored yet" — `GET …/members/me` is the authoritative read. |
 | `createdAt` | RFC 3339 added-to-account time (create for the author, join for a joiner). The zero time means unknown. |
 | `spaceIndexObjectId` | The deterministic id of the in-space object that owns the metadata — subscribe to it for live name/icon updates. |
-| `settings` | Your account-private per-space settings (omitted when never written). |
+| `settings` | Your account-private per-space settings; `anySpaceType` is never among them (omitted when it holds no key). |
 | `derived` | `true` for permanent account-derived spaces (see [Derived spaces](../collaboration/derived-spaces.html)). |
 | `parentSpaceId` | The parent of a child space; omitted on a top-level space (see [Child spaces](../collaboration/child-spaces.html)). |
 | `refusal` | What the coordinator refused for the space: `parent_not_available`, `parent_deleted`, `parent_invalid`, `parent_permission_denied`, `child_limit_reached` on a child the network did not accept, `has_children` on a deleted space whose deletion waits for its children. Omitted when nothing is refused. |
@@ -63,13 +63,13 @@ any space subscribe
 
 ## The account's agent space
 
-The account's agent space is a regular space whose row carries `anySpaceType: "bao"`. Find it in the space list: the active row with that value; with more than one, the row with the earliest `createdAt` (the lower `id` on a tie).
+The account's agent space is the space whose row carries `anySpaceType: "bao"`. Find it in the space list: the active row with that value. With more than one, a regular space comes before a derived one (`derived: true`), and among regular spaces the earliest `createdAt` wins (the lower `id` on a tie). Apply the rule to the list as it changes: the choice moves when a row that comes first arrives.
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/spaces | jq '[.spaces[] | select(.anySpaceType == "bao")]'
 ```
 
-An account with no such row creates it:
+With no such row the account has no agent space. Create it:
 
 ```bash
 curl -X POST http://127.0.0.1:2046/v1/spaces \
@@ -77,7 +77,9 @@ curl -X POST http://127.0.0.1:2046/v1/spaces \
   -d '{"name": "Bao", "anySpaceType": "bao"}'
 ```
 
-The create needs no network, and the space's [bundles](../collaboration/bundles.html) work at once. Creating it is an explicit act: the create-account flow, or a user's "set up" action on an account that has none, never a boot step. A device that logged in has synced the space list once, so an absent row there means no device had created one by then, or that this device received the row while its `any` predated the field. On a later start the list is what the device held when it stopped: the account opens without waiting for the network, and a row another device created meanwhile arrives with the tech space's next sync. Offer the create only while the list has no such row and the tech space reads `state: "synced"` (`GET /v1/spaces/<techSpaceId>/sync-status`, with `techSpaceId` from `GET /v1/account`), and keep watching the list: a row from a device that was offline can still arrive. A [derived](../collaboration/derived-spaces.html) `bao` space that an earlier installation created is a different space: its row carries no `anySpaceType`.
+The create needs no network, and the space's [bundles](../collaboration/bundles.html) work at once. Creating it is an explicit act: the create-account flow, or a user's "set up" action on an account that has none, never a boot step. A device that logged in has synced the space list once, so a list without such a row means no device had set one up by then, or the server is about to mark the account's derived space (below). On a later start the list is what the device held when it stopped: the account opens without waiting for the network, and a row another device created meanwhile arrives with the tech space's next sync. Offer the create only while the list has no such row and the tech space reads `state: "synced"` (`GET /v1/spaces/<techSpaceId>/sync-status`, with `techSpaceId` from `GET /v1/account`), and keep watching the list: a row from a device that was offline can still arrive.
+
+An account that set up its agent space as a [derived space](../collaboration/derived-spaces.html) keeps it. The server writes `anySpaceType: "bao"` on that space's row shortly after the account starts or the row arrives, so a list read at that moment can show the row without the value. While the device holds that space the create answers `409 space.derived_exists` and creates nothing; `details.spaceId` names the space.
 
 ## Read one space
 
@@ -112,7 +114,7 @@ curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/settings \
 any space settings $SPACE --set notifyMode=mentions
 ```
 
-Keys are single-level strings, values are scalars (string, number, bool). Read them back from `SpaceInfo.settings`. Works on any row the account knows — including a pending direct space you want to mute before accepting.
+Keys are single-level strings other than `anySpaceType`, values are scalars (string, number, bool). Read them back from `SpaceInfo.settings`. Works on any row the account knows — including a pending direct space you want to mute before accepting.
 
 > **Note.** Metadata (`PATCH /v1/spaces/:spaceId`) is member-visible; settings (`PATCH …/settings`) are account-private. They are separate endpoints on purpose so a write never lands in the wrong audience.
 

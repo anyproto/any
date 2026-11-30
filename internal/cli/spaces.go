@@ -23,7 +23,7 @@ func newSpaceCmd() *cobra.Command {
 
 	cmd.AddCommand(newSpaceCreateCmd(), newSpaceGetCmd(), newSpaceUpdateCmd(), newSpaceSettingsCmd(),
 		newSpaceSyncCmd(), newSpaceRetryPushCmd(), newSpaceChildrenCmd(), newSpaceDeleteCmd(),
-		newSpaceQueryCmd(), newSpaceSubscribeCmd(), newSpaceDerivedCmd())
+		newSpaceQueryCmd(), newSpaceSubscribeCmd())
 	return cmd
 }
 
@@ -51,42 +51,6 @@ func newSpaceCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&req.SpaceType, "type", "", "space type: any.space (the default) or any.organization, a space that can have child spaces")
 	cmd.Flags().StringVar(&req.AnySpaceType, "any-space-type", "", "what the account uses the space for, a lowercase slug such as bao")
 	cmd.Flags().StringVar(&req.ParentSpaceId, "parent", "", "create the space as a child of this organization (writer or above in it)")
-	return cmd
-}
-
-// newSpaceDerivedCmd: `any space derived` lists the well-known
-// derived-space registry resolved against the account (name, spaceId,
-// created); `any space derived open <name>` opens one this device
-// holds a row for. Neither creates a space. Derived spaces are permanent — delete
-// refuses them.
-func newSpaceDerivedCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "derived",
-		Short: "well-known derived spaces (list; `open <name>` opens one this device holds)",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cl := newClient(flags.Timeout)
-			out, err := cl.SpaceDerivedList(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return printJSON(out)
-		},
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use:     "open <name>",
-		Aliases: []string{"create"},
-		Short:   "open a well-known derived space this device holds, by registry name",
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cl := newClient(flags.Timeout)
-			out, err := cl.SpaceDerivedOpen(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			return printJSON(out)
-		},
-	})
 	return cmd
 }
 

@@ -91,6 +91,8 @@ func TestSpaceSettings_Validation(t *testing.T) {
 		{"empty sets", `{"set":{},"unset":[]}`, "request.missing_field"},
 		{"dotted set key", `{"set":{"a.b":1}}`, "request.invalid_field"},
 		{"empty unset key", `{"unset":[""]}`, "request.invalid_field"},
+		{"anySpaceType set", `{"set":{"anySpaceType":"bao"}}`, "request.invalid_field"},
+		{"anySpaceType unset", `{"unset":["anySpaceType"]}`, "request.invalid_field"},
 		{"overlap", `{"set":{"k":1},"unset":["k"]}`, "request.invalid_field"},
 		{"object value", `{"set":{"k":{"nested":true}}}`, "request.invalid_field"},
 		{"array value", `{"set":{"k":[1,2]}}`, "request.invalid_field"},
