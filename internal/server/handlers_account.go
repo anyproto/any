@@ -56,12 +56,12 @@ func (d *deps) accountGet(c echo.Context) error {
 // The request changes nothing on this device and does not sign out.
 //
 //	@Summary		Request deletion of the account from the network
-//	@Description	Asks the network to delete the account: every space the account owns enters pending deletion until deleteAt, and the network may stop syncing them. Revertible with DELETE /v1/account/deletion until then. Nothing changes on the device. A managed server requires the control token.
+//	@Description	Asks the network to delete the account: every space the account owns enters pending deletion until deleteAt, and the network may stop syncing them. Revertible with DELETE /v1/account/deletion until then. Nothing changes on the device. The network refuses the request, and takes nothing, while a space the account owns holds a child space of another account: 409 space.has_children. A managed server requires the control token.
 //	@Tags			account
 //	@Produce		json
 //	@Success		200	{object}	api.AccountDeletion
 //	@Failure		403	{object}	api.ErrorEnvelope
-//	@Failure		409	{object}	api.ErrorEnvelope
+//	@Failure		409	{object}	api.ErrorEnvelope	"account.deletion_pending, account.deleted, account.not_on_network; space.has_children — a space the account owns holds a child space of another account, and nothing is changed: delete those children, or hand their organizations to another owner, then ask again"
 //	@Failure		503	{object}	api.ErrorEnvelope
 //	@Router			/account/deletion [post]
 func (d *deps) accountDeletionRequest(c echo.Context) error {
@@ -178,6 +178,10 @@ func accountDeletionError(c echo.Context, err error) error {
 	case errors.Is(err, space.ErrNetworkUnavailable):
 		return writeError(c, http.StatusServiceUnavailable, api.ErrAccountNetworkUnavailable,
 			"the network did not complete the call, but may have taken it — read the deletion state before retrying", nil)
+	// The coordinator's refusal of a request: it took nothing.
+	case errors.Is(err, space.ErrSpaceHasChildren):
+		return writeError(c, http.StatusConflict, "space.has_children",
+			"a space the account owns holds a child space of another account: delete those children, or hand their organizations to another owner, then request the deletion again; nothing was changed", nil)
 	}
 	return sdkOpError(c, err, nil)
 }

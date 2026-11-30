@@ -1068,6 +1068,35 @@ func TestServer_ShareRoutes_Timeout(t *testing.T) {
 	}
 }
 
+// The mapper of POST /v1/account/deletion answers the coordinator's
+// refusal for a child space of another account with 409
+// space.has_children and what the caller does first. It checks the
+// mapping alone, with the error shaped as the SDK returns it: the
+// refusal itself is the coordinator's.
+func TestAccountDeletionError_HasChildren(t *testing.T) {
+	rec, env := mapErrorReply(t, func(c echo.Context) error {
+		return accountDeletionError(c, fmt.Errorf("anysyncsdk: RequestDeletion: %w", space.ErrSpaceHasChildren))
+	})
+	if rec.Code != http.StatusConflict || env.Error.Code != "space.has_children" {
+		t.Fatalf("%d %s, want 409 space.has_children", rec.Code, rec.Body.String())
+	}
+	for _, want := range []string{"child space of another account", "delete those children", "another owner", "nothing was changed"} {
+		if !strings.Contains(env.Error.Message, want) {
+			t.Errorf("message %q does not say %q", env.Error.Message, want)
+		}
+	}
+	// The generic mapper words the refusal for the delete of one space.
+	_, generic := mapErrorReply(t, func(c echo.Context) error {
+		return sdkOpError(c, space.ErrSpaceHasChildren, nil)
+	})
+	if generic.Error.Code != "space.has_children" || generic.Error.Message == env.Error.Message {
+		t.Errorf("generic mapper: %+v, want the same code with the message of a space's delete", generic.Error)
+	}
+	if len(env.Error.Details) != 0 {
+		t.Errorf("details = %v, want none: the coordinator names no space", env.Error.Details)
+	}
+}
+
 // An organization and its child spaces have no guest role: the routes
 // that would let an account in as a guest answer 409 acl.no_guest_role,
 // with no network and for the whole batch. A request that names no

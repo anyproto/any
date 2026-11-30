@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"reflect"
@@ -221,5 +222,28 @@ func TestAccountCommands(t *testing.T) {
 	}
 	if err := cmd.RunE(cmd, nil); err == nil {
 		t.Error("account delete ran without --yes")
+	}
+}
+
+// TestAccountDeleteRefusedForChildren: `account delete` prints the
+// server's refusal for a child space of another account, the code and
+// what to do first, and its help names that refusal.
+func TestAccountDeleteRefusedForChildren(t *testing.T) {
+	const message = "a space the account owns holds a child space of another account: delete those children, or hand their organizations to another owner, then request the deletion again; nothing was changed"
+	addr, calls := cliServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "space.has_children", "message": message}})
+	})
+	_, err := runCLI(t, addr, "account", "delete", "--yes")
+	if err == nil || !strings.Contains(err.Error(), message) || !strings.Contains(err.Error(), "space.has_children") {
+		t.Fatalf("account delete = %v, want the server's message and the code space.has_children", err)
+	}
+	if got, want := calls(), []cliCall{{http.MethodPost, "/v1/account/deletion", nil}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("requests = %+v, want %+v", got, want)
+	}
+	cmd, _, _ := newRootCmd().Find([]string{"account", "delete"})
+	if !strings.Contains(cmd.Long, "space.has_children") {
+		t.Errorf("the help of account delete does not name space.has_children:\n%s", cmd.Long)
 	}
 }

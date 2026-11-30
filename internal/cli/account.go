@@ -154,6 +154,10 @@ printed.`,
 network deletes the account's data. Until then the network may stop
 syncing the spaces the account owns; "any account revert-deletion"
 cancels the request while it is pending. Nothing changes on this device.
+The network refuses the request (space.has_children), and takes nothing,
+while a space the account owns holds a child space of another account:
+delete those children ("any child delete") or hand their organizations
+to another owner ("any acl ownership"), then ask again.
 Waits for the reply 75 seconds, or --timeout when that is longer.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -670,6 +670,10 @@ pending), `409 account.deletion_not_pending` (a revert with none
 pending), `409 account.deleted` (either, once the network has deleted
 the data), `409 account.not_on_network` (either, for an account the
 network has never registered: it holds nothing of it),
+`409 space.has_children` (a request while a space the account owns
+holds a child space of another account; nothing is changed: delete
+those children or hand their organizations to another owner, then ask
+again, § Child spaces),
 `503 account.network_unavailable` (the network did not complete the
 call; the server answers within about a minute, so give the request a
 longer timeout; the network may still have taken the call, so read the
@@ -1564,9 +1568,10 @@ An organization can be deleted with no answer from the coordinator
 about its children, in three ways: by a device on a release that does
 not know the two types, which deletes it like any space; on this
 release while its row has no type yet; and while a deletion of the
-account itself is pending, when the coordinator holds the organization
-in deletion and answers the delete with that, and the organization is
-active on the network again once the account's deletion is taken back.
+account itself is pending (§ Account → Deletion), when the coordinator
+holds the organization in deletion and answers the delete with that,
+and the organization is active on the network again once the account's
+deletion is taken back.
 The row reads `deleted` at once and the network delete is sent later.
 When the coordinator refuses it for children, the deleted row reads
 `refusal: "has_children"`. `GET …/children` and
@@ -1574,6 +1579,16 @@ When the coordinator refuses it for children, the deleted row reads
 the waiting delete again by itself, on every pass of its reconciler and
 after each accepted child delete; it goes through once the last child
 is finally deleted, and `refusal` clears.
+
+The deletion of the account is refused the same way:
+`POST /v1/account/deletion` answers `409 space.has_children`, with
+nothing changed, while a space the account owns holds a child space of
+another account. `GET …/children` of each organization the account owns
+lists its children, and `GET /v1/children/:childId/members` names the
+owner of one. The caller deletes the children of other accounts
+(`DELETE /v1/children/:childId`), or hands their organizations to
+another owner (`POST …/acl/ownership`), and asks again. The account's
+own children are deleted with it.
 
 #### Query / subscribe the space list
 

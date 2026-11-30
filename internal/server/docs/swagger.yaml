@@ -4021,7 +4021,9 @@ paths:
       description: 'Asks the network to delete the account: every space the account
         owns enters pending deletion until deleteAt, and the network may stop syncing
         them. Revertible with DELETE /v1/account/deletion until then. Nothing changes
-        on the device. A managed server requires the control token.'
+        on the device. The network refuses the request, and takes nothing, while a
+        space the account owns holds a child space of another account: 409 space.has_children.
+        A managed server requires the control token.'
       responses:
         "200":
           content:
@@ -4040,7 +4042,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: Conflict
+          description: 'account.deletion_pending, account.deleted, account.not_on_network;
+            space.has_children — a space the account owns holds a child space of another
+            account, and nothing is changed: delete those children, or hand their
+            organizations to another owner, then ask again'
         "503":
           content:
             application/json:
