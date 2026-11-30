@@ -275,10 +275,11 @@ func TestServer_ChildSpace_Create(t *testing.T) {
 	}
 }
 
-// A child is not created under a parent whose row shows the account's
-// role below writer: 403 with the parent named as the request did. The
-// error is shaped as the SDK returns it.
-func TestSpaceCreateChild_RoleBelowWriter(t *testing.T) {
+// The create route's mapper answers the SDK's refusal of a child for the
+// role in its parent with 403, the parent named as the request did. It
+// checks the mapping alone, with the error shaped as the SDK returns
+// it: the refusal itself needs a parent another account owns.
+func TestSpaceErrorDetails_ParentPermissionDenied(t *testing.T) {
 	err := fmt.Errorf("spaceimpl: CreateChild: role %s in parent %q: %w", space.PermissionReader, "p1", space.ErrParentPermissionDenied)
 	code, env := mapError(t, func(c echo.Context) error {
 		return spaceErrorDetails(c, err, map[string]any{"parentSpaceId": "p1"})
