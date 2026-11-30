@@ -120,10 +120,14 @@ func (c *Client) SpaceSync(ctx context.Context, spaceId string) error {
 
 // SpaceDelete deletes a space (DELETE /v1/spaces/:id → Service.Delete).
 // Offline-first: the server writes the synced `deleted` tombstone and
-// offloads local state, and the signed coordinator delete is driven in
-// the background. The delete of a top-level space the account owns is
-// first sent to the coordinator when it answers within five seconds:
-// 409 space.has_children while a child space is left, nothing changed.
+// offloads local state, and the signed coordinator delete, the owner's
+// alone, is driven in the background. A child is deleted on the network
+// only for its own owner: for any other member, the parent's owner
+// included, the call removes it from the account alone (ChildDelete is
+// the delete for everyone). An organization the account owns is settled
+// first: 409 space.has_children, nothing changed, while the account's
+// list holds a child of it or the coordinator, waited for at most five
+// seconds, holds one.
 // The tech-space row stays in `Service.List` with `status:"deleted"`
 // (sticky tombstone). Returns 204 on success.
 func (c *Client) SpaceDelete(ctx context.Context, spaceId string) error {
