@@ -15,14 +15,16 @@ import (
 // inviteCreate handles POST /v1/spaces/:spaceId/invites.
 //
 //	@Summary		Create an invite
-//	@Description	Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat.
+//	@Description	Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat. The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.
 //	@Tags			invites
 //	@Produce		json
 //	@Param			spaceId	path		string	true	"Space ID"
 //	@Success		201		{object}	api.InviteCreateResponse
 //	@Failure		403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent"
-//	@Failure		409		{object}	api.ErrorEnvelope	"invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused"
+//	@Failure		409		{object}	api.ErrorEnvelope	"invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused"
+//	@Header			409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure		500		{object}	api.ErrorEnvelope
+//	@Failure		503		{object}	api.ErrorEnvelope	"server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
 //	@Router			/spaces/{spaceId}/invites [post]
 func (d *deps) inviteCreate(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -32,7 +34,9 @@ func (d *deps) inviteCreate(c echo.Context) error {
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	inv, err := sp.ACL().CreateInvite(c.Request().Context())
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	inv, err := sp.ACL().CreateInvite(ctx)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate invites") {
 			return writeError(c, http.StatusConflict, "invite.duplicate",
@@ -174,13 +178,15 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 // guestKeyCreate handles POST /v1/spaces/:spaceId/guest-key.
 //
 //	@Summary	Create (or return) the space's guest key — public read-only access
-//	@Description	Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key.
+//	@Description	Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key. The space must be on the network: the call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.
 //	@Tags		invites
 //	@Produce	json
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
-//	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed"
+//	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
+//	@Header		409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500		{object}	api.ErrorEnvelope
+//	@Failure	503		{object}	api.ErrorEnvelope	"server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
 //	@Router		/spaces/{spaceId}/guest-key [post]
 func (d *deps) guestKeyCreate(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -190,7 +196,9 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	inv, err := sp.ACL().CreateGuestKey(c.Request().Context())
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	inv, err := sp.ACL().CreateGuestKey(ctx)
 	if err != nil {
 		return shareOpError(c, err, "", map[string]any{"spaceId": sp.Id()})
 	}

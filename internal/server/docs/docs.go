@@ -8893,6 +8893,7 @@ const docTemplate = `{
         },
         "/spaces/{spaceId}/acl/add": {
             "post": {
+                "description": "The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -8956,7 +8957,15 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available — also in a child space, when the coordinator cannot read the ACL of the parent"
+                        "description": "acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available — also in a child space, when the coordinator cannot read the ACL of the parent",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "content": {
@@ -8967,6 +8976,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
                     }
                 },
                 "summary": "Add members directly (bypasses invite flow)",
@@ -11891,7 +11910,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key.",
+                "description": "Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key. The space must be on the network: the call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -11922,7 +11941,15 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed"
+                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "content": {
@@ -11933,6 +11960,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
                     }
                 },
                 "summary": "Create (or return) the space's guest key — public read-only access",
@@ -12139,7 +12176,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat.",
+                "description": "Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat. The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -12180,7 +12217,15 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused"
+                        "description": "invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "content": {
@@ -12191,6 +12236,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
                     }
                 },
                 "summary": "Create an invite",

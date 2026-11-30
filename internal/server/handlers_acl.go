@@ -155,6 +155,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 // aclAdd handles POST /v1/spaces/:spaceId/acl/add.
 //
 //	@Summary	Add members directly (bypasses invite flow)
+//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After.
 //	@Tags		acl
 //	@Accept		json
 //	@Param		spaceId	path	string			true	"Space ID"
@@ -162,8 +163,10 @@ func (d *deps) aclRemove(c echo.Context) error {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — a child the coordinator refused for the role in its parent"
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available — also in a child space, when the coordinator cannot read the ACL of the parent"
+//	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available — also in a child space, when the coordinator cannot read the ACL of the parent"
+//	@Header		409	{integer}	Retry-After		"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"server.unavailable — the call's 20 seconds ran out in a step after the wait for the first push"
 //	@Router		/spaces/{spaceId}/acl/add [post]
 func (d *deps) aclAdd(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAddRequest](c, "")
@@ -201,7 +204,9 @@ func (d *deps) aclAdd(c echo.Context) error {
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	if err := sp.ACL().AddAccounts(c.Request().Context(), out); err != nil {
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	if err := sp.ACL().AddAccounts(ctx, out); err != nil {
 		return shareOpError(c, err, "accounts", map[string]any{"spaceId": sp.Id()})
 	}
 	return c.NoContent(http.StatusNoContent)

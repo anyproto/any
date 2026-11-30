@@ -119,7 +119,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.child_limit_reached` | 409 | the owner of the parent space is at its child-spaces limit |
 | `space.not_child` | 409 | a child-space operation on a space the account's list shows has no parent; `DELETE /v1/children/:childId` also on an active top-level space of another account, an organization included |
 | `space.not_stored` | 409 | `POST …/retry-push` on a device that holds no copy of the space |
-| `space.not_pushed` | 409 | invite create, guest key or direct add by the owner of a space the coordinator does not know yet: the first push of the account's own space has not landed within the call's 35-second wait; repeat the call. The CLI's default request timeout of 30 seconds ends the call first, with no code: a client that needs the code gives these calls 60 seconds (`--timeout 60s`). Also `GET …/children`, at once, for a parent the account created a moment ago; a refused child answers the code of its refusal |
+| `space.not_pushed` | 409 | invite create, guest key or direct add by the owner of a space the coordinator does not know yet: the first push of the account's own space has not landed within the call's 20-second wait. The reply carries `Retry-After: 30`, the seconds between two tries of the push; repeat the call after that time. Also `GET …/children`, at once and with no `Retry-After`, for a parent the account created a moment ago; a refused child answers the code of its refusal |
 | `members.not_found` | 404 | unknown member identity in this space, on a read or on an ACL removal, permission change or ownership change |
 | `acl.forbidden` | 403 | the caller's role does not allow this ACL operation (minting an invite and a direct add take an admin or the owner; giving the `admin` role, and changing or removing an admin, take the owner) |
 | `acl.limit_reached` | 409 | the coordinator refuses for the space owner's plan: shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key) |
@@ -282,7 +282,7 @@ Panics are converted to `500 internal` with a generic message.
 | `sdk.store_corrupt` | 500 | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); booting it refuses and it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
 | `storage.no_space` | 507 | the device has no disk space left — `POST /v1/auth` could not create the account dir, write the device key or open a store; free space and retry |
 | `network.unreachable` | 503 | a call that needs an answer from the any-sync network reached no coordinator or node; nothing changed |
-| `server.unavailable` | 503 | request cancelled / server shutting down |
+| `server.unavailable` | 503 | request cancelled / server shutting down; invite create, guest key or direct add whose 20 seconds ran out after the wait for the space's first push |
 | `server.internal` | 500 | the embedded usecase catalog failed to compile — on the catalog routes and on every write the catalog handles gate (type and collection create, a bundle install, an `xkey` rename) |
 | `internal` | 500 | catch-all |
 

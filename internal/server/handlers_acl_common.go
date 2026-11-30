@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -166,13 +167,32 @@ func aclIdentityOpError(c echo.Context, err error, field string, details map[str
 	return aclOpError(c, err, details)
 }
 
+// shareTimeout bounds the SDK call of a route that shares a space
+// (invite create, guest key, direct add). The SDK's own wait for the
+// space's first push, 35 s, outlasts the 30 s request timeout of the CLI
+// and of the Go client.
+var shareTimeout = 20 * time.Second
+
+// firstPushRetryAfter is the Retry-After, in seconds, of 409
+// space.not_pushed on those routes: the period of the SDK's head sync,
+// whose every round pushes a space no node holds.
+const firstPushRetryAfter = "30"
+
+// shareContext is the context of an SDK call that shares a space.
+func shareContext(c echo.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(c.Request().Context(), shareTimeout)
+}
+
 // shareOpError maps the errors of the calls that share a space: invite
 // create, guest key and direct add, which need the space on the
 // network. field is the request field that carries identities, "" for
 // a call that takes none.
 func shareOpError(c echo.Context, err error, field string, details map[string]any) error {
-	// The wait for the space's first push ran out.
+	// The wait for the space's first push ran out: the SDK's own, or the
+	// call's time during it. Time that runs out in a later step is the
+	// context error alone.
 	if errors.Is(err, space.ErrSpaceUnknown) {
+		c.Response().Header().Set(echo.HeaderRetryAfter, firstPushRetryAfter)
 		return spaceNotPushedError(c, details)
 	}
 	if field != "" {

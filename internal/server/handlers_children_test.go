@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -59,6 +60,13 @@ var childSpaceMappers = map[string]func(echo.Context, error) error{
 // envelope it wrote.
 func mapError(t *testing.T, mapper func(echo.Context) error) (int, api.ErrorEnvelope) {
 	t.Helper()
+	rec, env := mapErrorReply(t, mapper)
+	return rec.Code, env
+}
+
+// mapErrorReply is mapError with the whole reply, its headers included.
+func mapErrorReply(t *testing.T, mapper func(echo.Context) error) (*httptest.ResponseRecorder, api.ErrorEnvelope) {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
 	if err := mapper(c); err != nil {
@@ -68,7 +76,7 @@ func mapError(t *testing.T, mapper func(echo.Context) error) (int, api.ErrorEnve
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode envelope: %v: %s", err, rec.Body.String())
 	}
-	return rec.Code, env
+	return rec, env
 }
 
 // Every mapper answers a child-space sentinel with the same code: the
@@ -113,11 +121,18 @@ func TestAclOpError_AccountNotFound(t *testing.T) {
 // no node, whatever the machine's DNS answers.
 func newOfflineServer(t *testing.T) (*deps, *echo.Echo) {
 	t.Helper()
+	return newServerOnNodes(t, "127.0.0.1:1")
+}
+
+// newServerOnNodes boots a fresh account on a network whose every node
+// has the address addr.
+func newServerOnNodes(t *testing.T, addr string) (*deps, *echo.Echo) {
+	t.Helper()
 	d := newUnauthorizedDeps(t)
 	d.cfg.Network = config.Network{Nodeconf: editNodeconf(t, config.NodeconfPlaceholder(), func(conf map[string]any) {
 		nodes, _ := conf["nodes"].([]any)
 		for _, n := range nodes {
-			n.(map[string]any)["addresses"] = []any{"127.0.0.1:1"}
+			n.(map[string]any)["addresses"] = []any{addr}
 		}
 	})}
 	e := buildEcho(d)
@@ -125,6 +140,37 @@ func newOfflineServer(t *testing.T) (*deps, *echo.Echo) {
 		t.Fatalf("POST /v1/auth: %d %s", rec.Code, rec.Body.String())
 	}
 	return d, e
+}
+
+// newSilentServer boots a fresh account on a network whose every node
+// takes the connection and never answers: a call that needs the network
+// lasts until its context ends.
+func newSilentServer(t *testing.T) (*deps, *echo.Echo) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conns []net.Conn
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conns = append(conns, conn)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-accepted
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	})
+	return newServerOnNodes(t, ln.Addr().String())
 }
 
 // createOrganization creates an organization, the space children are
@@ -840,15 +886,86 @@ func TestShareOpError_Mapping(t *testing.T) {
 	} {
 		// "" is a call that takes no identities; accounts is the direct add.
 		for _, field := range []string{"", "accounts"} {
-			code, env := mapError(t, func(c echo.Context) error {
+			rec, env := mapErrorReply(t, func(c echo.Context) error {
 				return shareOpError(c, tc.err, field, map[string]any{"spaceId": "s1"})
 			})
-			if code != tc.wantHTTP || env.Error.Code != tc.wantCode {
-				t.Errorf("shareOpError(%v, %q): %d %s, want %d %s", tc.err, field, code, env.Error.Code, tc.wantHTTP, tc.wantCode)
+			if rec.Code != tc.wantHTTP || env.Error.Code != tc.wantCode {
+				t.Errorf("shareOpError(%v, %q): %d %s, want %d %s", tc.err, field, rec.Code, env.Error.Code, tc.wantHTTP, tc.wantCode)
 			}
 			if got := env.Error.Details["spaceId"]; got != "s1" {
 				t.Errorf("shareOpError(%v, %q): details %v, want the spaceId", tc.err, field, env.Error.Details)
 			}
+			// Only space.not_pushed says when to call again.
+			wantRetry := ""
+			if tc.wantCode == "space.not_pushed" {
+				wantRetry = "30"
+			}
+			if got := rec.Header().Get("Retry-After"); got != wantRetry {
+				t.Errorf("shareOpError(%v, %q): Retry-After %q, want %q", tc.err, field, got, wantRetry)
+			}
+		}
+	}
+}
+
+// A share call that runs out of its own time in the wait for the first
+// push answers as the SDK's own wait does: the SDK returns
+// ErrSpaceUnknown with the context error in the chain. Time that runs
+// out in a later step is the context error alone, and 503 with no
+// Retry-After. The errors are shaped as the SDK returns them.
+func TestShareOpError_Timeout(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		err       error
+		wantHTTP  int
+		wantCode  string
+		wantRetry string
+	}{
+		{"the wait for the first push", fmt.Errorf("acl: make shareable: %w: %w", space.ErrSpaceUnknown, context.DeadlineExceeded),
+			http.StatusConflict, "space.not_pushed", "30"},
+		{"the invite record", fmt.Errorf("acl: publish invite: %w", context.DeadlineExceeded),
+			http.StatusServiceUnavailable, "server.unavailable", ""},
+		{"the guest account record", fmt.Errorf("acl: add guest account: %w", context.DeadlineExceeded),
+			http.StatusServiceUnavailable, "server.unavailable", ""},
+		{"the wait for the ACL log of a direct add", context.DeadlineExceeded,
+			http.StatusServiceUnavailable, "server.unavailable", ""},
+	} {
+		for _, field := range []string{"", "accounts"} {
+			rec, env := mapErrorReply(t, func(c echo.Context) error {
+				return shareOpError(c, tc.err, field, map[string]any{"spaceId": "s1"})
+			})
+			if rec.Code != tc.wantHTTP || env.Error.Code != tc.wantCode {
+				t.Errorf("%s (%q): %d %s, want %d %s", tc.name, field, rec.Code, env.Error.Code, tc.wantHTTP, tc.wantCode)
+			}
+			if got := rec.Header().Get("Retry-After"); got != tc.wantRetry {
+				t.Errorf("%s (%q): Retry-After %q, want %q", tc.name, field, got, tc.wantRetry)
+			}
+		}
+	}
+}
+
+// The routes that share a space give the SDK call shareTimeout: on a
+// network that never answers each replies once that time is over, and
+// not with 409 space.not_pushed, which no coordinator has said.
+func TestServer_ShareRoutes_Timeout(t *testing.T) {
+	prev := shareTimeout
+	shareTimeout = 50 * time.Millisecond
+	defer func() { shareTimeout = prev }()
+
+	_, e := newSilentServer(t)
+	id := createSpace(t, e, "plain")
+	for _, r := range []struct{ name, suffix, body string }{
+		{"invite create", "/invites", ""},
+		{"guest key", "/guest-key", ""},
+		{"direct add", "/acl/add", fmt.Sprintf(`{"accounts":[{"identity":%q,"permission":"reader"}]}`, newIdentity(t))},
+	} {
+		start := time.Now()
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+r.suffix, r.body)
+		// Left to the network's own timeouts the call takes far longer.
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("%s: answered after %v, want it within the %v of the call", r.name, took, shareTimeout)
+		}
+		if rec.Code < 500 || rec.Header().Get("Retry-After") != "" {
+			t.Errorf("%s: %d %s (Retry-After %q), want a 5xx with no Retry-After", r.name, rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
 		}
 	}
 }

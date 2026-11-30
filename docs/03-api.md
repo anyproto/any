@@ -5146,17 +5146,18 @@ three answer `409 space.derived_unshareable`.
 
 The three need the space on the network. For a space the coordinator
 does not know yet, the owner's call waits for the space's first push,
-up to 35 seconds, and answers `409 space.not_pushed` when it has not
-landed. The space is the account's own and reaches the network by
-itself: repeat the call. A child the coordinator refused is not waited
-for: the mint and a direct add answer the code of its refusal
-(§ Child spaces).
+up to 20 seconds, and answers `409 space.not_pushed` when it has not
+landed. The reply carries `Retry-After: 30`: the server tries the push
+again every 30 seconds, and the space, the account's own, reaches the
+network by itself. Repeat the call after that time. A child the
+coordinator refused is not waited for: the mint and a direct add answer
+the code of its refusal (§ Child spaces).
 
-The wait outlasts the default request timeout of the CLI (`--timeout`)
-and of the Go client (`internal/client`), 30 seconds, which ends the
-call first with a timeout and no code. A client that needs the code
-gives these calls 60 seconds: `--timeout 60s` on the CLI, a timeout of
-60 seconds in `client.New`.
+`409 space.not_pushed` is for time that runs out in that wait. A call
+whose 20 seconds run out in a later step, with the space on the
+network, answers `503 server.unavailable`. Either answer comes within
+the default request timeout of the CLI (`--timeout`) and of the Go
+client (`internal/client`), 30 seconds.
 
 Owners share the token out-of-band; joiners pass it back verbatim:
 
