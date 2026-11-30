@@ -24,11 +24,6 @@ func registerSpaceRoutes(g *echo.Group, d *deps) {
 	// swallowed by the param matcher.
 	g.POST("/spaces/query", d.spaceListQuery)
 	g.POST("/spaces/query/subscribe", d.spaceListQuerySubscribe)
-	// Well-known derived spaces — the embedded registry
-	// (derivedspaces.go) resolved against the account. Static segment,
-	// registered before the :spaceId matcher.
-	g.GET("/spaces/derived", d.derivedSpaceList)
-	g.POST("/spaces/derived/:name", d.derivedSpaceOpen)
 	g.GET("/spaces/:spaceId", d.spaceGet)
 	g.PATCH("/spaces/:spaceId", d.spaceUpdate)
 	// Account-private per-space client settings (settings.notifyMode
@@ -39,11 +34,10 @@ func registerSpaceRoutes(g *echo.Group, d *deps) {
 	g.POST("/spaces/:spaceId/search", d.search)
 
 	g.POST("/spaces/join", d.spaceJoin)
-	// Raw Service.Derive / DeriveId are deliberately NOT exposed: a
+	// Service.Derive / DeriveId are deliberately NOT exposed: a
 	// client-supplied seed would mint a permanent space (derived spaces
 	// cannot be deleted) and invite silent seed collisions between
-	// consumers. Derivation is reachable only through the closed
-	// registry vocabulary above (/spaces/derived).
+	// consumers.
 
 	// One-to-one (direct) spaces — derived 1-1 shared by two identities.
 	// Static `/spaces/one-to-one[...]` segments are registered before the
@@ -265,6 +259,7 @@ var anySpaceTypeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // @Param		body	body		api.SpaceCreateRequest	true	"Space params"
 // @Success	201		{object}	api.SpaceInfo
 // @Failure	400		{object}	api.ErrorEnvelope
+// @Failure	409		{object}	api.ErrorEnvelope	"space.derived_exists — the account holds a derived space for this anySpaceType"
 // @Failure	500		{object}	api.ErrorEnvelope
 // @Router		/spaces [post]
 func (d *deps) spaceCreate(c echo.Context) error {
@@ -276,6 +271,20 @@ func (d *deps) spaceCreate(c echo.Context) error {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"anySpaceType must be a lowercase slug of at most 64 characters",
 			map[string]any{"field": "anySpaceType"})
+	}
+	// A derived space the account holds for this use is the space for
+	// it. Its row is marked here too, so the refusal holds before the
+	// account's start has marked it.
+	if def, ok := d.derivedSpaceForUse(req.AnySpaceType); ok {
+		marked, err := claimDerivedSpace(c.Request().Context(), d.sdk.Spaces(), def)
+		if err != nil {
+			return sdkOpError(c, err, map[string]any{"spaceId": def.SpaceId})
+		}
+		if marked {
+			return writeError(c, http.StatusConflict, "space.derived_exists",
+				"the account holds a derived space for this anySpaceType; no second space is created",
+				map[string]any{"anySpaceType": req.AnySpaceType, "spaceId": def.SpaceId})
+		}
 	}
 	sp, err := d.sdk.Spaces().Create(c.Request().Context(), space.CreateRequest{
 		Name:         req.Name,

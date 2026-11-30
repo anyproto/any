@@ -1559,35 +1559,6 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
-            "api.DerivedSpaceInfo": {
-                "properties": {
-                    "created": {
-                        "type": "boolean"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "spaceId": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "string"
-                    }
-                },
-                "type": "object"
-            },
-            "api.DerivedSpaceListResponse": {
-                "properties": {
-                    "spaces": {
-                        "items": {
-                            "$ref": "#/components/schemas/api.DerivedSpaceInfo"
-                        },
-                        "type": "array",
-                        "uniqueItems": false
-                    }
-                },
-                "type": "object"
-            },
             "api.DeviceActivateRequest": {
                 "properties": {
                     "app": {
@@ -7893,6 +7864,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.derived_exists — the account holds a derived space for this anySpaceType"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -7905,97 +7886,6 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Create a space",
-                "tags": [
-                    "spaces"
-                ]
-            }
-        },
-        "/spaces/derived": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.DerivedSpaceListResponse"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "summary": "List well-known derived spaces",
-                "tags": [
-                    "spaces"
-                ]
-            }
-        },
-        "/spaces/derived/{name}": {
-            "post": {
-                "parameters": [
-                    {
-                        "description": "Registry name (e.g. bao)",
-                        "in": "path",
-                        "name": "name",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.SpaceInfo"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "summary": "Open a well-known derived space this device holds",
                 "tags": [
                     "spaces"
                 ]

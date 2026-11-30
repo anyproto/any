@@ -10,7 +10,7 @@ anybao is an AI agent that lives *in* an `any` space. Its conversation loop is a
 ## What "space-resident" means
 
 ```
-any space "bao"  (derived per account, encrypted, synced)
+any space "bao"  (the account's agent space, encrypted, synced)
  ├── general chat           the conversation — humans and the agent post here
  │    └── bao/log/v1        agent_turns + agent_chunks (history)
  ├── bao/brain/v1           agent_memory_items (long-term memory)

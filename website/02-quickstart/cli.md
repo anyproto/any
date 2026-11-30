@@ -37,7 +37,6 @@ any version                    # binary + server versions
 ## Spaces
 
 ```bash
-any space derived              # well-known per-account spaces (name, spaceId, created)
 any space get $SPACE           # GET /v1/spaces/:id
 any space update $SPACE --name "Notebook" --description "first space"
 any space query --limit 20     # windowed snapshot of the account's space list
