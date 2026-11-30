@@ -989,11 +989,14 @@ func TestBeforeModify_Attachments_Author(t *testing.T) {
 	arena := &anyenc.Arena{}
 	before := existingMessage(arena, alice, 1700000000, "msg")
 	ctx := &handler.ChangeCtx{Change: makeChange(alice, 1700000050), Before: before}
-	for _, op := range []*handler.Op{
+	for _, op := range []handler.Op{
 		{Type: handler.OpSet, Path: []string{FieldAttachments}, Payload: attachmentsMap(arena, "a1", "https://e/1")},
 		{Type: handler.OpUnset, Path: []string{FieldAttachments}},
 	} {
-		if err := (messagesHandler{}).BeforeModify(ctx, nil, op, &handler.Sink{}); err != nil {
+		rec := &handler.RecordChange{Id: "msg1", Ops: []handler.Op{
+			{Type: handler.OpSet, Path: []string{FieldText}, Payload: arena.NewString("caption")}, op,
+		}}
+		if err := (messagesHandler{}).BeforeModify(ctx, rec, &rec.Ops[1], &handler.Sink{}); err != nil {
 			t.Errorf("op %v by author: %v", op.Type, err)
 		}
 	}
@@ -1036,33 +1039,57 @@ func TestBeforeModify_Attachments_Invalid(t *testing.T) {
 	}
 }
 
-// The empty-text verdict must not read attachments: they are mutable,
-// so a Before-based verdict would depend on apply order.
-func TestBeforeModify_TextEdit_EmptyIgnoresAttachments(t *testing.T) {
+// The text and attachments rules read only the change's own ops, so
+// the verdict is the same whatever the record holds before the change.
+func TestBeforeModify_TextAttachmentsRules(t *testing.T) {
 	arena := &anyenc.Arena{}
-	emptyText := handler.Op{Type: handler.OpSet, Path: []string{FieldText}, Payload: arena.NewString("")}
+	text := func(v string) handler.Op {
+		return handler.Op{Type: handler.OpSet, Path: []string{FieldText}, Payload: arena.NewString(v)}
+	}
+	setAtts := handler.Op{Type: handler.OpSet, Path: []string{FieldAttachments}, Payload: attachmentsMap(arena, "a1", "https://e/1")}
+	badAtts := handler.Op{Type: handler.OpSet, Path: []string{FieldAttachments}, Payload: arena.NewString("x")}
 	unsetAtts := handler.Op{Type: handler.OpUnset, Path: []string{FieldAttachments}}
+	multi := arena.NewObject()
+	multi.Set(FieldText, arena.NewString(""))
+	multi.Set(FieldAttachments, attachmentsMap(arena, "a1", "https://e/1"))
+	multiSet := handler.Op{Type: handler.OpSet, Payload: multi}
 
 	plain := existingMessage(arena, alice, 1700000000, "msg")
 	withAtts := existingMessage(arena, alice, 1700000000, "msg")
 	withAtts.Set(FieldAttachments, attachmentsMap(arena, "a0", "https://e/0"))
 
 	cases := []struct {
-		name   string
-		before *anyenc.Value
-		ops    []handler.Op
+		name string
+		ops  []handler.Op
+		op   handler.Op // the op under test; rec.Ops holds the whole change
+		ok   bool
 	}{
-		{"plain message", plain, []handler.Op{emptyText}},
-		{"message with attachments", withAtts, []handler.Op{emptyText}},
-		{"attachments unset in change", withAtts, []handler.Op{emptyText, unsetAtts}},
+		{"empty text alone", []handler.Op{text("")}, text(""), false},
+		{"empty text beside attachments $set", []handler.Op{text(""), setAtts}, text(""), true},
+		{"empty text beside $set then $unset", []handler.Op{text(""), setAtts, unsetAtts}, text(""), false},
+		{"empty text beside an invalid $set", []handler.Op{text(""), badAtts}, text(""), false},
+		{"empty text in a multi-field $set", []handler.Op{multiSet}, text(""), true},
+		{"attachments $set alone", []handler.Op{setAtts}, setAtts, false},
+		{"attachments $set beside text", []handler.Op{text("x"), setAtts}, setAtts, true},
+		{"attachments $set beside empty text", []handler.Op{text(""), setAtts}, setAtts, true},
+		{"attachments $unset beside text", []handler.Op{text("x"), unsetAtts}, unsetAtts, true},
+		{"attachments $unset beside empty text", []handler.Op{text(""), unsetAtts}, unsetAtts, false},
+		{"attachments $unset alone", []handler.Op{unsetAtts}, unsetAtts, false},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := &handler.RecordChange{Id: "msg1", Ops: tc.ops}
-			ctx := &handler.ChangeCtx{Change: makeChange(alice, 1700000050), Before: tc.before}
-			if err := (messagesHandler{}).BeforeModify(ctx, rec, &rec.Ops[0], &handler.Sink{}); err != nil {
-				t.Errorf("rejected: %v", err)
-			}
-		})
+		for name, before := range map[string]*anyenc.Value{"plain": plain, "with attachments": withAtts} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				rec := &handler.RecordChange{Id: "msg1", Ops: tc.ops}
+				ctx := &handler.ChangeCtx{Change: makeChange(alice, 1700000050), Before: before}
+				op := tc.op
+				err := (messagesHandler{}).BeforeModify(ctx, rec, &op, &handler.Sink{})
+				if tc.ok && err != nil {
+					t.Errorf("rejected: %v", err)
+				}
+				if !tc.ok && (err == nil || !errors.Is(err, handler.ErrValidation)) {
+					t.Errorf("got %v, want a rejection", err)
+				}
+			})
+		}
 	}
 }

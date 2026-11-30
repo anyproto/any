@@ -160,10 +160,9 @@ func Edit(ctx context.Context, sp space.Space, objectId, msgId, callerId string,
 			Value: attachmentsPayload(opts.Attachments),
 		})
 	case opts.Text == "":
-		// Re-write the kept attachments with the empty text. Every edit
-		// writes text, so this change then wins both paths or neither,
-		// and a concurrent edit removing them can't leave the message
-		// with neither.
+		// The handler admits an empty text only beside a non-empty
+		// attachments $set (a change-local rule that keeps concurrent
+		// edits from emptying the message), so re-send the kept ones.
 		ops = append(ops, space.Op{
 			Type:  space.OpSet,
 			Path:  FieldAttachments,

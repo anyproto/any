@@ -4220,9 +4220,10 @@ devices. Filterable like any field: `{"filter":{"unread":true}}`.
 which is second-resolution — display-only. A message edited within
 the second it was sent carries equal stamps, so an "edited" marker
 comes from `_ver`, not the clock: `_ver.text != _ver.id` means the
-text changed after creation (`_ver.id` is the creation marker, set
-once; `_ver.<path>` advances with every write to that path). `text`
-is markdown; rendering is the client's.
+message was edited after creation, since every edit writes `text`
+(`_ver.id` is the creation marker, set once; `_ver.<path>` advances
+with every write to that path). `text` is markdown; rendering is the
+client's.
 
 `mentions` is server-DERIVED (`x-scope` derived) — never accepted from
 a client: the send route has no such field and a direct `$set` via
@@ -4370,9 +4371,7 @@ edited message keeps an attachment; otherwise `400 chat.text_required`.
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403
 chat.not_author` for non-authors, and `404 chat.not_found` for unknown
-ids. The handler enforces authorship and field shapes on
-peer-originated changes too; the text-or-attachment rule is checked
-where the edit is made.
+ids. The handler enforces the same rules for peer-originated changes.
 
 #### React (toggle)
 

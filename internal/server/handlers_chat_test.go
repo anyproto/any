@@ -974,9 +974,32 @@ func TestServer_Chat_EditAttachments(t *testing.T) {
 	})
 
 	t.Run("null attachments refused", func(t *testing.T) {
-		patch(id, `{"text":"x","attachments":null}`, http.StatusBadRequest)
-		if msg := getChatMsg(t, e, base, id); msg.Text != "caption back" {
+		withAtt := send(`{"text":"cap","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		patch(withAtt, `{"text":"x","attachments":null}`, http.StatusBadRequest)
+		if msg := getChatMsg(t, e, base, withAtt); msg.Text != "cap" || len(msg.Attachments) != 1 {
 			t.Errorf("refused edit landed: %+v", msg)
+		}
+	})
+
+	t.Run("raw modify can't empty a message", func(t *testing.T) {
+		plain := send(`{"text":"plain"}`)
+		withAtt := send(`{"text":"","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		modify := func(id, ops string) {
+			t.Helper()
+			body := `{"objectId":"` + objectId + `","dataset":"chat_messages","records":[{"id":"` + id + `","ops":` + ops + `}]}`
+			doJSON(t, e, http.MethodPost, "/v1/spaces/"+spaceId+"/modify", body)
+		}
+		modify(plain, `[{"type":"$set","path":"text","value":"plain 2"}]`)
+		if msg := getChatMsg(t, e, base, plain); msg.Text != "plain 2" {
+			t.Fatalf("control edit through /modify didn't land: %+v", msg)
+		}
+		modify(plain, `[{"type":"$set","path":"text","value":""}]`)
+		modify(withAtt, `[{"type":"$unset","path":"attachments"}]`)
+		if msg := getChatMsg(t, e, base, plain); msg.Text != "plain 2" {
+			t.Errorf("plain message emptied: %+v", msg)
+		}
+		if msg := getChatMsg(t, e, base, withAtt); len(msg.Attachments) != 1 {
+			t.Errorf("attachment-only message emptied: %+v", msg)
 		}
 	})
 

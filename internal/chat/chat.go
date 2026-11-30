@@ -188,7 +188,8 @@ const (
 // create-only `control` group ({kind, hard?}) — a signal to the agent
 // (`break`), a message that needs no text. v6: the author may $set or
 // $unset `attachments` after create, and an edit may set an empty
-// `text` — a v5 handler rejects both. The label is opaque, so the SDK
+// `text` beside a non-empty attachments $set — a v5 handler rejects
+// both. The label is opaque, so the SDK
 // carries it without comparing: a v5 peer applies v6 edits partially.
 const dataVersion = "chat_messages-v6"
 

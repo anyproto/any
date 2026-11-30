@@ -90,27 +90,29 @@ func (messagesHandler) BeforeCreate(ctx *handler.ChangeCtx, rec *handler.RecordC
 // BeforeModify gates per-op edits. Path allow-list:
 //
 //   - text                                — $set, by author only,
-//     bumps modifiedAt; may be empty
+//     bumps modifiedAt; empty only beside a non-empty attachments $set
 //   - attachments                         — $set (whole map) or $unset,
-//     by author only, bumps modifiedAt
-//
-// "Text or an attachment" is Edit's local check, not a rule here: both
-// fields are mutable, so a verdict read from Before would depend on
-// apply order and diverge across replicas.
+//     by author only, bumps modifiedAt; only beside a text $set, a
+//     non-empty one for $unset
 //   - reactions.<emoji>.<creator>         — $set (add) or $unset
 //     (remove), only on the
 //     caller's own slot
+//
+// The text and attachments rules read the change's own ops, never
+// Before: both fields are mutable, so a Before-based verdict would
+// depend on apply order. Every change that could empty one field then
+// fills the other, so no arrival order leaves a message with neither.
 //
 // Anything else (including direct writes to creator, createdAt,
 // modifiedAt, replyToMessageId, _ver.*, _deletedAt) drops the op.
 // Other ops in the same RecordChange still apply — per-op rejection
 // is the SDK's contract here.
-func (messagesHandler) BeforeModify(ctx *handler.ChangeCtx, _ *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
+func (messagesHandler) BeforeModify(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
 	switch {
 	case isTextEdit(op):
-		return validateTextEdit(ctx, op, sink)
+		return validateTextEdit(ctx, rec, op, sink)
 	case isAttachmentsEdit(op):
-		return validateAttachmentsEdit(ctx, op, sink)
+		return validateAttachmentsEdit(ctx, rec, op, sink)
 	case isReactionToggle(op):
 		return validateReactionToggle(ctx, op, sink)
 	default:
@@ -612,7 +614,7 @@ func isTextEdit(op *handler.Op) bool {
 		op.Path[0] == FieldText
 }
 
-func validateTextEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink) error {
+func validateTextEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
 	if !isAuthor(ctx) {
 		return rejectOp("not_author")
 	}
@@ -620,6 +622,9 @@ func validateTextEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink
 		return rejectOp("text must be a string")
 	}
 	text := op.Payload.GetStringBytes()
+	if len(text) == 0 && !setsAttachments(rec) {
+		return rejectOp("text required: an empty text needs a non-empty attachments $set in the same change")
+	}
 	if len(text) > MaxTextBytes {
 		return rejectOp(fmt.Sprintf("text too long (%d > %d bytes)", len(text), MaxTextBytes))
 	}
@@ -641,7 +646,7 @@ func isAttachmentsEdit(op *handler.Op) bool {
 		op.Path[0] == FieldAttachments
 }
 
-func validateAttachmentsEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink) error {
+func validateAttachmentsEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
 	if !isAuthor(ctx) {
 		return rejectOp("not_author")
 	}
@@ -653,8 +658,70 @@ func validateAttachmentsEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handl
 			return err
 		}
 	}
+	if !setsText(rec, op.Type == handler.OpUnset) {
+		if op.Type == handler.OpUnset {
+			return rejectOp("text required: removing the attachments needs a non-empty text $set in the same change")
+		}
+		return rejectOp("attachments edit needs a text $set in the same change")
+	}
 	deriveModifiedAt(ctx, sink)
 	return nil
+}
+
+// setsAttachments reports whether rec writes attachments and every such
+// write is a $set of a valid non-empty map. Within a change the first
+// write to a path wins, so every one must qualify.
+func setsAttachments(rec *handler.RecordChange) bool {
+	ws := fieldWrites(rec, FieldAttachments)
+	for _, w := range ws {
+		if w.Type != handler.OpSet || w.Payload == nil || validateAttachments(w.Payload, rejectOp) != nil {
+			return false
+		}
+	}
+	return len(ws) > 0
+}
+
+// setsText reports whether rec writes text and every such write is a
+// $set of a valid string, non-empty when nonEmpty is set.
+func setsText(rec *handler.RecordChange, nonEmpty bool) bool {
+	ws := fieldWrites(rec, FieldText)
+	for _, w := range ws {
+		if w.Type != handler.OpSet || w.Payload == nil || w.Payload.Type() != anyenc.TypeString {
+			return false
+		}
+		n := len(w.Payload.GetStringBytes())
+		if n > MaxTextBytes || (nonEmpty && n == 0) {
+			return false
+		}
+	}
+	return len(ws) > 0
+}
+
+// fieldWrites lists rec's ops that write field whole: the single-path
+// form, or a key of the multi-field form (Payload nil for $unset).
+func fieldWrites(rec *handler.RecordChange, field string) []handler.Op {
+	if rec == nil {
+		return nil
+	}
+	var out []handler.Op
+	for i := range rec.Ops {
+		o := &rec.Ops[i]
+		if o.Type != handler.OpSet && o.Type != handler.OpUnset {
+			continue
+		}
+		switch {
+		case len(o.Path) == 1 && o.Path[0] == field:
+			out = append(out, handler.Op{Type: o.Type, Payload: o.Payload})
+		case len(o.Path) == 0 && o.Payload != nil && o.Payload.Type() == anyenc.TypeObject:
+			if v := o.Payload.Get(field); v != nil {
+				if o.Type == handler.OpUnset {
+					v = nil
+				}
+				out = append(out, handler.Op{Type: o.Type, Payload: v})
+			}
+		}
+	}
+	return out
 }
 
 func deriveModifiedAt(ctx *handler.ChangeCtx, sink *handler.Sink) {

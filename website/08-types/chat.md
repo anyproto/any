@@ -91,10 +91,11 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages \
 curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG \
   -H 'Content-Type: application/json' -d '{"text": "hello, world"}'
 
-# swap the attachments too ({} removes them all; leave the key out to keep them)
+# replace the attachments too; text is still the full new text
+# ({} removes every attachment; leaving the key out keeps them)
 curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG \
   -H 'Content-Type: application/json' \
-  -d '{"text": "", "attachments": {"a1": {"type": "image", "link": "any://f/<spaceId>/<fileId>"}}}'
+  -d '{"text": "hello, world", "attachments": {"a1": {"type": "image", "link": "any://f/<spaceId>/<fileId>"}}}'
 
 # delete (own only)
 curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG
@@ -105,7 +106,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MS
 
 The same from the CLI: `any chat send $SP $CHAT --text "hello" [--reply-to MSG] [--agent-name NAME --agent-debug-link L --agent-done=false]`, `any chat edit …`, `any chat delete …`, `any chat react $SP $CHAT $MSG 👍`. `--file -` reads message text from stdin.
 
-Edit replaces `text` and bumps `modifiedAt`; `attachments`, when present, replaces the whole map. `text` is required and may be empty only while the message keeps an attachment (`400 chat.text_required` otherwise); delete tombstones the record. Both answer `403 chat.not_author` for anyone but the author and `404 chat.not_found` for unknown ids — and the handler enforces authorship on changes arriving from peers, so a forged edit from another device is rejected at apply time, not just at the HTTP door.
+Edit replaces `text` and bumps `modifiedAt`; `attachments`, when present, replaces the whole map. `text` is required and may be empty only while the message keeps an attachment (`400 chat.text_required` otherwise); delete tombstones the record. Both answer `403 chat.not_author` for anyone but the author and `404 chat.not_found` for unknown ids — and the handler enforces the same rules on changes arriving from peers, so a forged edit from another device is rejected at apply time, not just at the HTTP door.
 
 A reaction toggle is a `$set` (add) or `$unset` (remove) on the single leaf `reactions.<emoji>.<callerId>`, and only the change's signer can write into their own leaf. Because the leaf is unique per (emoji, identity), two members reacting simultaneously can never corrupt each other's reaction. The timestamp is server-derived; sort by it client-side if you want arrival order.
 
