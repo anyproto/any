@@ -1,5 +1,11 @@
 package api
 
+import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+)
+
 // ChatAttachment is one entry in a message's attachments map. `Type`
 // is an open enum — known values are "link" and "image"; clients fall
 // back to rendering `Link` as a plain anchor for unknown types. `Link`
@@ -87,16 +93,35 @@ type ChatSendRequest struct {
 	Control          *ChatMessageControl       `json:"control,omitempty"`
 }
 
-// ChatEditRequest is the body of PATCH .../messages/:msgId. `text`
-// replaces the message text. `attachments`, when present, replaces the
-// whole attachments map (`{}` removes them all); when absent the
-// attachments stay as they are. `text` may be empty only while the
-// edited message keeps at least one attachment. replyToMessageId and
-// the other groups are create-only. Edit by non-author returns 403
-// chat.not_author.
+// ChatEditRequest is the body of PATCH .../messages/:msgId: the full new
+// text (required, may be "") and optionally the full new attachments
+// map. Contract: docs/03-api.md § Edit / delete.
 type ChatEditRequest struct {
-	Text        string                     `json:"text"`
-	Attachments *map[string]ChatAttachment `json:"attachments,omitempty"`
+	Text        *string             `json:"text"`
+	Attachments ChatEditAttachments `json:"attachments,omitzero"`
+}
+
+// ChatEditAttachments is nil when the key is absent (keep) and empty
+// for `{}` (remove all). JSON null is refused rather than read as either.
+type ChatEditAttachments map[string]ChatAttachment
+
+func (m *ChatEditAttachments) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return &json.UnmarshalTypeError{
+			Value: "null; send {} to remove every attachment",
+			Type:  reflect.TypeFor[ChatEditAttachments](),
+			Field: "attachments",
+		}
+	}
+	// Strict like the body binder: an unknown entry field is an error.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var v map[string]ChatAttachment
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*m = v
+	return nil
 }
 
 // Error code namespace for chat endpoints.

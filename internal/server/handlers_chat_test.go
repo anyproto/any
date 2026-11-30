@@ -949,5 +949,26 @@ func TestServer_Chat_EditAttachments(t *testing.T) {
 		if env.Error.Code != api.ErrChatAttachmentsInvalid {
 			t.Errorf("code = %q, want %q", env.Error.Code, api.ErrChatAttachmentsInvalid)
 		}
+		patch(id, `{"text":"x","attachments":{"a1":{"type":"link","link":"https://e","order":1}}}`, http.StatusBadRequest)
+	})
+
+	t.Run("null attachments refused", func(t *testing.T) {
+		patch(id, `{"text":"x","attachments":null}`, http.StatusBadRequest)
+		if msg := getChatMsg(t, e, base, id); msg.Text != "caption back" {
+			t.Errorf("refused edit landed: %+v", msg)
+		}
+	})
+
+	t.Run("text required", func(t *testing.T) {
+		withAtt := send(`{"text":"cap","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		for _, body := range []string{`{"attachments":{"b1":{"type":"link","link":"https://example.com/b"}}}`, `{}`, ``} {
+			env := patch(withAtt, body, http.StatusBadRequest)
+			if env.Error.Code != api.ErrChatTextRequired {
+				t.Errorf("%q: code = %q, want %q", body, env.Error.Code, api.ErrChatTextRequired)
+			}
+		}
+		if msg := getChatMsg(t, e, base, withAtt); msg.Text != "cap" || msg.Attachments["a1"].Link == "" {
+			t.Errorf("caption or attachment lost: %+v", msg)
+		}
 	})
 }

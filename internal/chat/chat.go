@@ -17,7 +17,7 @@
 //	  },
 //	  "text":             "<markdown>",                      // ≤ MaxTextBytes
 //	  "mentions":         ["<accountId>", ...],              // server-derived
-//	  "attachments":      {                                  // optional, create-only
+//	  "attachments":      {                                  // optional, author-editable
 //	    "<id>": { "type": "<link|image|…>", "link": "<url>" }
 //	  },
 //	  "reactions":        { "<emoji>": { "<accountId>": <changeTimestamp> } }
@@ -25,10 +25,9 @@
 //
 // `attachments` is a UI-side affordance — a map keyed by short opaque
 // ids (≤ MaxAttachmentIdBytes, [A-Za-z0-9_-]+) carrying {type, link}.
-// Create-only — the handler rejects $set on the attachments path
-// post-create — so once a message lands, its attachments are
-// immutable (matches reactions' append-only stance, simpler to reason
-// about across peers).
+// The author replaces the whole map ($set) or removes it ($unset); a
+// single entry is never patched in place. Mutable, so no handler
+// verdict may read it from Before.
 //
 // `agent` marks the message as authored by an agent acting on the
 // signer's behalf (vs the signer typing it directly). It is NOT
@@ -40,8 +39,7 @@
 // `any://<spaceId>/<objectId>[#turn_<n>]` — opaque to the server) and
 // `done` (required liveness bool: false while the producing run is
 // still going, true on terminal messages; clients key their typing
-// indicator on it). Create-only and immutable as a group, like
-// attachments.
+// indicator on it). Create-only and immutable as a group.
 //
 // Chronological order is `_ver.id` — the SDK's creation-version
 // marker, set once when the record is created (newRecord) and never

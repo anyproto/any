@@ -4069,7 +4069,7 @@ the DELETE clears them, in the same change as the membership op
 | Method | Path                                                                     | Purpose                  |
 |--------|--------------------------------------------------------------------------|--------------------------|
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages`                         | send a message           |
-| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message text    |
+| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message         |
 | DELETE | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | delete own message       |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/reactions/:emoji` | toggle own reaction      |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/read-all`                         | mark everything read     |
@@ -4360,12 +4360,12 @@ each page client-side for oldest-at-top display. See `08-clients.md`
 #### Edit / delete (own only)
 
 `PATCH .../chat/messages/:msgId` body `{ "text": "...", "attachments"?: {...} }`
-replaces the text (≤ 32 KiB) and bumps `modifiedAt`. `attachments`,
-when present, replaces the whole map with the same rules as send
-(`400 chat.attachments_invalid`); `{}` removes every attachment; absent
-leaves them as they are. Text and attachments land in one change.
-`text` may be empty only while the edited message keeps an attachment;
-otherwise `400 chat.text_required`.
+replaces the text (required, ≤ 32 KiB) and bumps `modifiedAt`.
+`attachments`, when present, replaces the whole map with the same rules
+as send (`400 chat.attachments_invalid`); `{}` removes every
+attachment; absent leaves them as they are; `null` is refused. Text and
+attachments land in one change. `text` may be empty only while the
+edited message keeps an attachment; otherwise `400 chat.text_required`.
 `DELETE .../chat/messages/:msgId` tombstones the record. Both return
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403

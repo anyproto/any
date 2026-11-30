@@ -965,13 +965,16 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.ChatEditAttachments": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/api.ChatAttachment"
+                },
+                "type": "object"
+            },
             "api.ChatEditRequest": {
                 "properties": {
                     "attachments": {
-                        "additionalProperties": {
-                            "$ref": "#/components/schemas/api.ChatAttachment"
-                        },
-                        "type": "object"
+                        "$ref": "#/components/schemas/api.ChatEditAttachments"
                     },
                     "text": {
                         "type": "string"

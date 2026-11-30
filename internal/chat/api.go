@@ -124,7 +124,7 @@ func Send(ctx context.Context, sp space.Space, objectId string, opts SendOpts) (
 // keeps an attachment (ErrTextRequired otherwise).
 type EditOpts struct {
 	Text        string
-	Attachments *map[string]api.ChatAttachment
+	Attachments api.ChatEditAttachments
 }
 
 // Edit updates an existing message and returns the space.ModifyResult.
@@ -139,7 +139,7 @@ func Edit(ctx context.Context, sp space.Space, objectId, msgId, callerId string,
 	if opts.Text == "" {
 		keeps := hasAttachments(rec)
 		if opts.Attachments != nil {
-			keeps = len(*opts.Attachments) > 0
+			keeps = len(opts.Attachments) > 0
 		}
 		if !keeps {
 			return space.ModifyResult{}, ErrTextRequired
@@ -151,13 +151,13 @@ func Edit(ctx context.Context, sp space.Space, objectId, msgId, callerId string,
 		Value: opts.Text,
 	}}
 	if opts.Attachments != nil {
-		if len(*opts.Attachments) == 0 {
+		if len(opts.Attachments) == 0 {
 			ops = append(ops, space.Op{Type: space.OpUnset, Path: FieldAttachments})
 		} else {
 			ops = append(ops, space.Op{
 				Type:  space.OpSet,
 				Path:  FieldAttachments,
-				Value: attachmentsPayload(*opts.Attachments),
+				Value: attachmentsPayload(opts.Attachments),
 			})
 		}
 	}
@@ -187,6 +187,18 @@ func attachmentsPayload(atts map[string]api.ChatAttachment) map[string]any {
 		}
 	}
 	return out
+}
+
+func hasAttachments(rec *anyenc.Value) bool {
+	if rec == nil {
+		return false
+	}
+	v := rec.Get(FieldAttachments)
+	if v == nil || v.Type() != anyenc.TypeObject {
+		return false
+	}
+	obj, err := v.Object()
+	return err == nil && obj != nil && obj.Len() > 0
 }
 
 // Delete tombstones a message and returns the space.ModifyResult.

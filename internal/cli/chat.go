@@ -95,7 +95,7 @@ func newChatEditCmd() *cobra.Command {
 				return err
 			}
 			cl := newClient(flags.Timeout)
-			out, err := cl.ChatEdit(cmd.Context(), args[0], args[1], args[2], api.ChatEditRequest{Text: body})
+			out, err := cl.ChatEdit(cmd.Context(), args[0], args[1], args[2], api.ChatEditRequest{Text: &body})
 			if err != nil {
 				return err
 			}

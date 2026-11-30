@@ -1025,16 +1025,22 @@ func TestBeforeModify_Attachments_Invalid(t *testing.T) {
 		"string":  arena.NewString("x"),
 	} {
 		op := &handler.Op{Type: handler.OpSet, Path: []string{FieldAttachments}, Payload: payload}
-		if err := (messagesHandler{}).BeforeModify(ctx, nil, op, &handler.Sink{}); err == nil {
-			t.Errorf("%s: accepted", name)
+		err := (messagesHandler{}).BeforeModify(ctx, nil, op, &handler.Sink{})
+		if err == nil || !errors.Is(err, handler.ErrValidation) {
+			t.Errorf("%s: got %v, want a validation rejection", name, err)
+			continue
+		}
+		if strings.Contains(err.Error(), "chat.create") {
+			t.Errorf("%s: edit rejection carries the create prefix: %v", name, err)
 		}
 	}
 }
 
-func TestBeforeModify_TextEdit_EmptyNeedsAttachments(t *testing.T) {
+// The empty-text verdict must not read attachments: they are mutable,
+// so a Before-based verdict would depend on apply order.
+func TestBeforeModify_TextEdit_EmptyIgnoresAttachments(t *testing.T) {
 	arena := &anyenc.Arena{}
 	emptyText := handler.Op{Type: handler.OpSet, Path: []string{FieldText}, Payload: arena.NewString("")}
-	setAtts := handler.Op{Type: handler.OpSet, Path: []string{FieldAttachments}, Payload: attachmentsMap(arena, "a1", "https://e/1")}
 	unsetAtts := handler.Op{Type: handler.OpUnset, Path: []string{FieldAttachments}}
 
 	plain := existingMessage(arena, alice, 1700000000, "msg")
@@ -1045,23 +1051,17 @@ func TestBeforeModify_TextEdit_EmptyNeedsAttachments(t *testing.T) {
 		name   string
 		before *anyenc.Value
 		ops    []handler.Op
-		ok     bool
 	}{
-		{"plain message", plain, []handler.Op{emptyText}, false},
-		{"plain message, attachments set in change", plain, []handler.Op{emptyText, setAtts}, true},
-		{"message keeps attachments", withAtts, []handler.Op{emptyText}, true},
-		{"attachments unset in change", withAtts, []handler.Op{emptyText, unsetAtts}, false},
+		{"plain message", plain, []handler.Op{emptyText}},
+		{"message with attachments", withAtts, []handler.Op{emptyText}},
+		{"attachments unset in change", withAtts, []handler.Op{emptyText, unsetAtts}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &handler.RecordChange{Id: "msg1", Ops: tc.ops}
 			ctx := &handler.ChangeCtx{Change: makeChange(alice, 1700000050), Before: tc.before}
-			err := (messagesHandler{}).BeforeModify(ctx, rec, &rec.Ops[0], &handler.Sink{})
-			if tc.ok && err != nil {
+			if err := (messagesHandler{}).BeforeModify(ctx, rec, &rec.Ops[0], &handler.Sink{}); err != nil {
 				t.Errorf("rejected: %v", err)
-			}
-			if !tc.ok && (err == nil || !strings.Contains(err.Error(), "text required")) {
-				t.Errorf("got %v, want text required", err)
 			}
 		})
 	}

@@ -183,7 +183,7 @@ history.version_not_found        # 404 — unknown version (ChangeId), or not in
 history.view_too_large           # 413 — materializing that version blew the SDK's view bound; narrow with dataset/recordId
 history.truncated                # 404 — the causal past needed is not on this device (reserved; the SDK keeps full history)
 
-chat.text_required               # 400 — send with no text, attachments or control; edit with empty text
+chat.text_required               # 400 — send with no text, attachments or control; edit without `text`, or leaving neither text nor attachments
 chat.text_too_long               # 400 — text over the byte cap (details.max_bytes, details.got_bytes)
 chat.reply_id_invalid            # 400 — replyToMessageId too long
 chat.agent_invalid               # 400 — malformed agent group

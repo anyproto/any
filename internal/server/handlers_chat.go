@@ -112,12 +112,18 @@ func (d *deps) chatEdit(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	if len(req.Text) > chat.MaxTextBytes {
+	// Every edit sends the full text, so a body without it can't erase a
+	// caption by omission.
+	if req.Text == nil {
+		return writeError(c, http.StatusBadRequest, api.ErrChatTextRequired,
+			`text required: send the full new text ("" clears it)`, nil)
+	}
+	if len(*req.Text) > chat.MaxTextBytes {
 		return writeError(c, http.StatusBadRequest, api.ErrChatTextTooLong, "text too long",
-			map[string]any{"max_bytes": chat.MaxTextBytes, "got_bytes": len(req.Text)})
+			map[string]any{"max_bytes": chat.MaxTextBytes, "got_bytes": len(*req.Text)})
 	}
 	if req.Attachments != nil {
-		if err := validateAttachmentsRequest(*req.Attachments); err != nil {
+		if err := validateAttachmentsRequest(req.Attachments); err != nil {
 			return writeError(c, http.StatusBadRequest, api.ErrChatAttachmentsInvalid,
 				err.Error(), nil)
 		}
@@ -133,7 +139,7 @@ func (d *deps) chatEdit(c echo.Context) error {
 	}
 
 	res, err := chat.Edit(c.Request().Context(), sp, objectId, msgId, d.account, chat.EditOpts{
-		Text:        req.Text,
+		Text:        *req.Text,
 		Attachments: req.Attachments,
 	})
 	if err != nil {
