@@ -338,6 +338,21 @@ func wantError(t *testing.T, p *peer, method, path, body string, status int, cod
 	}
 }
 
+// wantHasChildren checks that the delete of parentId on p answers 409
+// space.has_children, and returns the child the refusal names in
+// details.childSpaceId, "" when it names none.
+func wantHasChildren(t *testing.T, p *peer, parentId string) string {
+	t.Helper()
+	resp, raw := doRequest(t, http.MethodDelete, p.base+"/v1/spaces/"+parentId, "")
+	var env api.ErrorEnvelope
+	if err := json.Unmarshal(raw, &env); resp.StatusCode != http.StatusConflict || err != nil || env.Error.Code != "space.has_children" {
+		t.Errorf("%s: DELETE /v1/spaces/%s: %d %s, want 409 space.has_children", p.name, parentId, resp.StatusCode, raw)
+		return ""
+	}
+	named, _ := env.Error.Details["childSpaceId"].(string)
+	return named
+}
+
 // sharingRefused checks that the calls that share the refused child
 // spaceId answer on p at once: invite create and direct add with status
 // and code, the guest key with the code of a space with no guest role.

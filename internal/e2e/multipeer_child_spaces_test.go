@@ -6,7 +6,8 @@
 // Gating: runs against the network named by
 // ANY_E2E_CHILD_SPACES_NODECONF, and skips when it is unset. The network
 // must provide:
-//   - a coordinator that accepts organizations and their child spaces;
+//   - a coordinator that accepts organizations and their child spaces,
+//     and answers for a deleted parent as such;
 //   - a child-spaces limit of 2 to 10 for a new account: the story test
 //     creates a second child while the first exists, and the refusals
 //     test fills the limit and accepts 1 to 10;
@@ -238,11 +239,14 @@ func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 // child-spaces limit. The children list of a parent created a moment
 // ago answers 409 until the parent is on the network, and neither 404
 // nor 5xx. Only an organization is a parent: a space of type any.space
-// is refused as one. A reader's child is refused for the
-// role, stays a usable local space, answers the refusal's code on
-// invite create, direct add and its children list, has no guest key
-// like any child, and shows the refusal on a second device of the
-// account. A writer and a reader cannot list the children. The children
+// is refused as one. A reader of the parent creates no child once its
+// row of the parent shows the role: the create is 403 and makes no
+// space. A device of the reader whose row shows no role creates the
+// child: the coordinator refuses it for the role, and it stays a usable
+// local space, answers the refusal's code on invite create, direct add
+// and its children list, has no guest key like any child, and shows the
+// refusal on the account's other device. A writer and a reader cannot
+// list the children. The children
 // of the owner's parents fill its limit; the next child is refused for
 // the limit and accepted by retry-push once a place frees up. The
 // parent-side routes answer their codes for an unknown child, a
@@ -337,71 +341,117 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 		wantError(t, owner, http.MethodPost, "/v1/spaces", string(body), http.StatusBadRequest, "request.invalid_field")
 	})
 
-	// A reader's child: refused for the role, and usable locally.
-	readersChild := createChild(t, reader, parent1.Id, "Reader's child")
-	refused := waitSpace(t, reader, readersChild.Id, "the reader's child is refused", 90*time.Second, func(si api.SpaceInfo) bool {
-		return si.Refusal != ""
+	// A reader of the parent creates no child once its row of the parent
+	// shows the role: the create answers at once and makes no space.
+	waitSpace(t, reader, parent1.Id, "the reader's role reaches its row", time.Minute, func(si api.SpaceInfo) bool {
+		return si.OwnRole == api.SpacePermissionReader
 	})
-	if refused.Refusal != api.SpaceRefusalParentPermissionDenied || refused.Status != api.SpaceStatusActive || refused.ParentSpaceId != parent1.Id {
-		t.Errorf("the reader's child = %+v, want an active child of %s refused with parent_permission_denied", refused, parent1.Id)
-	}
-	const refusedText = "Written while refused"
-	refusedNote := createType(t, reader.base, readersChild.Id, refusedText)
-	if !readsNote(t, reader, readersChild.Id, refusedNote, refusedText) {
-		t.Errorf("the refused child is not readable locally")
-	}
-	wantError(t, reader, http.MethodPost, "/v1/spaces/"+readersChild.Id+"/retry-push", "",
-		http.StatusForbidden, "space.parent_permission_denied")
-	if row := getSpace(t, reader, readersChild.Id); row.Refusal != api.SpaceRefusalParentPermissionDenied {
-		t.Errorf("refusal after a refused retry = %q, want parent_permission_denied", row.Refusal)
-	}
-
-	// A refused child is on no node: invite create, direct add and its
-	// children list answer the code of its refusal at once, with no wait
-	// for a push. The guest key answers as on any child.
-	t.Run("SharingARefusedChild", func(t *testing.T) {
-		sharingRefused(t, reader, readersChild.Id, writerId, http.StatusForbidden, "space.parent_permission_denied")
-		wantError(t, reader, http.MethodGet, "/v1/spaces/"+readersChild.Id+"/children", "",
+	readersChildBody, _ := json.Marshal(api.SpaceCreateRequest{Name: "Reader's child", ParentSpaceId: parent1.Id})
+	t.Run("ReadersCreate", func(t *testing.T) {
+		wantError(t, reader, http.MethodPost, "/v1/spaces", string(readersChildBody),
 			http.StatusForbidden, "space.parent_permission_denied")
+		var list struct {
+			Records []map[string]any `json:"records"`
+		}
+		query, _ := json.Marshal(map[string]any{"filter": map[string]any{"parentSpaceId": parent1.Id}})
+		mustJSON(t, http.MethodPost, reader.base+"/v1/spaces/query", string(query), http.StatusOK, &list)
+		if len(list.Records) != 0 {
+			t.Errorf("the refused create left %d rows naming the organization as their parent", len(list.Records))
+		}
 	})
 
-	t.Run("RefusalOnTheSecondDevice", func(t *testing.T) {
+	// A row with no role yet is not judged by the create: on a device of
+	// the reader that has not loaded the parent the child is created, and
+	// the coordinator refuses it for the role at its first push. The
+	// second device is such a device unless it loaded the parent by
+	// itself; no request here opens the parent on it.
+	t.Run("ChildRefusedForTheRole", func(t *testing.T) {
+		var (
+			resp *http.Response
+			raw  []byte
+		)
+		if !pollUntil(90*time.Second, func() bool {
+			resp, raw = doRequest(t, http.MethodPost, readerB.base+"/v1/spaces", string(readersChildBody))
+			return resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusForbidden
+		}) {
+			t.Fatalf("the organization never reached the second device as an accepted space: last %d %s", resp.StatusCode, raw)
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			if code := errorCode(t, raw); code != "space.parent_permission_denied" {
+				t.Fatalf("create on the second device: 403 %s, want space.parent_permission_denied", code)
+			}
+			t.Skip("the second device loaded the organization by itself and its row shows the role: no device of the reader creates the child")
+		}
+		var readersChild api.SpaceInfo
+		if err := json.Unmarshal(raw, &readersChild); err != nil || readersChild.ParentSpaceId != parent1.Id {
+			t.Fatalf("create on the second device: %v %s, want a child of %s", err, raw, parent1.Id)
+		}
+
+		// Refused for the role, and usable locally.
+		refused := waitSpace(t, readerB, readersChild.Id, "the reader's child is refused", 90*time.Second, func(si api.SpaceInfo) bool {
+			return si.Refusal != ""
+		})
+		if refused.Refusal != api.SpaceRefusalParentPermissionDenied || refused.Status != api.SpaceStatusActive || refused.ParentSpaceId != parent1.Id {
+			t.Errorf("the reader's child = %+v, want an active child of %s refused with parent_permission_denied", refused, parent1.Id)
+		}
+		const refusedText = "Written while refused"
+		refusedNote := createType(t, readerB.base, readersChild.Id, refusedText)
+		if !readsNote(t, readerB, readersChild.Id, refusedNote, refusedText) {
+			t.Errorf("the refused child is not readable locally")
+		}
+		wantError(t, readerB, http.MethodPost, "/v1/spaces/"+readersChild.Id+"/retry-push", "",
+			http.StatusForbidden, "space.parent_permission_denied")
+		if row := getSpace(t, readerB, readersChild.Id); row.Refusal != api.SpaceRefusalParentPermissionDenied {
+			t.Errorf("refusal after a refused retry = %q, want parent_permission_denied", row.Refusal)
+		}
+
+		// A refused child is on no node: invite create, direct add and its
+		// children list answer the code of its refusal at once, with no
+		// wait for a push. The guest key answers as on any child.
+		sharingRefused(t, readerB, readersChild.Id, writerId, http.StatusForbidden, "space.parent_permission_denied")
+		wantError(t, readerB, http.MethodGet, "/v1/spaces/"+readersChild.Id+"/children", "",
+			http.StatusForbidden, "space.parent_permission_denied")
+		if listed, _, _ := children(t, owner, parent1.Id); listed[readersChild.Id] != "" {
+			t.Errorf("the refused child is listed as %s", listed[readersChild.Id])
+		}
+
+		// The refusal reaches the account's other device.
 		var row map[string]any
 		if !pollUntil(90*time.Second, func() bool {
-			r, ok := rawSpaceRow(t, readerB, readersChild.Id)
+			r, ok := rawSpaceRow(t, reader, readersChild.Id)
 			row = r
 			return ok && r["refusal"] == api.SpaceRefusalParentPermissionDenied
 		}) {
-			t.Fatalf("the second device never read the refusal; raw row %+v", row)
+			t.Fatalf("the other device never read the refusal; raw row %+v", row)
 		}
 		if row["parentSpaceId"] != parent1.Id {
-			t.Errorf("second device: parentSpaceId = %v, want %s", row["parentSpaceId"], parent1.Id)
+			t.Errorf("other device: parentSpaceId = %v, want %s", row["parentSpaceId"], parent1.Id)
 		}
 		start := time.Now()
 		var list api.SpaceListResponse
-		mustJSON(t, http.MethodGet, readerB.base+"/v1/spaces?status=all", "", http.StatusOK, &list)
-		t.Logf("GET /v1/spaces on the second device took %s", time.Since(start).Round(time.Millisecond))
+		mustJSON(t, http.MethodGet, reader.base+"/v1/spaces?status=all", "", http.StatusOK, &list)
+		t.Logf("GET /v1/spaces on the other device took %s", time.Since(start).Round(time.Millisecond))
 		found := false
 		for _, si := range list.Spaces {
 			if si.Id == readersChild.Id {
 				found = true
 				if si.Refusal != api.SpaceRefusalParentPermissionDenied || si.ParentSpaceId != parent1.Id {
-					t.Errorf("second device: space list row = %+v, want parent %s and refusal parent_permission_denied", si, parent1.Id)
+					t.Errorf("other device: space list row = %+v, want parent %s and refusal parent_permission_denied", si, parent1.Id)
 				}
 			}
 		}
 		if !found {
-			t.Errorf("second device: the space list has no row of the refused child")
+			t.Errorf("other device: the space list has no row of the refused child")
 		}
-		// The second device may hold a copy, synced from the first over
+		// The other device may hold a copy, synced from the first over
 		// the local network; then it asks the coordinator itself.
-		resp, raw := doRequest(t, http.MethodPost, readerB.base+"/v1/spaces/"+readersChild.Id+"/retry-push", "")
+		resp, raw = doRequest(t, http.MethodPost, reader.base+"/v1/spaces/"+readersChild.Id+"/retry-push", "")
 		switch code := errorCode(t, raw); {
 		case resp.StatusCode == http.StatusConflict && code == "space.not_stored":
 		case resp.StatusCode == http.StatusForbidden && code == "space.parent_permission_denied":
-			t.Logf("the second device holds a copy of the refused child")
+			t.Logf("the other device holds a copy of the refused child")
 		default:
-			t.Errorf("retry-push on the second device: %d %s, want 409 space.not_stored, or 403 space.parent_permission_denied from a device that holds a copy", resp.StatusCode, raw)
+			t.Errorf("retry-push on the other device: %d %s, want 409 space.not_stored, or 403 space.parent_permission_denied from a device that holds a copy", resp.StatusCode, raw)
 		}
 	})
 
@@ -429,10 +479,6 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 			t.Errorf("%s: accepted child %s reads refusal %q", c.by.name, c.id, row.Refusal)
 		}
 	}
-	if listed, _, _ := children(t, owner, parent1.Id); listed[readersChild.Id] != "" {
-		t.Errorf("the refused child is listed as %s", listed[readersChild.Id])
-	}
-
 	over := createChild(t, owner, parent2.Id, "Over the limit")
 	overRow := waitSpace(t, owner, over.Id, "the child over the limit is refused", 90*time.Second, func(si api.SpaceInfo) bool {
 		return si.Refusal != ""
@@ -669,9 +715,12 @@ func TestE2E_MultipeerChildSpaces_Membership(t *testing.T) {
 // parent's owner once a member of it, remove their own copy and the
 // child lives on for the others. The parent's delete answers
 // space.has_children and changes nothing while a child exists, one the
-// owner is no member of or one in its own list; once the parent's owner
-// deleted the child and the list is empty, the parent's delete goes
-// through and its members see it go.
+// owner is no member of or one in its own list, which the refusal
+// names; once the parent's owner deleted the child and the list is
+// empty, the parent's delete goes through and its members see it go. A
+// member whose device has not heard of the deletion creates a child
+// under the deleted parent: the coordinator refuses it with
+// parent_deleted, and retry-push answers 409 space.parent_deleted.
 func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 	nodeconf := childSpacesNodeconf(t)
 	bin := buildBinary(t)
@@ -719,8 +768,11 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 		childAlive(t)
 	})
 
+	// The coordinator's refusal names no child.
 	t.Run("ParentWithAChildTheOwnerIsNoMemberOf", func(t *testing.T) {
-		wantError(t, owner, http.MethodDelete, "/v1/spaces/"+parent.Id, "", http.StatusConflict, "space.has_children")
+		if named := wantHasChildren(t, owner, parent.Id); named != "" {
+			t.Errorf("the refusal names the child %s, which is not in the owner's list", named)
+		}
 		parentUnchanged(t)
 	})
 
@@ -730,8 +782,11 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 		return si.ParentSpaceId == parent.Id
 	})
 
+	// A child of the owner's own list refuses the delete, and is named.
 	t.Run("ParentWithAChildInTheOwnList", func(t *testing.T) {
-		wantError(t, owner, http.MethodDelete, "/v1/spaces/"+parent.Id, "", http.StatusConflict, "space.has_children")
+		if named := wantHasChildren(t, owner, parent.Id); named != child.Id {
+			t.Errorf("the refusal names the child %q, want %s of the owner's list", named, child.Id)
+		}
 		parentUnchanged(t)
 	})
 
@@ -741,7 +796,9 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 			return si.Status == api.SpaceStatusDeleted
 		})
 		childAlive(t)
-		wantError(t, owner, http.MethodDelete, "/v1/spaces/"+parent.Id, "", http.StatusConflict, "space.has_children")
+		if named := wantHasChildren(t, owner, parent.Id); named != "" {
+			t.Errorf("the refusal names the child %s, whose row in the owner's list is deleted", named)
+		}
 		parentUnchanged(t)
 	})
 
@@ -778,9 +835,74 @@ func TestE2E_MultipeerChildSpaces_Deleting(t *testing.T) {
 		t.Errorf("the deleted parent = %+v, want deleted with no refusal", row)
 	}
 	deletedAt := time.Now()
+
+	// The writer's device has not heard of the deletion: it holds the
+	// parent as an active space and creates a child under it. The
+	// coordinator refuses that child for a parent that is deleted, the
+	// server does not ask again by itself, and retry-push gets the same
+	// answer.
+	t.Run("ChildOfADeletedParent", func(t *testing.T) {
+		body, _ := json.Marshal(api.SpaceCreateRequest{Name: "Child of a deleted parent", ParentSpaceId: parent.Id})
+		resp, raw := doRequest(t, http.MethodPost, writer.base+"/v1/spaces", string(body))
+		if resp.StatusCode == http.StatusConflict && errorCode(t, raw) == "space.deleted" {
+			t.Skip("the writer's device heard of the deletion before it created the child")
+		}
+		var orphan api.SpaceInfo
+		if err := json.Unmarshal(raw, &orphan); err != nil || resp.StatusCode != http.StatusCreated || orphan.ParentSpaceId != parent.Id {
+			t.Fatalf("create under the deleted parent: %d %v %s, want a child of %s", resp.StatusCode, err, raw, parent.Id)
+		}
+		refused := waitSpace(t, writer, orphan.Id, "the coordinator's answer reaches the child's row", 5*time.Minute, func(si api.SpaceInfo) bool {
+			return si.Refusal != ""
+		})
+		if refused.Refusal != api.SpaceRefusalParentDeleted || refused.Status != api.SpaceStatusActive {
+			t.Errorf("the child of the deleted parent = %+v, want an active space refused with parent_deleted", refused)
+		}
+		const orphanText = "Written under a deleted parent"
+		if note := createType(t, writer.base, orphan.Id, orphanText); !readsNote(t, writer, orphan.Id, note, orphanText) {
+			t.Errorf("the refused child is not readable locally")
+		}
+		wantError(t, writer, http.MethodPost, "/v1/spaces/"+orphan.Id+"/retry-push", "",
+			http.StatusConflict, "space.parent_deleted")
+		if row := getSpace(t, writer, orphan.Id); row.Refusal != api.SpaceRefusalParentDeleted {
+			t.Errorf("refusal after a refused retry = %q, want parent_deleted", row.Refusal)
+		}
+		sharingRefused(t, writer, orphan.Id, accountId(t, owner.base), http.StatusConflict, "space.parent_deleted")
+		// A child whose parent is gone is removed from the account.
+		mustStatus(t, http.MethodDelete, writer.base+"/v1/spaces/"+orphan.Id, "", http.StatusNoContent)
+	})
 	waitSpace(t, writer, parent.Id, "the member sees the parent go", 5*time.Minute, func(si api.SpaceInfo) bool {
 		return si.Status == api.SpaceStatusDeleted
 	})
 	t.Logf("the member read the parent deleted %s after the delete", time.Since(deletedAt).Round(time.Second))
 	wantError(t, owner, http.MethodGet, "/v1/spaces/"+parent.Id+"/children", "", http.StatusConflict, "space.deleted")
+}
+
+// TestE2E_MultipeerChildSpaces_DeleteWithoutTheNetwork: the delete of an
+// organization the account owns needs the coordinator. On a device that
+// reaches no node, a child of the account's own list refuses the delete
+// and is named; with that child removed the delete answers 503
+// network.unreachable and changes nothing. A child and a space of type
+// any.space are deleted with no network. The test reaches no network,
+// and is gated with the rest of the suite.
+func TestE2E_MultipeerChildSpaces_DeleteWithoutTheNetwork(t *testing.T) {
+	childSpacesNodeconf(t)
+	bin := buildBinary(t)
+	p, _ := startPeerOffline(t, bin, "offline owner", writeDeadNodeconf(t), "")
+	defer p.stop(t)
+
+	org := createOrganization(t, p, "Organization")
+	child := createChild(t, p, org.Id, "Child")
+	if named := wantHasChildren(t, p, org.Id); named != child.Id {
+		t.Errorf("the refusal names the child %q, want %s of the account's list", named, child.Id)
+	}
+	mustStatus(t, http.MethodDelete, p.base+"/v1/spaces/"+child.Id, "", http.StatusNoContent)
+
+	wantError(t, p, http.MethodDelete, "/v1/spaces/"+org.Id, "", http.StatusServiceUnavailable, "network.unreachable")
+	if row := getSpace(t, p, org.Id); row.Status != api.SpaceStatusActive || row.Refusal != "" {
+		t.Errorf("the organization after the unsettled delete = %+v, want it active with no refusal", row)
+	}
+
+	var plain api.SpaceInfo
+	mustJSON(t, http.MethodPost, p.base+"/v1/spaces", `{"name":"Outside any organization"}`, http.StatusCreated, &plain)
+	mustStatus(t, http.MethodDelete, p.base+"/v1/spaces/"+plain.Id, "", http.StatusNoContent)
 }
