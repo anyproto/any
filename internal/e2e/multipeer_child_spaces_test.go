@@ -241,8 +241,9 @@ func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 // nor 5xx. Only an organization is a parent: a space of type any.space
 // is refused as one. A reader of the parent creates no child once its
 // row of the parent shows the role: the create is 403 and makes no
-// space. A device of the reader whose row shows no role creates the
-// child: the coordinator refuses it for the role, and it stays a usable
+// space. A device of that account with no network since before the
+// owner made the account a reader creates the child: the coordinator
+// refuses it for the role at its first push, and it stays a usable
 // local space, answers the refusal's code on invite create, direct add
 // and its children list, has no guest key like any child, and shows the
 // refusal on the account's other device. A writer and a reader cannot
@@ -313,8 +314,9 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 
 	parent1 := createOrganization(t, owner, "Parent 1")
 	parent2 := createOrganization(t, owner, "Parent 2")
-	joinAs(t, owner, parent1.Id, api.SpacePermissionWriter, writer)
-	joinAs(t, owner, parent1.Id, api.SpacePermissionReader, reader)
+	// The reader joins as a writer: the owner makes it a reader once its
+	// second device has no network.
+	joinAs(t, owner, parent1.Id, api.SpacePermissionWriter, writer, reader)
 
 	// The account's own list shows the type of a space it created, so
 	// the create answers at once and makes no child.
@@ -341,8 +343,23 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 		wantError(t, owner, http.MethodPost, "/v1/spaces", string(body), http.StatusBadRequest, "request.invalid_field")
 	})
 
+	// The reader's second device goes offline as a writer of the parent:
+	// reading the row loads the parent there, which writes the role. The
+	// owner then makes the account a reader, which that device cannot
+	// learn.
+	waitSpace(t, readerB, parent1.Id, "the writer's role reaches the second device's row", 3*time.Minute, func(si api.SpaceInfo) bool {
+		return si.OwnRole == api.SpacePermissionWriter
+	})
+	online := restartOfflineConf(t, bin, readerB, nodeconf)
+	assertOffline(t, readerB, parent1.Id)
+	toReader, _ := json.Marshal(api.ACLChangePermissionsRequest{Changes: []api.ACLPermissionChange{
+		{Identity: accountId(t, reader.base), Permission: api.SpacePermissionReader},
+	}})
+	mustStatus(t, http.MethodPost, owner.base+"/v1/spaces/"+parent1.Id+"/acl/permissions", string(toReader), http.StatusNoContent)
+
 	// A reader of the parent creates no child once its row of the parent
-	// shows the role: the create answers at once and makes no space.
+	// shows the role: the create answers at once and makes no space. The
+	// row of the device on the network reads the role from the network.
 	waitSpace(t, reader, parent1.Id, "the reader's role reaches its row", time.Minute, func(si api.SpaceInfo) bool {
 		return si.OwnRole == api.SpacePermissionReader
 	})
@@ -360,35 +377,19 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 		}
 	})
 
-	// A row with no role yet is not judged by the create: on a device of
-	// the reader that has not loaded the parent the child is created, and
-	// the coordinator refuses it for the role at its first push. The
-	// second device is such a device unless it loaded the parent by
-	// itself; no request here opens the parent on it.
+	// The device with no network holds the account as a writer, so its
+	// create is local and answers 201. Back on the network, its first push
+	// of the child is the first the coordinator hears of it, and the
+	// account is a reader by then: the child is refused for the role.
 	t.Run("ChildRefusedForTheRole", func(t *testing.T) {
-		var (
-			resp *http.Response
-			raw  []byte
-		)
-		if !pollUntil(90*time.Second, func() bool {
-			resp, raw = doRequest(t, http.MethodPost, readerB.base+"/v1/spaces", string(readersChildBody))
-			return resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusForbidden
-		}) {
-			t.Fatalf("the organization never reached the second device as an accepted space: last %d %s", resp.StatusCode, raw)
+		readersChild := createChild(t, readerB, parent1.Id, "Reader's child")
+		if row := getSpace(t, readerB, readersChild.Id); row.Refusal != "" {
+			t.Errorf("a child no coordinator was asked about reads refusal %q", row.Refusal)
 		}
-		if resp.StatusCode == http.StatusForbidden {
-			if code := errorCode(t, raw); code != "space.parent_permission_denied" {
-				t.Fatalf("create on the second device: 403 %s, want space.parent_permission_denied", code)
-			}
-			t.Skip("the second device loaded the organization by itself and its row shows the role: no device of the reader creates the child")
-		}
-		var readersChild api.SpaceInfo
-		if err := json.Unmarshal(raw, &readersChild); err != nil || readersChild.ParentSpaceId != parent1.Id {
-			t.Fatalf("create on the second device: %v %s, want a child of %s", err, raw, parent1.Id)
-		}
+		online()
 
 		// Refused for the role, and usable locally.
-		refused := waitSpace(t, readerB, readersChild.Id, "the reader's child is refused", 90*time.Second, func(si api.SpaceInfo) bool {
+		refused := waitSpace(t, readerB, readersChild.Id, "the reader's child is refused", 3*time.Minute, func(si api.SpaceInfo) bool {
 			return si.Refusal != ""
 		})
 		if refused.Refusal != api.SpaceRefusalParentPermissionDenied || refused.Status != api.SpaceStatusActive || refused.ParentSpaceId != parent1.Id {
@@ -445,7 +446,7 @@ func TestE2E_MultipeerChildSpaces_Refusals(t *testing.T) {
 		}
 		// The other device may hold a copy, synced from the first over
 		// the local network; then it asks the coordinator itself.
-		resp, raw = doRequest(t, http.MethodPost, reader.base+"/v1/spaces/"+readersChild.Id+"/retry-push", "")
+		resp, raw := doRequest(t, http.MethodPost, reader.base+"/v1/spaces/"+readersChild.Id+"/retry-push", "")
 		switch code := errorCode(t, raw); {
 		case resp.StatusCode == http.StatusConflict && code == "space.not_stored":
 		case resp.StatusCode == http.StatusForbidden && code == "space.parent_permission_denied":
