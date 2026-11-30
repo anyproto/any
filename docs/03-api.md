@@ -935,9 +935,8 @@ disagree by a few seconds — good for ordering, not for equality checks.
 **app-level classification** tag (read from the in-space `spaceIndex`),
 distinct from the on-wire header `type`: a 1-1 space reports
 `spaceType:"any.onetoone"`, a created space its header type, and a
-derived space the free-text tag its application chose (`any.space` on
-the spaces of `/v1/spaces/derived`) — use it to tell direct chats from
-regular spaces client-side. `type`, not `spaceType`, tells an
+derived space the free-text tag its application chose — use it to tell
+direct chats from regular spaces client-side. `type`, not `spaceType`, tells an
 organization or a child space. A filter of the space list on
 `type:"any.space"` matches neither: a list of all three names them,
 `{"type": {"$in": ["any.space", "any.organization", "any.organization.space"]}}`.
