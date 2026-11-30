@@ -295,10 +295,14 @@ func TestSpaceErrorDetails_ParentPermissionDenied(t *testing.T) {
 // A child takes the use the account's derived space serves no more
 // than a top-level space does: while the device holds that space the
 // create is 409 space.derived_exists, names it and makes no child. A
-// child with another use is created.
+// spaceType a child cannot have is 400 before that check, which writes
+// nothing on the derived space's row. A child with another use is
+// created.
 func TestServer_ChildSpace_Create_DerivedUse(t *testing.T) {
 	d, e := offlineDeps(t)
 	postAuth(t, e, `{}`)
+	// With the engine's context cancelled only a create marks the row.
+	d.cancelEngine()
 	baoId := deriveBao(t, d)
 
 	ctx := context.Background()
@@ -307,6 +311,26 @@ func TestServer_ChildSpace_Create_DerivedUse(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &org); err != nil || rec.Code != http.StatusCreated {
 		t.Fatalf("create the organization: %d %v %s", rec.Code, err, rec.Body.String())
 	}
+	noChild := func(after string) {
+		t.Helper()
+		rows, err := d.sdk.Spaces().List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ParentSpaceId != "" {
+				t.Errorf("%s left the child %+v", after, row)
+			}
+		}
+	}
+
+	body := fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"spaceType":%q,"anySpaceType":"bao"}`, org.Id, space.SpaceTypeAny)
+	rec = createDirect(t, d, e, ctx, body)
+	expectError(t, body, rec, http.StatusBadRequest, "request.invalid_field")
+	if row := sdkRowOf(t, d, baoId); row.AnySpaceType != "" {
+		t.Errorf("the derived space after the malformed request: %+v, want no use written", row)
+	}
+	noChild("the malformed request")
 
 	rec = createDirect(t, d, e, ctx, fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"bao"}`, org.Id))
 	var env api.ErrorEnvelope
@@ -316,15 +340,10 @@ func TestServer_ChildSpace_Create_DerivedUse(t *testing.T) {
 	if rec.Code != http.StatusConflict || env.Error.Code != "space.derived_exists" || env.Error.Details["spaceId"] != baoId {
 		t.Fatalf("a child with the derived space's use: %d %s, want 409 space.derived_exists naming %s", rec.Code, rec.Body.String(), baoId)
 	}
-	rows, err := d.sdk.Spaces().List(ctx)
-	if err != nil {
-		t.Fatal(err)
+	if row := sdkRowOf(t, d, baoId); row.AnySpaceType != "bao" {
+		t.Errorf("the derived space after the refused create: %+v, want the use written", row)
 	}
-	for _, row := range rows {
-		if row.ParentSpaceId != "" {
-			t.Errorf("the refused create left the child %+v", row)
-		}
-	}
+	noChild("the refused create")
 
 	rec = createDirect(t, d, e, ctx, fmt.Sprintf(`{"name":"child","parentSpaceId":%q,"anySpaceType":"notes"}`, org.Id))
 	var child api.SpaceInfo

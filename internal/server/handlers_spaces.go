@@ -276,6 +276,13 @@ func (d *deps) spaceCreate(c echo.Context) error {
 			"anySpaceType must be a lowercase slug of at most 64 characters",
 			map[string]any{"field": "anySpaceType"})
 	}
+	// A child has one type, so spaceType beside parentSpaceId names that
+	// type or nothing.
+	if req.ParentSpaceId != "" && req.SpaceType != "" && req.SpaceType != space.SpaceTypeOrganizationSpace {
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"unsupported spaceType with a parentSpaceId (allowed: any.organization.space or empty)",
+			map[string]any{"spaceType": req.SpaceType})
+	}
 	// A derived space the account holds for this use is the space for
 	// it. Its row is marked here too, so the refusal holds before the
 	// account's start has marked it.
@@ -314,14 +321,8 @@ func (d *deps) spaceCreate(c echo.Context) error {
 }
 
 // spaceCreateChild serves POST /v1/spaces with a parentSpaceId —
-// Service.CreateChild. A child has one type, so spaceType names that
-// type or nothing.
+// Service.CreateChild. spaceCreate has checked spaceType.
 func (d *deps) spaceCreateChild(c echo.Context, req *api.SpaceCreateRequest) error {
-	if req.SpaceType != "" && req.SpaceType != space.SpaceTypeOrganizationSpace {
-		return writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"unsupported spaceType with a parentSpaceId (allowed: any.organization.space or empty)",
-			map[string]any{"spaceType": req.SpaceType})
-	}
 	sp, err := d.sdk.Spaces().CreateChild(c.Request().Context(), space.CreateChildRequest{
 		ParentSpaceId: req.ParentSpaceId,
 		Name:          req.Name,
