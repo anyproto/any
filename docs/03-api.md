@@ -10,6 +10,7 @@
   - [Auth](#auth)
   - [Account](#account)
   - [Spaces](#spaces)
+    - [Child spaces](#child-spaces)
     - [Query / subscribe the space list](#query--subscribe-the-space-list)
     - [Dataset schema discovery](#dataset-schema-discovery)
     - [Update space metadata](#update-space-metadata)
@@ -483,7 +484,7 @@ full).
 | GET    | `/v1/account/icon`           | `Account.OpenIcon` — raw bytes          |
 | DELETE | `/v1/account/icon`           | `Account.DeleteIcon`                   |
 | POST   | `/v1/account/access-code`    | redeem an alpha invite code (any-invite) |
-| GET    | `/v1/account/limits`         | `Account.Limits` — storage pool, shared-spaces limit |
+| GET    | `/v1/account/limits`         | `Account.Limits` — storage pool, shared-spaces limit, child-spaces limit |
 | POST   | `/v1/account/deletion`       | `Account.RequestDeletion` — delete the account from the network |
 | DELETE | `/v1/account/deletion`       | `Account.RevertDeletion` — cancel a pending deletion |
 
@@ -585,14 +586,24 @@ network grants the account:
   "sharedSpaces": {
     "limit":     3,                 // shared spaces the account may own
     "fetchedAt": "2026-08-20T17:06:40Z"
+  },
+  "childSpaces": {
+    "limit":     10,                // child spaces the spaces this account owns may have together
+    "fetchedAt": "2026-08-20T17:06:40Z"
   }
 }
 ```
 
-The file nodes answer `storage` and the coordinator answers
-`sharedSpaces`. The server keeps each answer on the device, and
-`fetchedAt` says when the network gave it. Requests a few seconds apart
-share one answer.
+The file nodes answer `storage`, and the coordinator answers
+`sharedSpaces` and `childSpaces` together. The server keeps each answer
+on the device, and `fetchedAt` says when the network gave it. Requests
+a few seconds apart share one answer.
+
+`childSpaces.limit` is a limit of its own, apart from `sharedSpaces`: it
+counts the children of all the spaces the account owns, whoever created
+them (§ Child spaces). A child past it is refused with
+`refusal: "child_limit_reached"`, and it is the owner of the parent who
+reads the number here, not the member who created the child.
 
 A request waits for the network at most five seconds, and not at all
 while the network is failing or slower than that, so give it a longer
@@ -600,7 +611,8 @@ timeout than five seconds. A part the network has not answered is its
 last answer. A part is omitted when the network never answered for it
 on this device: a device that has never been online, or runs with no
 network, reads `{}`. `storage` is also omitted on a network that has no
-file nodes or keeps no account pool. An unreachable network is never an
+file nodes or keeps no account pool, and `childSpaces` while the
+coordinator gives no such limit. An unreachable network is never an
 error: the route answers `200` offline.
 
 The network accounts the pool on its own schedule: a new grant or a
@@ -631,7 +643,11 @@ request while it is pending. Both answer the deletion state, which
   changes (`409 acl.space_deleted`, § ACL operations) and does not
   register a space the account creates meanwhile, and a sync node
   refuses a pending space it has to load. After a revert a node may
-  take about a minute to serve such a space again.
+  take about a minute to serve such a space again. A child space
+  created meanwhile under an organization the account owns is the
+  exception: it reads `refusal: "parent_deleted"` and stays refused
+  after the revert until `POST /v1/spaces/:spaceId/retry-push` on a
+  device that holds it (§ Child spaces).
 - After `deleteAt` the network deletes the data and the state reads
   `deleted`. The server then offloads those spaces on every device
   that holds them, members' devices included. The account's derived
@@ -658,6 +674,10 @@ pending), `409 account.deletion_not_pending` (a revert with none
 pending), `409 account.deleted` (either, once the network has deleted
 the data), `409 account.not_on_network` (either, for an account the
 network has never registered: it holds nothing of it),
+`409 space.has_children` (a request while a space the account owns
+holds a child space of another account; nothing is changed: delete
+those children or hand their organizations to another owner, then ask
+again, § Child spaces),
 `503 account.network_unavailable` (the network did not complete the
 call; the server answers within about a minute, so give the request a
 longer timeout; the network may still have taken the call, so read the
@@ -732,7 +752,7 @@ streams — see [events](04-events.md)).
 
 | Method | Path                            | Purpose                             |
 |--------|---------------------------------|-------------------------------------|
-| POST   | `/v1/spaces`                    | `Service.Create`                    |
+| POST   | `/v1/spaces`                    | `Service.Create`, an organization with `spaceType: "any.organization"`; `Service.CreateChild` with `parentSpaceId` |
 | GET    | `/v1/spaces`                    | `Service.List` → `{spaces: [SpaceInfo]}` (active-only by default, see note) |
 | POST   | `/v1/spaces/query`              | `Service.Query` (spaces dataset) snapshot |
 | POST   | `/v1/spaces/query/subscribe`    | `Service.Query` (spaces dataset) subscribe (SSE) |
@@ -740,6 +760,12 @@ streams — see [events](04-events.md)).
 | PATCH  | `/v1/spaces/:spaceId`           | `Space.SetMetadata`                 |
 | PATCH  | `/v1/spaces/:spaceId/settings`  | `Spaces().SetSettings` — account-private settings |
 | POST   | `/v1/spaces/:spaceId/sync`      | `Space.SyncHeads`                   |
+| POST   | `/v1/spaces/:spaceId/retry-push` | `Service.RetryPush` — ask again for a refused child (§ Child spaces) |
+| GET    | `/v1/spaces/:spaceId/children`  | `Service.Children` — the children of a parent |
+| GET    | `/v1/children/:childId/members` | `Service.ChildMembers` — a child from the parent side (§ Child spaces) |
+| POST   | `/v1/children/:childId/acl/remove` | `Service.RemoveChildMembers`     |
+| POST   | `/v1/children/:childId/acl/ownership` | `Service.ChangeChildOwner`    |
+| DELETE | `/v1/children/:childId`         | `Service.DeleteChild`               |
 | DELETE | `/v1/spaces/:spaceId`           | `Service.Delete`                    |
 | POST   | `/v1/spaces/join`               | `Service.Join`                      |
 | POST   | `/v1/spaces/one-to-one`         | `Service.OneToOne` — open a 1-1 (direct) space |
@@ -750,16 +776,24 @@ streams — see [events](04-events.md)).
 | POST   | `/v1/spaces/:spaceId/invite/decline`      | `Service.DeclineInvite`             |
 | POST   | `/v1/spaces/:spaceId/search`    | local search index (no SDK method — see below) |
 
-`POST /v1/spaces` takes
-`{name?, description?, iconCid?, spaceType?, anySpaceType?}`
-(`spaceType` is `any.space` or empty; anything else is
-`400 request.invalid_field`) → `201 SpaceInfo`.
+`POST /v1/spaces` takes `{name?, description?, iconCid?, spaceType?,
+anySpaceType?, parentSpaceId?}` → `201 SpaceInfo`. `spaceType` names the
+type of the space, which is in its immutable header: `any.space`, also
+when empty, or `any.organization`, a space that can have child spaces
+and has no guest role (§ Child spaces). With `parentSpaceId` the space
+is created as a child of that organization, of type
+`any.organization.space`, and `spaceType` is that type or empty. Any
+other value is `400 request.invalid_field`.
 
 **`anySpaceType` says what the account uses a space for.** It is a
 lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`;
-anything else is `400 request.invalid_field`), given at create; the
+anything else is `400 request.invalid_field`,
+`details.field: "anySpaceType"`), given at create; the
 server writes it on the account's derived agent space (§ Derived
-spaces), and no route changes it afterwards. `SpaceInfo.anySpaceType`
+spaces), and no route changes it afterwards. An organization and a
+child take it like any space: the tag of a child is the creating
+account's own, and a child takes none from its organization.
+`SpaceInfo.anySpaceType`
 reads it back on every space route and in the list; a space the account
 gave no use omits it. The raw rows of `POST /v1/spaces/query[/subscribe]` carry it
 as `settings.anySpaceType`, and a query filters on that path. The value
@@ -804,22 +838,62 @@ nothing; `details.spaceId` names the space.
 seed would mint a *permanent* space (derived spaces cannot be deleted)
 and invite silent seed collisions between consumers.
 
-**`DELETE` is a real, offline-first deletion.** It returns `204` as
-soon as the local half is done — no network round trip on the call
-path: the SDK writes the synced `remoteStatus=deleted` tombstone
-(propagates to the account's other devices), offloads all local state
-(watchers, the any-sync space, the per-space CRDT collections and DB
-file — disk is reclaimed even offline; on a partial sweep failure the
-storage file is kept and the next boot retries), and kicks a background
-reconciler that sends the signed `coordinator.SpaceDelete` now (if
-online) or on a later tick. Owner-only on the network side: deleting a
-non-owned space offloads locally and the reconciler skips the
-coordinator call. The reconciler also runs inbound — spaces the
-coordinator reports gone (deleted on another device, or an owner
-deleted a space you joined) are offloaded locally on the next poll.
+**`DELETE` is a real, offline-first deletion.** It has two halves. The
+local half is the same for every space: the SDK writes the synced
+`remoteStatus=deleted` tombstone (propagates to the account's other
+devices) and offloads all local state (watchers, the any-sync space,
+the per-space CRDT collections and DB file — disk is reclaimed even
+offline; on a partial sweep failure the storage file is kept and the
+next boot retries). The network half is the signed
+`coordinator.SpaceDelete`, and it is the owner's: deleting a space the
+account does not own offloads it locally and sends nothing. A
+background reconciler sends a delete the call did not, now (if online)
+or on a later tick. It also runs inbound — spaces the coordinator
+reports gone (deleted on another device, or an owner deleted a space
+you joined) are offloaded locally on the next poll.
 **Derived spaces are refused** with `409 space.derived_undeletable`
 (§ Derived spaces); an id the account doesn't know is
 `404 space.not_found`.
+
+**The delete of an organization needs the network.** An organization
+is deleted after its child spaces, so the delete of one the account
+owns, or whose owner this device does not know, is settled before
+anything is written. A device does not know the owner of an
+organization it never loaded: the row's `ownRole` reads `none` there,
+also when the account is only a member of it.
+
+- a child in the account's own space list refuses it with no network;
+- otherwise the signed delete is sent on the call path, and the call
+  waits for the coordinator at most five seconds.
+
+`409 space.has_children` when a child is left: one of the account's own
+list, or one the coordinator holds, the children the account is no
+member of and the ones still in deletion included. `details.childSpaceId`
+names a child of the account's own list when it holds one; the
+coordinator's refusal names none.
+
+`204`, with the row deleted and the local copy removed, only after an
+answer that settles the delete: the coordinator accepted it; or it does
+not know the space, which was never pushed and has no children there;
+or it holds another account as the owner, and the account leaves the
+organization; or it holds the space as deleted or in deletion.
+
+`503 network.unreachable` for any other outcome: the coordinator was
+not reached, gave no answer in that time, or failed.
+
+On `409 space.has_children` and on `503 network.unreachable` nothing is
+changed, local or remote, and nothing repeats the call: make it again
+once the children are gone or the network is back. A delete the
+coordinator accepted whose answer was lost completes by itself once the
+coordinator reports the space deleted: until then the row and the local
+copy stay, and a repeated delete, answered that the space is in
+deletion, completes at once.
+
+The delete of any other space the account is a member of returns `204`
+with no network round trip on the call path: a space of type
+`any.space`, an organization whose row shows the account as an admin, a
+writer or a reader, a child, a one-to-one space, a guest copy. On a
+`joining` row the call is a withdrawal of the join request (§ Invites).
 
 **`GET /v1/spaces` defaults to active spaces only.** The tech-space row
 is never physically removed — it stays in `Service.List` with
@@ -864,8 +938,16 @@ disagree by a few seconds — good for ordering, not for equality checks.
 `SpaceInfo` also carries `spaceType` and `author`. `spaceType` is the
 **app-level classification** tag (read from the in-space `spaceIndex`),
 distinct from the on-wire header `type`: a 1-1 space reports
-`spaceType:"any.onetoone"`, a created space `"any.space"` — use it to
-tell direct chats from regular spaces client-side. `author` is the
+`spaceType:"any.onetoone"`, a created space its header type, and a
+derived space the free-text tag its application chose — use it to tell
+direct chats from regular spaces client-side. `type`, not `spaceType`, tells an
+organization or a child space. A filter of the space list on
+`type:"any.space"` matches neither: a list of all three names them,
+`{"type": {"$in": ["any.space", "any.organization", "any.organization.space"]}}`.
+A row whose join or invite is not accepted yet has no `type`, so a
+filter on `type` leaves it out; the server sets `type` when the space
+first loads, which it does by itself on acceptance.
+`author` is the
 space owner's account identity, resolved best-effort from the ACL (empty
 when the ACL isn't loadable) — except on a 1-1, where the owner slot is a
 synthetic shared key nobody holds, so `author` carries the **other
@@ -907,6 +989,13 @@ rotates). Omitted until the SDK's per-space mirror has run — e.g. a
 joiner whose access is still pending. Full receiver contract — cache
 rules, keystore placement, decrypt steps — in docs/20-push.md
 § Receiver-side keys.
+
+`SpaceInfo.parentSpaceId` and `SpaceInfo.refusal` describe a child
+space (§ Child spaces): the parent it was created under, and what the
+coordinator refused for it. Both are plain synced row fields, omitted
+when empty: list rows carry them, and the raw rows on
+`POST /v1/spaces/query[/subscribe]` stream a refusal being set and
+cleared.
 
 #### Derived spaces
 
@@ -1066,6 +1155,450 @@ POST /v1/spaces/:spaceId/invite/decline   → 204
   marker (`status:"invite_declined"`) suppressing the invite on every
   device; a later accept overrides it. **No ACL change** — the account
   remains a member on the space's ACL. Returns 204.
+
+#### Child spaces
+
+An **organization** is a space under which spaces are created: it is
+their **parent**, and they are its **children**. A child is a full
+space with its own ACL, read key and members: membership in the parent
+gives no access to it. The parent's owner and admins govern a child,
+and read it only when they are members of it. Authoritative SDK contract:
+[`docs/child-spaces.md`](https://github.com/anyproto/any-sync-sdk/blob/main/docs/child-spaces.md).
+
+| | `type` and `spaceType` | Created by |
+|---|---|---|
+| Organization | `any.organization` | `POST /v1/spaces` with `spaceType: "any.organization"` |
+| Child | `any.organization.space` | `POST /v1/spaces` with `parentSpaceId` |
+
+The type is in the immutable space header: a space is created as an
+organization, and a space of another type never becomes one. Read it
+from `type`, not from `spaceType`: a derived space carries there a
+free-text tag its application chooses. An organization is otherwise a
+space like `any.space`: objects, chats, files, members and invites work
+the same. Two things differ: it has children, and neither it nor a
+child has a guest role (**No guest role**, below).
+
+A device on a release that does not know the two types lists, joins and
+opens an organization and its children as ordinary spaces, under these
+type strings. It creates neither.
+
+| Action | Who |
+|--------|-----|
+| Create a child | a writer, an admin or the owner of the parent |
+| Read or write a child's data | the members of the child |
+| Add a member to a child | the child's admins and owner, an admin below the `admin` role; only members of the parent can be added |
+| List a parent's children | the parent's admins and owner |
+| Remove a member of a child | the child's admins and owner; the parent's admins and owner, without the child's read key |
+| Change a child's owner | the child's owner; the parent's owner |
+| Delete a child | the child's owner; the parent's owner |
+| Delete a parent | the parent's owner, once it has no children |
+
+Only an organization has children. A space of type `any.space`, the
+tech space, a one-to-one space, a derived space and a child have none:
+nesting has one level. The number of child spaces is a limit of the
+account that owns the parent, counted across all the organizations it
+owns, whoever creates the children (`childSpaces` on that account's
+`GET /v1/account/limits`).
+
+**Creating a child.** `POST /v1/spaces` with `parentSpaceId`
+(`Service.CreateChild`) creates the space under that organization and
+returns its `201 SpaceInfo`. Like any create it is local and needs no
+network. The caller owns the child, and nothing is written to the
+parent.
+
+```json
+// POST /v1/spaces
+{ "name": "Acme", "spaceType": "any.organization" }
+// → 201
+{ "id": "bafyrei…", "name": "Acme", "status": "active", "ownRole": "owner",
+  "type": "any.organization", "spaceType": "any.organization", … }
+
+// POST /v1/spaces
+{ "name": "Design", "parentSpaceId": "bafyrei…" }
+// → 201
+{ "id": "bafyrei…", "parentSpaceId": "bafyrei…", "name": "Design",
+  "status": "active", "ownRole": "owner",
+  "type": "any.organization.space", "spaceType": "any.organization.space", … }
+```
+
+Only this form creates a child: `spaceType` beside `parentSpaceId` is
+`any.organization.space` or empty, and that type with no `parentSpaceId`
+is `400 request.invalid_field`. `anySpaceType` beside `parentSpaceId`
+says what the account uses the child for, as on any space (§ Spaces): a
+request that names none leaves the child without one, whatever its
+organization carries. A use the account's derived space serves is
+`409 space.derived_exists` for a child too, while the device holds that
+space.
+
+The parent is an organization of the account's own list. The call
+refuses what that list already shows, and names the parent in
+`details.parentSpaceId`:
+
+| Parent | Error |
+|--------|-------|
+| not a space id | `400 request.invalid_field` (`details.field: "parentSpaceId"`) |
+| not in the account's list | `404 space.not_found` |
+| deleted | `409 space.deleted` |
+| a join or an invite not accepted yet | `409 space.not_accepted` |
+| not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space | `409 space.parent_invalid` |
+| the row shows the account's role below writer: `ownRole` is `reader` | `403 space.parent_permission_denied` |
+
+Nothing is created on any of them.
+
+A parent whose row has no type yet is not judged here: the coordinator
+refuses a child of a space that is not an organization when the child
+is first pushed (`refusal: "parent_invalid"`).
+
+A row with no role yet is not judged either: `ownRole` reads `none`
+until this device has loaded the parent, and stays `none` on a device
+that does not store it. The coordinator checks the role when the child
+is first pushed: the account must then be a writer, an admin or the
+owner of the parent, and the parent's owner below its child-spaces
+limit. Offer the action when the parent's `SpaceInfo.ownRole` is
+`writer`, `admin` or `owner`. A child of a parent the account owns, or
+of one this device does not store, is pushed once a node holds the
+parent: at once when one holds it already.
+
+**The parent link.** `SpaceInfo.parentSpaceId` is the parent of a child
+space, as the signed space header names it. It never changes. It is
+omitted on a top-level space, and on a joined child until this device
+first loads it. A member finds the children it belongs to in the space
+list, by this field.
+
+**A refused child.** The network accepts a child when it is first
+pushed, and the coordinator can refuse it. A refused child stays a
+usable local space: `status` is `active`, reads and writes work, and no
+node holds it. `SpaceInfo.refusal` names the failed check:
+
+| `refusal` | Cause | What ends it |
+|-----------|-------|--------------|
+| `parent_not_available` | the parent is not on the network yet: the coordinator does not know it, or cannot read its ACL | the parent reaching the network; nothing, for a parent that was deleted before it reached the network |
+| `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; `retry-push`, once the owner of the parent has taken its deletion back |
+| `parent_invalid` | the parent is not an organization | nothing |
+| `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent |
+| `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children |
+
+One more value is set on a deleted space, not on a child:
+`has_children`, the deletion on the network waits for the space's
+children. `refusal` is omitted when nothing is refused; on the raw
+space-list rows it is absent or `"none"`.
+
+The refusal is synced: every device of the account reads it, also one
+that holds no copy of the child. It clears when the coordinator accepts
+the space for any device that holds it. Each such device asks again by
+itself — a minute after a refusal, then after two, four and so on, up
+to once an hour, and once after a restart — except after
+`parent_invalid`, which no retry changes, and after `parent_deleted`,
+which only `retry-push` asks about.
+
+The two refusals for the parent call for different things.
+`parent_not_available` passes when the parent reaches the network: wait,
+or ask at once with `retry-push`. `parent_deleted` does not pass by
+itself: remove the child with `DELETE /v1/spaces/:spaceId`, keep it as
+a local space, or call `retry-push` once the owner of the parent has
+taken the deletion back. The coordinator gives this answer also while
+the deletion of the parent is pending, where the deletion of its
+owner's account holds it until that account is deleted or the request
+is reverted (§ Account → Deletion): a child refused meanwhile stays
+refused after the revert until `retry-push`. A parent that was deleted
+before it ever reached the network is one the coordinator does not
+know: its child keeps `parent_not_available` until it is removed.
+
+`POST /v1/spaces/:spaceId/retry-push` (`Service.RetryPush`) asks the
+coordinator at once, for a child whose cause is gone. No body. The
+coordinator's answer is on the row before the reply:
+
+| Reply | Meaning |
+|-------|---------|
+| `204` | Accepted. `refusal` is cleared and the space is pushed to the nodes in the background. |
+| `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
+| `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet. The coordinator was not asked; the server asks when one does. |
+| `503 network.unreachable` | The coordinator could not be reached. Nothing changed. |
+| `409 space.not_child` | The account's list shows the space has no parent. |
+| `409 space.not_stored` | This device has no copy of the space. A device that holds it retries the push. |
+| `404 space.not_found`, `409 space.deleted`, `409 space.not_accepted` | The account does not hold the space as an accepted one. |
+| `400 request.invalid_field` | `spaceId` is not a space id (`details.field: "spaceId"`). |
+
+A refused child is shared with nobody: no node holds it. On it
+`POST …/invites` and `POST …/acl/add` answer at once with the code of
+the recorded refusal, the one `retry-push` answers:
+`409 space.parent_not_available`, `409 space.parent_deleted`,
+`409 space.parent_invalid`, `403 space.parent_permission_denied` or
+`409 space.child_limit_reached`.
+`GET …/children` on it answers the same code. An add at `guest` answers
+`409 acl.no_guest_role` instead: that refusal comes first.
+
+A refused child that is no longer wanted is removed with
+`DELETE /v1/spaces/:spaceId`.
+
+**Listing the children of a parent.** `GET /v1/spaces/:spaceId/children`
+(`Service.Children`) answers an admin or the owner of the parent with
+every child, the ones the account is no member of included:
+
+```json
+// GET /v1/spaces/:parentId/children
+{ "children": [
+  { "id": "bafyrei…", "status": "active" },
+  { "id": "bafyrei…", "status": "deletion_pending" }
+] }
+```
+
+`status` is the child's state on the network: `active`, or
+`deletion_pending` when its deletion was requested and is not finished.
+A deleted child is listed as `deletion_pending` until the coordinator
+has finished deleting it, and not at all after that. The coordinator
+answers on every call and
+nothing is stored: no row is created for a listed child, and the call
+needs the network (`503 network.unreachable`). Any other caller is
+`403 space.parent_permission_denied`; an id that is not a space id is
+`400 request.invalid_field`. A space the coordinator does not know is
+`404 space.not_found`, unless the account holds it as an active space;
+one the coordinator holds as deleted or in deletion is
+`409 space.deleted`. A member below admin finds the children it belongs
+to in the space list, by `parentSpaceId`.
+
+The type of the space is not checked. An admin or the owner of a space
+that is not an organization (a space of type `any.space`, a child, a
+derived space) gets `200 {"children": []}`, and any other member
+`403 space.parent_permission_denied`: an empty list does not say the
+space can have children, `type` in its `SpaceInfo` does.
+
+A parent the account has just created is not on the network at once.
+Until it is pushed the list answers `409 space.not_pushed`, and then
+`409 space.parent_not_available` until the ACL of the parent has reached
+the network as well. Both pass by themselves, and neither says the
+parent is gone: it stays in the space list. `409 space.not_pushed` is
+only for a space whose row holds no `refusal`: a refused child stays on
+no node until its refusal clears, and the list answers the code of that
+refusal for it.
+
+**Governing a child from the parent.** The routes under
+`/v1/children/:childId` reach a child from outside it. They take the
+child's id alone: the coordinator reads the parent from the child's
+header. The caller need not be a member of the child, and the child is
+not added to the space list, loaded or synced. Each needs the network.
+
+```
+GET    /v1/children/:childId/members                                    → 200 {members: [{identity, permission, status}], rotationPending}
+POST   /v1/children/:childId/acl/remove      { identities }             → 204
+POST   /v1/children/:childId/acl/ownership   { newOwner, oldOwnerPerm } → 204
+DELETE /v1/children/:childId                                            → 204
+```
+
+| Route | The network accepts it from | Effect in the child |
+|-------|-----------------------------|---------------------|
+| `GET …/members` | any account: it is the read of the parent's admins and owner, and the nodes serve the ACL of a space to whoever asks | None. Lists the accounts of the child with role and status, and says whether a key rotation is pending. |
+| `POST …/acl/remove` | an admin or the owner of the parent, and nobody else: no role in the child allows it | The members lose their permissions at once. The read key is not changed. The child's owner cannot be removed, and an admin of the parent does not remove an account that is an admin or the owner of the parent. |
+| `POST …/acl/ownership` | the owner of the parent; the child's own owner | `newOwner`, an active member of the child and a member of the parent, becomes its owner. The previous owner stays a member with `oldOwnerPerm` (`reader`, `writer` or `admin`); removing them is a separate call. |
+| `DELETE` | the owner of the parent; the child's own owner | The child is deleted on the network, for all its members. |
+
+The child's own owner is accepted on the last two whatever its role in
+the parent, as the owner of any space changes its owner and deletes it.
+
+`GET …/members` is how the parent side learns who is in a child: the
+identities to remove, and the active members one of whom can become the
+owner. It reads the child's ACL off the nodes once: the accounts and
+`rotationPending` come from that one read. An ACL names accounts by
+identity, so a row is `{identity, permission, status}` with no `name`
+or `iconCid`: those are not readable without the child's keys. Resolve
+a name from the parent's own roster (`GET /v1/spaces/:parentId/members`)
+or the identities directory.
+
+An account added with `POST …/acl/add` is an `active` member in the ACL
+at once, whether it accepts the invite or declines it:
+`POST …/invite/decline` changes no ACL. `GET …/members` does not tell
+the two apart, and `POST …/acl/ownership` hands the child to either; an
+owner that has not accepted holds the child on no device until
+`POST /v1/spaces/:spaceId/invite/accept`.
+
+The bodies are those of `POST /v1/spaces/:spaceId/acl/remove` and
+`…/acl/ownership`. Those two stay the calls of a member of the child
+with the role for it: an admin or the owner of the child removes
+members there, which changes the read key in the same record.
+
+`DELETE /v1/children/:childId` and `DELETE /v1/spaces/:spaceId` are
+different calls. The second is for a space of the account's own list:
+on a child it deletes on the network only for the child's owner, and
+for any other member, the parent's owner included, it removes the child
+from the account alone. The first deletes the child for everyone, for
+the parent's owner and for the child's own owner, and the coordinator
+answers before the reply. When the account also holds
+the child in its list, the row then reads `deleted` and the local copy
+is removed.
+
+| Error | Meaning |
+|-------|---------|
+| `503 network.unreachable` | No node or coordinator could be reached. Nothing changed. |
+| `403 space.parent_permission_denied` | The network does not accept the call from this account (the table above), or an admin of the parent removes an account that is an admin or the owner of the parent. |
+| `409 acl.not_parent_member` | The new owner is no member of the parent. |
+| `404 members.not_found` | An identity is no member of the child: one of the removed, or the new owner. |
+| `403 acl.forbidden` | The child's ACL forbids the record: the child's owner or the caller among the removed identities; a new owner who is the owner already. |
+| `409 space.not_child` | The space has no parent. The account's list shows it for a space the account holds, and nothing is sent. `DELETE` also answers it for an active top-level space of another account, an organization included, which the coordinator shows. |
+| `409 space.parent_not_available` | The coordinator cannot read the ACL of the child's parent, and the parent is not deleted: its ACL can reach the network later (`acl/remove`, `acl/ownership`, `DELETE`). |
+| `409 space.parent_deleted` | The parent of the child is deleted, or its deletion is under way (`acl/remove`, `acl/ownership`, `DELETE`). |
+| `404 space.not_found` | The coordinator does not know the space. |
+| `409 space.deleted` | The coordinator holds the space as deleted or in deletion. `DELETE` of such a child is done and answers `204`. |
+| `400 request.invalid_field` | `childId` is not a space id (`details.field: "childId"`), an identity is malformed or listed more than once (`details.field: "identities"`), or `oldOwnerPerm` is `none`, `guest` or `owner`. |
+| `400 request.missing_field`, `400 request.schema` | An empty `identities`, a missing `newOwner` or `oldOwnerPerm`; an unknown permission string. |
+
+`acl/remove` and `acl/ownership` fail when the child's ACL changes
+while they run, and are safe to repeat.
+
+A top-level space of another account, an organization included, has no
+parent to refuse the caller for. On it `acl/remove` and `acl/ownership`
+answer `403 acl.forbidden`, or `404 members.not_found` for an identity
+that is no account of that space, and not
+`space.parent_permission_denied`; `GET …/members` lists its accounts.
+That read answers for any space the account does not hold, so whoever
+knows the id of a space reads the identities and roles of its accounts,
+and no names.
+
+**Rotation pending.** `POST /v1/children/:childId/acl/remove` removes
+without the child's read key, so the removed members keep the current
+key: they are members no longer, and read what is written until the key
+changes. `GET /v1/spaces/:spaceId/members` of the child reports it as
+`rotationPending: true`, to the members of the child.
+`GET /v1/children/:childId/members` reports the same state to the
+parent side (`Service.ChildMembers`), from its read of the ACL the
+nodes serve: `true` from the removal until the child's key is changed.
+
+No call ends it. A device writes the key change by itself when its
+account is an admin or the owner of the child and the device holds the
+child with its read key:
+
+- when the server starts, for every child the device holds;
+- while it runs, when the removal reaches a child that is loaded: one
+  loaded at start, or opened by a request since;
+- with the network reachable: a change that could not be published is
+  retried for as long as the rotation is pending;
+- once: when two devices write it at the same time, the network takes
+  one record.
+
+A device holds a child once it has loaded it: the device that created
+it or accepted the invite or the join, and any other device of the
+account after the first request that opens the space there
+(`GET /v1/spaces` opens every active space). A device that has only the
+row of the child does not rotate.
+
+`rotationPending` reads `false` on a device once the change is applied
+there; the same change gives the space row a new `push.encKeyId`, which
+the space-list stream delivers.
+
+When no key-holder is left in a child, the rotation cannot happen: the
+child has no device of an admin or the owner that holds it,
+`rotationPending` stays `true`, and deleting the child with
+`DELETE /v1/children/:childId` is the only lever.
+
+After a removal the network checks a change against the ACL record the
+change names. A change of the removed member that names a record from
+before the removal is valid, and the other members read it, as in any
+space. The server names the head of its own copy of the ACL in a
+change, so the removed member's device stops writing once that copy
+shows the removal.
+
+**Members of a child.** Only an account that is a member of the parent
+becomes a member of a child, or the owner of a child. The coordinator
+checks every way in, and its refusal is `409 acl.not_parent_member`:
+
+| Call | Refused when |
+|------|--------------|
+| `POST …/acl/add` | one of the added accounts is not a member of the parent; nobody of the batch is added |
+| `POST …/acl/accept` | the joiner is not a member of the parent any more: it left the parent after it asked |
+| `POST /v1/spaces/join` | this account is not a member of the parent; no row is written |
+| `POST …/acl/ownership` | the new owner is not a member of the parent, whoever hands the child over |
+
+The same calls answer `409 space.parent_not_available` while the ACL
+of the parent is not on the network yet, which passes by itself, and
+`409 space.parent_deleted` when that parent is deleted or its deletion
+is under way.
+
+Every other members, invite and ACL route works on a child as on any
+space, on the caller's role in the child.
+
+**No guest role.** An organization and its children have no guest role:
+no account is a guest in one, and none has a guest key. A read-only
+member is a `reader`. In both types these calls answer
+`409 acl.no_guest_role`:
+
+| Call | Refused |
+|------|---------|
+| `POST …/guest-key`, `DELETE …/guest-key` | always |
+| `POST …/acl/add` | when an account is added with `guest`; nobody of the batch is added |
+| `POST …/acl/permissions` | when a change is to `guest`; no change of the batch is made |
+| `POST …/acl/accept` | with `permission: "guest"` |
+
+The type of the space decides (`SpaceInfo.type`), for any caller and
+before its role is checked, and nothing is sent. A space of type
+`any.space` keeps its guest key and its guests. The coordinator refuses
+an ACL record that makes an account a guest in the two types, so a
+device on a release that does not know them is refused by the network,
+and answers that refusal without this code.
+
+**Deleting.** `DELETE /v1/spaces/:spaceId` on a child deletes it on the
+network only for its owner; for any other member, the parent's owner
+included, it removes the child from the account alone.
+
+A parent is deleted after its children, and a deleted child is one
+until the coordinator has finished deleting it. So delete the children,
+delete the parent once `GET /v1/spaces/:spaceId/children` lists none,
+and remove each child that delete names:
+
+```
+GET    /v1/spaces/:parentId/children     → the children; DELETE /v1/children/:childId each active one
+GET    /v1/spaces/:parentId/children     → later: {"children": []}
+DELETE /v1/spaces/:parentId              → 204
+                                         → 409 space.has_children with details.childSpaceId:
+                                           DELETE /v1/spaces/:childSpaceId, then the parent again
+```
+
+While the list still holds a child, one in deletion included, the
+delete of the parent answers `409 space.has_children` with nothing
+changed (§ Spaces, above), and is made again later.
+
+The list is the coordinator's: a child that no node holds, one the
+coordinator refused or one not pushed yet, is not in it. It is in the
+account's own space list, and blocks the delete of the parent as well:
+`409 space.has_children` then carries its id in `details.childSpaceId`.
+`DELETE /v1/spaces/:spaceId` removes such a child, and the parent's
+delete is made again; it names the next one, if there is one. The same
+refusal with no `details.childSpaceId` is the coordinator's, for a
+child that is left on the network.
+
+The delete of a parent the account owns, or whose owner this device
+does not know, needs the coordinator's answer: without one it is
+`503 network.unreachable`, with nothing changed either, and is made
+again when the network is back.
+
+A refused delete changes nothing on the network: the parent stays an
+active space there. Only an account that is a writer or above in the
+parent and holds it as an active space creates children under it, and
+each new child is one more the delete waits for.
+
+An organization can be deleted with no answer from the coordinator
+about its children, in three ways: by a device on a release that does
+not know the two types, which deletes it like any space; on this
+release while its row has no type yet; and while a deletion of the
+account itself is pending (§ Account → Deletion), when the coordinator
+holds the organization in deletion and answers the delete with that,
+and the organization is active on the network again once the account's
+deletion is taken back.
+The row reads `deleted` at once and the network delete is sent later.
+When the coordinator refuses it for children, the deleted row reads
+`refusal: "has_children"`. `GET …/children` and
+`DELETE /v1/children/:childId` work on such a parent. The server sends
+the waiting delete again by itself, on every pass of its reconciler and
+after each accepted child delete; it goes through once the last child
+is finally deleted, and `refusal` clears.
+
+The deletion of the account is refused the same way:
+`POST /v1/account/deletion` answers `409 space.has_children`, with
+nothing changed, while a space the account owns holds a child space of
+another account. `GET …/children` of each organization the account owns
+lists its children, and `GET /v1/children/:childId/members` names the
+owner of one. The caller deletes the children of other accounts
+(`DELETE /v1/children/:childId`), or hands their organizations to
+another owner (`POST …/acl/ownership`), and asks again. The account's
+own children are deleted with it.
 
 #### Query / subscribe the space list
 
@@ -4714,9 +5247,16 @@ account-global and carries no rights.
       "status":"active",
       "name":"Alice",
       "iconCid":"…" }
-  ]
+  ],
+  "rotationPending": false
 }
 ```
+
+`rotationPending` (`ACL.RotationPending`) is `true` while members
+removed without a read key change still hold the current key, which is
+how an admin or the owner of a parent removes members of a child
+(§ Child spaces → Rotation pending). It reads `false` on every other
+space.
 
 `GET …/members/subscribe` streams membership changes as `event: member`
 frames carrying `{kind, member, previous}` — `kind` is `added` /
@@ -4728,14 +5268,14 @@ sync-status streams (`04-events.md` § Members stream).
 
 | Method | Path                                                 | Purpose                            |
 |--------|------------------------------------------------------|------------------------------------|
-| POST   | `/v1/spaces/:spaceId/invites`                        | `ACL.CreateInvite` — replaces any prior invite |
+| POST   | `/v1/spaces/:spaceId/invites`                        | `ACL.CreateInvite` — one invite per space; `409 invite.duplicate` while one exists |
 | GET    | `/v1/spaces/:spaceId/invites`                        | `MembersAPI.Invites`               |
 | GET    | `/v1/spaces/:spaceId/invites/:recordId`              | `MembersAPI.Invites` — one record; `404 invite.not_found` |
 | DELETE | `/v1/spaces/:spaceId/invites`                        | `ACL.RevokeAllInvites`             |
 | DELETE | `/v1/spaces/:spaceId/invites/:recordId`              | `ACL.RevokeInvite`                 |
 | POST   | `/v1/spaces/join`                                    | `Service.Join` / `Service.JoinGuest` — body carries the share token; guest tokens are auto-detected |
-| POST   | `/v1/spaces/:spaceId/guest-key`                      | `ACL.CreateGuestKey` — public read-only access; idempotent, owner only |
-| DELETE | `/v1/spaces/:spaceId/guest-key`                      | `ACL.RevokeGuestKey` — rotates the read key; old tokens die |
+| POST   | `/v1/spaces/:spaceId/guest-key`                      | `ACL.CreateGuestKey` — public read-only access; idempotent, owner only; `409 acl.no_guest_role` in an organization or a child space |
+| DELETE | `/v1/spaces/:spaceId/guest-key`                      | `ACL.RevokeGuestKey` — rotates the read key; old tokens die; `409 acl.no_guest_role` in an organization or a child space |
 
 Mint:
 
@@ -4748,15 +5288,62 @@ Mint:
 `inviteToken` is a base58-packed `(spaceId, invitePrivKey)` produced
 by `space.EncodeInvite`. Minted invites are request-to-join: a listed
 invite's `permission` is `"none"` — the role is chosen by the owner at
-`/acl/accept`, not carried by the invite. A mint the ACL refuses as a
-duplicate is `409 invite.duplicate`. A mint by a non-owner is
-`403 acl.forbidden`: the coordinator's make-shareable, which the mint
-runs first, is owner-only. A mint that would take the owner past the
-plan's shared-spaces limit (`GET /v1/account/limits`) is
+`/acl/accept`, not carried by the invite. A space holds one such invite
+at a time: a mint while it exists is `409 invite.duplicate` and
+replaces nothing. Revoke the invite (`DELETE …/invites/:recordId`, or
+`DELETE …/invites`) to mint another. The check reads this device's copy
+of the ACL: a mint fails when another invite reaches the ACL while it
+runs, or has not reached this device yet, and is safe to repeat. Once
+the device has that invite, the repeat is `409 invite.duplicate`. The
+owner and the admins mint; a
+mint by any other member is `403 acl.forbidden`. An admin accepts a
+request at any role below `admin`: the `admin` role is the owner's to
+give (§ ACL operations). The owner's mint first
+makes the space shareable on the coordinator: one that would take the
+owner past the plan's shared-spaces limit (`GET /v1/account/limits`) is
 `409 acl.limit_reached`; the guest key and a direct add share a space
 the same way. On a derived space all
-three answer `409 space.derived_unshareable`. Owners share the token
-out-of-band; joiners pass it back verbatim:
+three answer `409 space.derived_unshareable`.
+
+The three need the space on the network. For a space the coordinator
+does not know yet, the owner's call waits for the space's first push,
+up to 20 seconds, and answers `409 space.not_pushed` when it has not
+landed. The reply carries `Retry-After: 30`: the server tries the push
+again every 30 seconds, and the space, the account's own, reaches the
+network by itself. Repeat the call after that time. A child the
+coordinator refused is not waited for: the mint and a direct add answer
+the code of its refusal (§ Child spaces).
+
+The 20 seconds bound that wait and nothing after it, so
+`409 space.not_pushed` comes within the default request timeout of the
+CLI (`--timeout`) and of the Go client (`internal/client`), 30 seconds.
+Once the space is on the network the call runs to its end, whatever
+becomes of the request: a record that is published gets its key stored
+and its accounts notified. Each request that publishes has 30 seconds
+of its own. One the network does not answer in that time fails the call
+with `503 server.unavailable`, and a record that did land then stands
+without its key or its notifications: an invite with a token nobody
+holds, for which the next mint is `409 invite.duplicate` until it is
+revoked, or an added account that is a member and was not notified.
+
+Past the wait the call can outlast the caller: it runs to its end on
+the server, which can take longer than the 30 seconds of the CLI and of
+the Go client. A client whose connection ended finds the result where
+the space keeps it:
+
+- the invite on `GET …/invites`, with its `inviteToken` on a device of
+  the account that minted it;
+- the guest key by calling `POST …/guest-key` again, which answers the
+  same token;
+- the added accounts on the members list (`GET …/members`). Read it
+  before repeating a direct add, and add only the accounts it does not
+  show: a batch that names an account that is a member by then is
+  refused, and nobody of it is added.
+
+With no coordinator or node in reach the three answer
+`503 network.unreachable`.
+
+Owners share the token out-of-band; joiners pass it back verbatim:
 
 ```json
 // POST /v1/spaces/join
@@ -4775,7 +5362,10 @@ A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
 token for a space this account deleted returns `409 space.deleted` before
 anything reaches the network — the tombstone is sticky. A guest token for
-a space this account already tracks is `409 space.already_member`. A join
+a space this account already tracks is `409 space.already_member`. A
+token of a child space whose parent this account is not a member of is
+`409 acl.not_parent_member`: the network refuses the join request, and
+no row is written (§ Child spaces). A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.
@@ -4828,6 +5418,10 @@ inviteToken}` shape. Anyone holding the token joins via the regular
 auto-detected. No join request, no approval, no per-user ACL entry: the
 space loads read-only (`ownRole:"guest"`); writes return
 `403 space.read_only`.
+
+An organization and its child spaces have no guest key: on one the
+mint and the revoke answer `409 acl.no_guest_role`, whoever calls and
+whether or not the network holds the space (§ Child spaces).
 
 `DELETE /v1/spaces/:spaceId/guest-key` revokes (`204`;
 `404 guest_key.not_found` when none is active): the guest identity is
@@ -4885,13 +5479,28 @@ Bodies (every successful op returns `204 No Content`):
 
 `self-remove`, `cancel-join`, and `stop-sharing` take no body. A missing
 required field or an empty batch is `400 request.missing_field`; an
-unknown permission string is `400 request.schema`. SDK refusals map to
+unknown permission string is `400 request.schema`; an identity listed
+more than once on `remove` is `400 request.invalid_field`
+(`details.field: "identities"`). `oldOwnerPerm` on
+`ownership` is the role the previous owner keeps, `reader`, `writer` or
+`admin`: it is required, and `none`, `guest` or `owner` is
+`400 request.invalid_field`. Admins run these operations below their
+own role. Giving the `admin` role — an `accept`, an `add` or a
+`permissions` change at `admin` — and changing or removing an admin are
+the owner's, and `403 acl.forbidden` for an admin. SDK refusals map to
 `403 acl.forbidden` (insufficient permissions),
-`404 acl.record_not_found` (no such ACL record) and
+`404 acl.record_not_found` (no such ACL record),
+`404 members.not_found` (`remove`, `permissions` or `ownership` names
+an identity the ACL holds no account of) and
 `409 acl.limit_reached` (the owner's plan is at its limit of readers or
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
-the owner accepts. Every ACL write — these routes, the invite and
+the owner accepts. In a child space `add`, `accept` and `ownership`
+also answer `409 acl.not_parent_member` (§ Child spaces): an added
+account, a joiner or a new owner that is not a member of the parent. In
+an organization and in a child space `add`, `permissions` and `accept`
+answer `409 acl.no_guest_role` when they name the `guest` role, for the
+whole batch. Every ACL write — these routes, the invite and
 guest-key writes, and `POST /v1/spaces/join` with a member invite —
 answers `409 acl.space_deleted` while the network holds the space as
 deleted or in pending deletion (§ Account → Deletion).
@@ -5409,8 +6018,9 @@ CORS: a fixed allowlist for the desktop-shell webview origins
 (`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
 origins `http://localhost:5173` / `http://127.0.0.1:5173`), with
 `Content-Type`, `Accept`, `Range` and `X-Any-Control-Token` as allowed
-headers; requests without an Origin header are untouched, and the
-loopback-only listen stays the trust boundary.
+headers, and `Retry-After` exposed to them on a reply; requests without
+an Origin header are untouched, and the loopback-only listen stays the
+trust boundary.
 
 ## Pagination
 

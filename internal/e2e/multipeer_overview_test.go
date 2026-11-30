@@ -150,7 +150,14 @@ func assertOffline(t *testing.T, p *peer, spaceId string) {
 // the stored copy is moved aside too; restore puts p back online.
 func restartOffline(t *testing.T, bin string, p *peer) (restore func()) {
 	t.Helper()
-	online, err := os.ReadFile(absStagingPath(t))
+	return restartOfflineConf(t, bin, p, absStagingPath(t))
+}
+
+// restartOfflineConf is restartOffline for a peer of the network named
+// by nodeconfAbs.
+func restartOfflineConf(t *testing.T, bin string, p *peer, nodeconfAbs string) (restore func()) {
+	t.Helper()
+	online, err := os.ReadFile(nodeconfAbs)
 	if err != nil {
 		t.Fatalf("read nodeconf: %v", err)
 	}
@@ -199,7 +206,7 @@ func restartOffline(t *testing.T, bin string, p *peer) (restore func()) {
 				t.Fatalf("restore stored nodeconf: %v", err)
 			}
 		}
-		bootWithConfig(t, bin, p, peerConfig(absStagingPath(t)))
+		bootWithConfig(t, bin, p, peerConfig(nodeconfAbs))
 	}
 }
 

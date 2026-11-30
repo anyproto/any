@@ -113,6 +113,9 @@ func buildEcho(d *deps) *echo.Echo {
 		// token is what the shell's webview logs a managed server in
 		// with (docs/08-clients.md § 14).
 		AllowHeaders: []string{echo.HeaderContentType, echo.HeaderAccept, "Range", api.ControlTokenHeader},
+		// Retry-After of 409 space.not_pushed: a browser hides a response
+		// header from a cross-origin page unless it is exposed.
+		ExposeHeaders: []string{echo.HeaderRetryAfter},
 	}))
 	// Global body cap for the JSON API. A raw body streams without
 	// buffering, so a byte cap would truncate it.
