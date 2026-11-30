@@ -27,8 +27,8 @@ import (
 //     part of the same item.
 //   - HTML block (line starting with `<`): consecutive non-blank lines.
 //   - Table (line starting with `|`): consecutive non-blank lines.
-//   - Divider (`---`, `***`, `___`) directly before an HTML line: that
-//     line alone. Before any other line it opens a paragraph.
+//   - Divider (`---`, `***`, `___`) opening a block directly before an
+//     HTML line: that line alone. Before a text line it opens a paragraph.
 //   - Paragraph: anything else, until a blank line or a different
 //     block opens. Of HTML, only CommonMark block kinds 1-6 end it; an
 //     inline tag (`<u>`) or autolink line continues it.

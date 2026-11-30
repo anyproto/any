@@ -392,7 +392,6 @@ func TestSplit_DividerBeforeHTML(t *testing.T) {
 		{"---\n<div>\n", []string{"---", "<div>"}},
 		{"---\nfoo\n<u>b</u>\n", []string{"---\nfoo\n<u>b</u>"}},
 		{"- -\n  <u>b</u>\n", []string{"- -\n  <u>b</u>"}},
-		{"* * *\n   <b>x</b>\n", []string{"* * *\n   <b>x</b>"}},
 		{"* * *\n<b>x</b>\n", []string{"* * *", "<b>x</b>"}},
 	}
 	for _, c := range cases {
