@@ -57,9 +57,8 @@ func newChildCmd() *cobra.Command {
 			},
 		}
 		own.Flags().StringVar(&newOwner, "new-owner", "", "new owner identity, an active member of the child (required)")
-		own.Flags().StringVar(&oldPerm, "old-owner-perm", "", "role the previous owner keeps: reader|writer|admin (required)")
+		own.Flags().StringVar(&oldPerm, "old-owner-perm", "admin", "role the previous owner keeps: reader|writer|admin")
 		_ = own.MarkFlagRequired("new-owner")
-		_ = own.MarkFlagRequired("old-owner-perm")
 		cmd.AddCommand(own)
 	}
 

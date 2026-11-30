@@ -272,7 +272,7 @@ Listing `SpaceInfo` rows has no command (`GET /v1/spaces`).
 ```
 any child members   <childId>                                 # GET /v1/children/:id/members
 any child remove    <childId> <identity>...                   # POST …/acl/remove (parent's admin or owner)
-any child ownership <childId> --new-owner <identity> --old-owner-perm reader|writer|admin   # POST …/acl/ownership (parent's owner, or the child's own owner)
+any child ownership <childId> --new-owner <identity> [--old-owner-perm reader|writer|admin]   # POST …/acl/ownership (parent's owner, or the child's own owner)
 any child delete    <childId> --yes                           # DELETE /v1/children/:id (parent's owner, or the child's own owner; irreversible)
 ```
 
@@ -285,11 +285,11 @@ be a member of the child; each call needs the network. `members` prints
 names: the caller holds no key of the child. `remove` does not change
 the read key: a device of an admin or the owner of the child changes it
 by itself, and `rotationPending` reads `true` until it has.
-`ownership` takes the role the previous owner keeps and has no default
-for it. `delete` deletes the child for all its members and refuses to
-run without `--yes`; `any space delete` on a child removes the
-account's own copy unless the account owns the child. `any space
-children <parentId>` lists the ids.
+`ownership` leaves the previous owner `admin` unless `--old-owner-perm`
+says otherwise, like `any acl ownership`. `delete` deletes the child
+for all its members and refuses to run without `--yes`; `any space
+delete` on a child removes the account's own copy unless the account
+owns the child. `any space children <parentId>` lists the ids.
 
 ### One-to-one (direct) spaces
 

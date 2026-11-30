@@ -355,7 +355,7 @@ any acl self-remove | cancel-join | stop-sharing <spaceId>
 
 any child members   <childId>                                       # a child space from the parent side
 any child remove    <childId> <identity>...                         # parent's admin or owner
-any child ownership <childId> --new-owner X --old-owner-perm P      # parent's owner or the child's own; P = reader | writer | admin
+any child ownership <childId> --new-owner X [--old-owner-perm P]    # parent's owner or the child's own; P = reader | writer | admin, default admin
 any child delete    <childId> --yes                                 # parent's owner or the child's own; for every member
 ```
 

@@ -130,6 +130,43 @@ func TestChildSpaceCommands(t *testing.T) {
 	}
 }
 
+// TestOwnershipOldOwnerPerm: `acl ownership` and `child ownership`
+// have one default for --old-owner-perm, admin, post it when the flag
+// is not given, and post the flag when it is.
+func TestOwnershipOldOwnerPerm(t *testing.T) {
+	root := newRootCmd()
+	for _, path := range []string{"acl ownership", "child ownership"} {
+		cmd, _, err := root.Find(strings.Fields(path))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if def := cmd.Flags().Lookup("old-owner-perm").DefValue; def != "admin" {
+			t.Errorf("%s: --old-owner-perm defaults to %q, want admin", path, def)
+		}
+	}
+
+	addr, calls := cliServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	for _, args := range [][]string{
+		{"acl", "ownership", "sp1", "--new-owner", "A1"},
+		{"child", "ownership", "ch1", "--new-owner", "A1"},
+		{"child", "ownership", "ch1", "--new-owner", "A1", "--old-owner-perm", "reader"},
+	} {
+		if _, err := runCLI(t, addr, args...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	want := []cliCall{
+		{http.MethodPost, "/v1/spaces/sp1/acl/ownership", map[string]any{"newOwner": "A1", "oldOwnerPerm": "admin"}},
+		{http.MethodPost, "/v1/children/ch1/acl/ownership", map[string]any{"newOwner": "A1", "oldOwnerPerm": "admin"}},
+		{http.MethodPost, "/v1/children/ch1/acl/ownership", map[string]any{"newOwner": "A1", "oldOwnerPerm": "reader"}},
+	}
+	if got := calls(); !reflect.DeepEqual(got, want) {
+		t.Errorf("requests = %+v\nwant %+v", got, want)
+	}
+}
+
 // TestSpaceCreateFlags: `space create` posts --type as spaceType,
 // --any-space-type as anySpaceType and --parent as parentSpaceId, and
 // none of them when the flag is not given.
