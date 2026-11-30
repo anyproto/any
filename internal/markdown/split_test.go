@@ -271,6 +271,7 @@ func TestSplitJoin_RoundTripFuzz(t *testing.T) {
 		"", "alpha", "# heading", "- item", "1. one", "> quote",
 		"```go\nfunc x() {}\n```", "| a | b |", "<div>x</div>",
 		"first line\nsecond line", "---", "- [ ] todo",
+		"x\n<u>a</u>", "x\n<https://example.com>", "- -\n  <u>b</u>",
 	}
 	rng := rand.New(rand.NewSource(164))
 	for i := 0; i < 5000; i++ {
@@ -390,6 +391,9 @@ func TestSplit_DividerBeforeHTML(t *testing.T) {
 		{"___\n<https://example.com>\n", []string{"___", "<https://example.com>"}},
 		{"---\n<div>\n", []string{"---", "<div>"}},
 		{"---\nfoo\n<u>b</u>\n", []string{"---\nfoo\n<u>b</u>"}},
+		{"- -\n  <u>b</u>\n", []string{"- -\n  <u>b</u>"}},
+		{"* * *\n   <b>x</b>\n", []string{"* * *\n   <b>x</b>"}},
+		{"* * *\n<b>x</b>\n", []string{"* * *", "<b>x</b>"}},
 	}
 	for _, c := range cases {
 		assert.Equal(t, c.want, Split(c.in), "%q", c.in)
