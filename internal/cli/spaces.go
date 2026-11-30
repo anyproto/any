@@ -24,43 +24,7 @@ func newSpaceCmd() *cobra.Command {
 
 	cmd.AddCommand(newSpaceGetCmd(), newSpaceUpdateCmd(), newSpaceSettingsCmd(),
 		newSpaceSyncCmd(), newSpaceDeleteCmd(), newSpaceQueryCmd(),
-		newSpaceSubscribeCmd(), newSpaceDerivedCmd())
-	return cmd
-}
-
-// newSpaceDerivedCmd: `any space derived` lists the well-known
-// derived-space registry resolved against the account (name, spaceId,
-// created); `any space derived open <name>` opens one this device
-// holds a row for. Neither creates a space. Derived spaces are permanent — delete
-// refuses them.
-func newSpaceDerivedCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "derived",
-		Short: "well-known derived spaces (list; `open <name>` opens one this device holds)",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cl := newClient(flags.Timeout)
-			out, err := cl.SpaceDerivedList(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return printJSON(out)
-		},
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use:     "open <name>",
-		Aliases: []string{"create"},
-		Short:   "open a well-known derived space this device holds, by registry name",
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cl := newClient(flags.Timeout)
-			out, err := cl.SpaceDerivedOpen(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			return printJSON(out)
-		},
-	})
+		newSpaceSubscribeCmd())
 	return cmd
 }
 

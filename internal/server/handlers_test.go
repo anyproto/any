@@ -98,8 +98,8 @@ func newTestDepsCfg(t testing.TB, mutate func(*config.Config)) (*deps, func()) {
 	}
 	eng.chunkers = NewIndexRegistry()
 	// Mirror bootEngine: resolve the derived-space registry against
-	// the account so the /spaces/derived routes resolve. Pure
-	// computation over the account keys — nothing is created.
+	// the account. Pure computation over the account keys — nothing is
+	// created.
 	if derived, err := resolveDerivedSpaces(ctx, sdk); err == nil {
 		eng.derived = derived
 	} else {

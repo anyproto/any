@@ -1,61 +1,30 @@
 ---
 title: Derived spaces
-description: Per-account spaces whose id is computed from the account keys and a fixed seed. The server opens one an account already has and creates none; a derived space is permanent and belongs to its account alone.
+description: Per-account spaces whose id is computed from the account keys and a fixed seed. The server creates none and marks the one an account already has with its use; a derived space is permanent and belongs to its account alone.
 order: 50
 ---
 # Derived spaces
 
 A derived space is a per-account space whose id is computed from the account keys and a fixed seed. The same account resolves the same space id on every device, with no network.
 
-The server creates no derived space. An account can hold one from an installation that created it: the account keeps it, and the server opens it. The account's agent space is a regular space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). A derived `bao` space is the agent space of an earlier installation: its row carries no `anySpaceType`, and the registry below is the one place that names it.
-
-## The registry
-
-Raw derivation with a caller-supplied seed is deliberately not exposed: a free seed would mint a *permanent* space and invite silent seed collisions between consumers. The vocabulary is a small registry compiled into the server, with seeds following the `any/space/<name>/v1` convention.
+The server creates no derived space, and no route derives one: a free seed would mint a *permanent* space and invite silent seed collisions between consumers. The server knows a small registry of derived spaces, with seeds following the `any/space/<name>/v1` convention.
 
 | Name | Purpose |
 |------|---------|
-| `bao` | the agent space of an earlier installation |
+| `bao` | the agent space of an account that set it up as a derived space |
 
-## Endpoints
+## The derived agent space
 
-```
-GET  /v1/spaces/derived        → 200 { "spaces": [ { name, spaceId, created, status? } ] }
-POST /v1/spaces/derived/:name  → 200 SpaceInfo
-```
+A new account's agent space is a regular space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). An account whose agent space is the derived `bao` space keeps using it, and its devices find it the same way, by that value:
 
-```bash
-curl -s http://127.0.0.1:2046/v1/spaces/derived
-```
-
-```json
-{ "spaces": [ { "name": "bao", "spaceId": "bafyrei…", "created": false } ] }
-```
-
-| Field | Meaning |
-|-------|---------|
-| `name` | registry name |
-| `spaceId` | the derived id — computed once at engine boot, never created by this call |
-| `created` | this device holds a usable row for the space: written here, or received from another of the account's devices (rows sync). `false` means no device had created the space as of this device's last sync of the space list |
-| `status` | the row's status (the `SpaceInfo.status` strings) when a row exists; a tombstoned row reports `created: false` |
+- **The server marks it.** When a device holds a row of the derived `bao` space with no `anySpaceType`, the server writes `anySpaceType: "bao"` on it: when the account starts, and when the row arrives from another device. It needs no network and no client call. The value and the row are the same on every device, so marking on several devices is safe. A deleted row and a row that already carries another value are left as they are.
+- **No second agent space next to it.** While the device holds that space and its row carries `bao` or no value, `POST /v1/spaces` with `anySpaceType: "bao"` answers `409 space.derived_exists` and creates nothing; `details.spaceId` names the space.
+- **A regular space comes first.** When the account has both a regular and a derived space with the value, the regular one is its agent space.
 
 ```bash
-curl -s -X POST http://127.0.0.1:2046/v1/spaces/derived/bao
-# → 200 SpaceInfo
+curl -s http://127.0.0.1:2046/v1/spaces | jq '.spaces[] | select(.derived == true)'
+# → SpaceInfo, "derived": true, "anySpaceType": "bao"
 ```
-
-```bash
-any space derived               # list
-any space derived open bao      # open
-```
-
-**GET resolves, never creates.** **POST opens a derived space this device holds a row for** and returns the full single-space `SpaceInfo`. It creates no space; on a device that downloaded the space its [bundles](bundles.html) answer once its registry has arrived. Without a row on this device the answer is `404 space.derived_not_created`, and none is written.
-
-| Status | Code | When |
-|--------|------|------|
-| 404 | `space.derived_unknown` | name not in the registry |
-| 404 | `space.derived_not_created` | this device holds no row for the space; none is created |
-| 409 | `space.deleted` | the row carries a deleted tombstone |
 
 ## Permanent by design
 

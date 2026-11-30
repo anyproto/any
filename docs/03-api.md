@@ -749,8 +749,6 @@ streams — see [events](04-events.md)).
 | POST   | `/v1/spaces/:spaceId/invite/accept`       | `Service.AcceptInvite` — direct-add invite |
 | POST   | `/v1/spaces/:spaceId/invite/decline`      | `Service.DeclineInvite`             |
 | POST   | `/v1/spaces/:spaceId/search`    | local search index (no SDK method — see below) |
-| GET    | `/v1/spaces/derived`            | embedded registry → `Service.DeriveId` per entry |
-| POST   | `/v1/spaces/derived/:name`      | `Service.Derive` on a registry entry this device holds a row for |
 
 `POST /v1/spaces` takes
 `{name?, description?, iconCid?, spaceType?, anySpaceType?}`
@@ -759,28 +757,34 @@ streams — see [events](04-events.md)).
 
 **`anySpaceType` says what the account uses a space for.** It is a
 lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`;
-anything else is `400 request.invalid_field`), given at create; no
-route changes it afterwards. `SpaceInfo.anySpaceType` reads it back on
-every space route, list and query rows included; a space the account
-gave no use omits it. The value is the account's own: it is stored on
-the account's row of the space in the tech space, syncs across the
-account's devices with the space list, is readable before the space
-itself has loaded, and is never visible to the space's other members.
-A device whose `any` predates the field receives the row without it,
-and can keep reading it that way after it updates.
+anything else is `400 request.invalid_field`), given at create; the
+server writes it on the account's derived agent space (§ Derived
+spaces), and no route changes it afterwards. `SpaceInfo.anySpaceType`
+reads it back on every space route and in the list; a space the account
+gave no use omits it. The raw rows of `POST /v1/spaces/query[/subscribe]` carry it
+as `settings.anySpaceType`, and a query filters on that path. The value
+is the account's own: it is stored on the account's row of the space in
+the tech space, syncs across the account's devices with the space list,
+is readable before the space itself has loaded, and is never visible to
+the space's other members. A device on an older `any` keeps the value
+and reads it once it updates; until then it lists it inside `settings`,
+and a settings patch there can change it.
 
 **The account's agent space carries `anySpaceType: "bao"`.** A client
-finds it in the space list: the active row with that value, and with
-more than one the row with the earliest `createdAt` (the lower `id` on
-a tie). It creates it with
+finds it in the space list: the active row with that value. With more
+than one, a regular space comes before a derived one (`derived: true`),
+and among regular spaces the earliest `createdAt` wins (the lower `id`
+on a tie). A client applies the rule to the list as it changes, so its
+choice moves when a row that comes first arrives. With no such row the
+account has no agent space, and the client creates it with
 `POST /v1/spaces {"name": "Bao", "anySpaceType": "bao"}`, which works
 with no network: the space index is written with the space, so its
 bundles work at once (§ Bundles). Creating is an explicit act: the
 create-account flow, or a user's "set up" action on an account that has
 no such space — never a boot step. A device that logged in has synced
-the space list once (§ Auth), so an absent row there means no device
-had created one by then, or that this device received the row while
-its `any` predated the field. On a later start the list is what the
+the space list once (§ Auth), so a list without such a row means no
+device had set one up by then, or the server is about to mark the
+account's derived space (below). On a later start the list is what the
 device held when it stopped: the account opens without waiting for the
 network, and a row another device created meanwhile arrives with the
 tech space's next sync. So a client offers the create only while the
@@ -789,11 +793,16 @@ list has no such row and the tech space reads `state: "synced"`
 watching the list: a row from a device that was offline can still
 arrive.
 
-**Raw `Service.Derive` / `DeriveId` are not exposed.** A client-supplied
+An account that set up its agent space as the derived `bao` space keeps
+it (§ Derived spaces). The server writes the value on that space's row
+shortly after the account starts or the row arrives, so a list read at
+that moment can show the row without it. While the device holds that
+space, the create answers `409 space.derived_exists` and creates
+nothing; `details.spaceId` names the space.
+
+**`Service.Derive` / `DeriveId` are not exposed.** A client-supplied
 seed would mint a *permanent* space (derived spaces cannot be deleted)
-and invite silent seed collisions between consumers. Derivation is
-reachable only through the closed registry vocabulary of
-`/v1/spaces/derived` (below).
+and invite silent seed collisions between consumers.
 
 **`DELETE` is a real, offline-first deletion.** It returns `204` as
 soon as the local half is done — no network round trip on the call
@@ -885,7 +894,8 @@ so don't gate owner-only actions on `ownRole == "owner"` for
 settings object (free-form single-level keys, scalar values) — written
 per key via `PATCH /v1/spaces/:spaceId/settings` (§ Per-space
 settings), synced across the account's own devices through the tech
-space, never visible to other members. Omitted when never written.
+space, never visible to other members. `anySpaceType` is never among
+its keys. Omitted when it holds no key.
 
 `SpaceInfo.push` is the space's push-notification key material —
 `{spaceKey, encKey, encKeyId}`, mirrored from ACL state by the SDK so
@@ -902,40 +912,28 @@ rules, keystore placement, decrypt steps — in docs/20-push.md
 
 A derived space is a per-account space whose id is computed from the
 account keys and a fixed seed: the same account resolves the same
-spaceId on every device. The vocabulary is a small **embedded
-registry** compiled into `any` (`internal/server/derivedspaces.go`;
-seeds follow the `any/space/<name>/v1` convention) — one entry: `bao`.
+spaceId on every device. `any` knows a small **embedded registry** of
+them (`internal/server/derivedspaces.go`; seeds follow the
+`any/space/<name>/v1` convention) — one entry: `bao`, the agent space
+of an account that set it up as a derived space.
 
-**The server creates no derived space.** An account's agent space is a
-regular space with `anySpaceType: "bao"` (above). An account can hold a
-derived `bao` space that an earlier installation created as its agent
-space: the account keeps it and the server opens it. Its row carries no
-`anySpaceType`, so it is not the agent space, and this registry is the
-one place that names it.
-
-```
-GET  /v1/spaces/derived        → 200 {spaces: [{name, spaceId, created, status?}]}
-POST /v1/spaces/derived/:name  → 200 SpaceInfo   (404 space.derived_unknown,
-                                                  404 space.derived_not_created,
-                                                  409 space.deleted)
-```
-
-- **GET resolves, never creates.** Ids are computed once at engine boot
-  (`Service.DeriveId` — pure computation over the account keys);
-  `created` reports whether this device holds a usable tech-space row:
-  written here, or received from another of the account's devices
-  (rows sync). `created: false` means no device had created the space
-  as of this device's last sync of the space list; an account that
-  logged in here has synced it at least once (§ Auth).
-  `status` is the row status when a row exists; a `deleted` row
-  reports `created:false`.
-- **POST opens a derived space this device holds a row for**
-  (`Service.Derive` on an existing row) and returns the full
-  single-space `SpaceInfo`. It creates no space; on a device that
-  downloaded the space its bundles answer once its registry has arrived
-  (§ Bundles). Without a row the answer is
-  `404 space.derived_not_created`, and none is written. A tombstoned
-  row is refused with `409 space.deleted`.
+- **The server creates no derived space,** and no route derives one. A
+  new account's agent space is a regular space with
+  `anySpaceType: "bao"` (above).
+- **The server marks the account's derived `bao` space.** When this
+  device holds a row of that space with no `anySpaceType`, the server
+  writes `anySpaceType: "bao"` on it (`Service.SetAnySpaceType`): when
+  the account starts, and when the row arrives from another device. It
+  needs no network. The value and the row are the same on every device,
+  so marking on several devices is safe. A deleted row and a row that
+  already carries another value are left as they are. The account's
+  devices find the space by that value; a regular space with the value
+  comes first (above).
+- **No second agent space next to it.** While this device holds a row
+  of the derived `bao` space that is not deleted and carries `bao` or
+  no value, `POST /v1/spaces` with `anySpaceType: "bao"` writes the
+  value on a row that lacks it and answers `409 space.derived_exists`
+  (`details: {anySpaceType, spaceId}`).
 - **Derived spaces are permanent.** `DELETE /v1/spaces/:spaceId`
   refuses them with `409 space.derived_undeletable` — the
   deterministic id means delete + re-derive would replace history, and
@@ -1220,7 +1218,8 @@ row** — separate from `PATCH /v1/spaces/:spaceId`, which writes the
   (owner-only ACL), so settings sync across the account's own devices
   and are invisible to other space members.
 - **Keys** are the caller's vocabulary — non-empty, single-level (no
-  dots; `400 request.invalid_field`). Push reads `notifyMode`
+  dots; `400 request.invalid_field`). `anySpaceType` is not a setting
+  and is refused the same way. Push reads `notifyMode`
   (`all | mentions | none`, `docs/20-push.md`); other client settings
   live alongside.
 - **Values** are scalars only: string, number, or bool
@@ -1235,6 +1234,7 @@ row** — separate from `PATCH /v1/spaces/:spaceId`, which writes the
 Reads are passthrough — no bespoke read endpoint: `SpaceInfo.settings`
 on `GET /v1/spaces[/:id]`, or the raw rows from
 `POST /v1/spaces/query[/subscribe]` for live cross-device updates.
+The raw rows' `settings` also hold `anySpaceType`.
 
 #### Force a head-sync round (sync now)
 

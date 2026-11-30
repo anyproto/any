@@ -342,6 +342,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// and deferred until the SDK's bootstrap pass completes (see
 		// registerDevice).
 		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk) })
+		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
 
 		if eng.indexer != nil {
 			eng.indexer.Start(eng.ctx)
