@@ -6137,6 +6137,12 @@ paths:
       - spaces
   /spaces/{spaceId}:
     delete:
+      description: 'Offline-first: the row reads deleted and the local copy is removed
+        with no network, and the network delete, the owner''s alone, follows. One
+        delete needs the network: that of an organization the account owns, or whose
+        owner this device does not know (its row shows no role). It is sent to the
+        coordinator first, which is waited for at most five seconds, and nothing is
+        written without an answer that settles it.'
       parameters:
       - description: Space ID
         in: path
@@ -6161,6 +6167,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: 'network.unreachable — an organization the account owns, or
+            whose owner this device does not know: the coordinator gave no answer
+            that settles the delete; nothing changed'
       summary: Delete a space
       tags:
       - spaces

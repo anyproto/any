@@ -232,11 +232,13 @@ failure keeps the storage file so the next boot retries), then drives
 the signed coordinator delete in the background. The row stays in the
 space list with `status:"deleted"` (sticky tombstone), so a subsequent
 `any space query` still shows it. The delete of an organization the
-account owns is first sent to the coordinator, which is waited for at
-most five seconds: while a child space is left it fails with
-`space.has_children` and nothing is changed. Delete the children with
-`any child delete`, then the organization once `any space children`
-lists none.
+account owns, or whose owner this device does not know, needs the
+network: it is sent to the coordinator first, which is waited for at
+most five seconds. While a child space is left it fails with
+`space.has_children`, and without an answer that settles it with
+`network.unreachable`; nothing is changed either way. Delete the
+children with `any child delete`, then the organization once
+`any space children` lists none.
 
 `any space create` wraps `POST /v1/spaces` and prints the new space's
 `SpaceInfo`. `--type` is the request's `spaceType`: `any.space`, the

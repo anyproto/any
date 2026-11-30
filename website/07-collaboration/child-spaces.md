@@ -331,11 +331,17 @@ A child in deletion stays in the list as `deletion_pending` and leaves it when i
 
 That answer is given before anything is written. A child in the account's own space list refuses the delete with no network, and `details.childSpaceId` names it; otherwise the signed delete is sent on the call path, the call waits for the coordinator at most five seconds, and the coordinator refuses it for a child the account is no member of or one still in deletion, naming none.
 
-With no coordinator in reach the delete stays [offline-first](../database/spaces.html): the call answers `204` and the network delete is sent later. If the coordinator then refuses it for children, the deleted row reads `refusal: "has_children"`. The children routes work on such a parent. The server sends the waiting delete again by itself, on every pass of its reconciler and after each accepted `DELETE /v1/children/:childId`; it goes through once the last child is finally deleted, and `refusal` clears.
+The delete of an organization the account owns, or whose owner this device does not know, needs the network. A device does not know the owner of an organization it never loaded: the row's `ownRole` reads `none` there, also when the account is only a member of it. The row reads `deleted` and the local copy is removed only after an answer of the coordinator that settles the delete: it accepted the delete; or it does not know the space, which was never pushed; or it holds another account as the owner, and the account leaves the organization; or it holds the space as deleted or in deletion. Any other outcome, the coordinator not reached, no answer within the five seconds or a failure, is `503`:
+
+```json
+{"error": {"code": "network.unreachable", "message": "the network could not be reached; nothing was changed", "details": {"spaceId": "bafyrei…"}}}
+```
+
+On `409 space.has_children` and on `503 network.unreachable` nothing is changed, local or remote, and nothing repeats the call: make it again once the children are gone or the network is back. A delete the coordinator accepted whose answer was lost completes by itself, on a later pass of the server's reconciler. An organization whose row shows the account as an admin, a writer or a reader is deleted like any [space](../database/spaces.html) the account does not own, with no network: it is removed from the account alone.
 
 A refused delete changes nothing on the network: the parent stays an active space there. Only an account that is a writer or above in the parent and holds it as an active space creates children under it, and each new child is one more the delete waits for.
 
-A device on a release that does not know the two types deletes an organization it owns like any space: the row reads `deleted` at once, and the network refuses the delete until the children are gone.
+An organization can be deleted with no answer from the coordinator: by a device on a release that does not know the two types, which deletes it like any space, and on this release while its row has no `type` yet. The row reads `deleted` at once and the network delete is sent later. When the coordinator refuses it for children, the deleted row reads `refusal: "has_children"`. The children routes work on such a parent. The server sends the waiting delete again by itself, on every pass of its reconciler and after each accepted `DELETE /v1/children/:childId`; it goes through once the last child is finally deleted, and `refusal` clears.
 
 ## Limits
 
@@ -358,7 +364,7 @@ A child created past it is refused with `refusal: "child_limit_reached"`. The me
 | `GET …/children`, `GET /v1/children/:childId/members` | `503 network.unreachable` |
 | `acl/remove`, `acl/ownership` under `/v1/children` | `503 network.unreachable`; one ACL record, accepted by the network or not written |
 | `DELETE /v1/children/:childId` | `503 network.unreachable`, nothing changes |
-| `DELETE` of a parent | `409 space.has_children` from the account's own list alone; otherwise deferred, and a later refusal is `refusal: "has_children"` on the deleted row |
+| `DELETE` of a parent the account owns | `409 space.has_children` from the account's own list alone; otherwise `503 network.unreachable`, nothing changes |
 
 ## Related
 

@@ -1282,13 +1282,16 @@ A child in deletion stays in the list as `deletion_pending` and leaves
 it when its deletion is final. Until then the parent's delete answers
 `409 space.has_children` and changes nothing: wait for the empty list
 instead of retrying the delete. `details.childSpaceId`, when set, names
-a child that is in the account's own space list. A deleted parent whose
-row reads `refusal: "has_children"` was deleted offline and waits for
-the same thing; the server sends its delete again by itself. While a
-delete waits, the parent is an active space on the network: only an
-account that is a writer or above in it and holds it as an active space
-creates children under it, and each new child is one more to delete
-first.
+a child that is in the account's own space list. The delete of a parent
+the account owns needs the network: `503 network.unreachable` changed
+nothing, so make it again when the network is back. A deleted parent
+whose row reads `refusal: "has_children"` was deleted with no answer
+from the coordinator, by a device on a release that does not know the
+type, and waits for the same thing; the server sends its delete again
+by itself. While a delete waits, the parent is an active space on the
+network: only an account that is a writer or above in it and holds it
+as an active space creates children under it, and each new child is one
+more to delete first.
 
 ## See also
 

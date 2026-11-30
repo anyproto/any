@@ -773,9 +773,12 @@ you joined) are offloaded locally on the next poll.
 (§ Derived spaces); an id the account doesn't know is
 `404 space.not_found`.
 
-**The owner's delete of an organization asks the coordinator first.**
-An organization the account owns is deleted after its child spaces, so
-its delete is settled before anything is written:
+**The delete of an organization needs the network.** An organization
+is deleted after its child spaces, so the delete of one the account
+owns, or whose owner this device does not know, is settled before
+anything is written. A device does not know the owner of an
+organization it never loaded: the row's `ownRole` reads `none` there,
+also when the account is only a member of it.
 
 - a child in the account's own space list refuses it with no network;
 - otherwise the signed delete is sent on the call path, and the call
@@ -783,20 +786,31 @@ its delete is settled before anything is written:
 
 `409 space.has_children` when a child is left: one of the account's own
 list, or one the coordinator holds, the children the account is no
-member of and the ones still in deletion included. Nothing is changed,
-local or remote. `details.childSpaceId` names a child of the account's
-own list when it holds one; the coordinator's refusal names none. When the coordinator accepts the delete, or does not
-settle it in that time, the call does the local half and returns `204`;
-the reconciler sends a delete the coordinator did not take. If the
-coordinator then refuses that deferred delete for children, the deleted
-row reads `refusal: "has_children"` until they are gone (§ Child
-spaces).
+member of and the ones still in deletion included. `details.childSpaceId`
+names a child of the account's own list when it holds one; the
+coordinator's refusal names none.
+
+`204`, with the row deleted and the local copy removed, only after an
+answer that settles the delete: the coordinator accepted it; or it does
+not know the space, which was never pushed and has no children there;
+or it holds another account as the owner, and the account leaves the
+organization; or it holds the space as deleted or in deletion.
+
+`503 network.unreachable` for any other outcome: the coordinator was
+not reached, gave no answer in that time, or failed.
+
+On `409 space.has_children` and on `503 network.unreachable` nothing is
+changed, local or remote, and nothing repeats the call: make it again
+once the children are gone or the network is back. A delete the
+coordinator accepted whose answer was lost completes by itself: the
+reconciler finds the space in deletion on a later pass, marks the row
+deleted and removes the local copy.
 
 The delete of any other space the account is a member of returns `204`
 with no network round trip on the call path: a space of type
-`any.space`, an organization it does not own, a child, a one-to-one
-space, a guest copy. On a `joining` row the call is a withdrawal of the
-join request (§ Invites).
+`any.space`, an organization whose row shows the account as an admin, a
+writer or a reader, a child, a one-to-one space, a guest copy. On a
+`joining` row the call is a withdrawal of the join request (§ Invites).
 
 **`GET /v1/spaces` defaults to active spaces only.** The tech-space row
 is never physically removed — it stays in `Service.List` with
@@ -1451,24 +1465,26 @@ DELETE /v1/spaces/:parentId              → 204
 
 While the list still holds a child, one in deletion included, the
 delete of the parent answers `409 space.has_children` with nothing
-changed (§ Spaces, above), and is made again later.
-
-A parent deleted with no coordinator in reach reads
-`refusal: "has_children"` on its deleted row when the coordinator later
-refuses the delete. `GET …/children` and `DELETE /v1/children/:childId`
-work on such a parent. The server sends the waiting delete again by
-itself, on every pass of its reconciler and after each accepted child
-delete; it goes through once the last child is finally deleted, and
-`refusal` clears.
+changed (§ Spaces, above), and is made again later. The delete of a
+parent the account owns needs the coordinator's answer: without one it
+is `503 network.unreachable`, with nothing changed either, and is made
+again when the network is back.
 
 A refused delete changes nothing on the network: the parent stays an
 active space there. Only an account that is a writer or above in the
 parent and holds it as an active space creates children under it, and
 each new child is one more the delete waits for.
 
-A device on a release that does not know the two types deletes an
-organization it owns like any space: the row reads `deleted` at once,
-and the network refuses the delete until the children are gone.
+An organization can be deleted with no answer from the coordinator: by
+a device on a release that does not know the two types, which deletes
+it like any space, and on this release while its row has no type yet.
+The row reads `deleted` at once and the network delete is sent later.
+When the coordinator refuses it for children, the deleted row reads
+`refusal: "has_children"`. `GET …/children` and
+`DELETE /v1/children/:childId` work on such a parent. The server sends
+the waiting delete again by itself, on every pass of its reconciler and
+after each accepted child delete; it goes through once the last child
+is finally deleted, and `refusal` clears.
 
 #### Query / subscribe the space list
 

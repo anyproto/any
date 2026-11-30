@@ -528,6 +528,36 @@ func TestServer_ChildSpace_DeleteParent(t *testing.T) {
 	}
 }
 
+// The delete of an organization that the coordinator did not settle is
+// 503 network.unreachable, whatever kept its answer away: no connection,
+// or the SDK's own wait for it, which ends with a context error. The
+// errors are shaped as the SDK returns them.
+func TestSpaceDeleteError_Unsettled(t *testing.T) {
+	d, _ := newOfflineServer(t)
+	for name, cause := range map[string]error{
+		"no connection":        errors.New("unable to connect"),
+		"the wait for it over": context.DeadlineExceeded,
+		"the request gone":     context.Canceled,
+		"a coordinator error":  errors.New("internal error"),
+	} {
+		err := fmt.Errorf("spaceimpl: Delete: space %q: %w: %w", "s1", space.ErrOffline, cause)
+		code, env := mapError(t, func(c echo.Context) error { return d.spaceDeleteError(c, err, "s1") })
+		if code != http.StatusServiceUnavailable || env.Error.Code != "network.unreachable" {
+			t.Errorf("%s: %d %s, want 503 network.unreachable", name, code, env.Error.Code)
+		}
+		if got := env.Error.Details["spaceId"]; got != "s1" {
+			t.Errorf("%s: details %v, want the spaceId", name, env.Error.Details)
+		}
+	}
+	// Any other delete cut short keeps the answer of a cancelled request.
+	code, env := mapError(t, func(c echo.Context) error {
+		return d.spaceDeleteError(c, fmt.Errorf("spaceimpl: mark deleted: %w", context.Canceled), "s1")
+	})
+	if code != http.StatusServiceUnavailable || env.Error.Code != "server.unavailable" {
+		t.Errorf("a cancelled delete: %d %s, want 503 server.unavailable", code, env.Error.Code)
+	}
+}
+
 // 409 space.has_children names as childSpaceId a child that the
 // account's own list holds as a row not deleted. With none there, the
 // coordinator's refusal for a child the account is no member of or one
@@ -543,9 +573,7 @@ func TestHasChildrenDetails(t *testing.T) {
 	refused := fmt.Errorf("spaceimpl: Delete: space %q: %w", parent, space.ErrSpaceHasChildren)
 	answer := func() map[string]any {
 		t.Helper()
-		code, env := mapError(t, func(c echo.Context) error {
-			return spaceErrorDetails(c, refused, d.hasChildrenDetails(c.Request().Context(), parent))
-		})
+		code, env := mapError(t, func(c echo.Context) error { return d.spaceDeleteError(c, refused, parent) })
 		if code != http.StatusConflict || env.Error.Code != "space.has_children" {
 			t.Fatalf("%d %s, want 409 space.has_children", code, env.Error.Code)
 		}

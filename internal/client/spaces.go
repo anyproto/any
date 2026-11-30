@@ -124,10 +124,12 @@ func (c *Client) SpaceSync(ctx context.Context, spaceId string) error {
 // alone, is driven in the background. A child is deleted on the network
 // only for its own owner: for any other member, the parent's owner
 // included, the call removes it from the account alone (ChildDelete is
-// the delete for everyone). An organization the account owns is settled
-// first: 409 space.has_children, nothing changed, while the account's
-// list holds a child of it or the coordinator, waited for at most five
-// seconds, holds one.
+// the delete for everyone). An organization the account owns, or whose
+// owner the device does not know, is settled first, with nothing
+// changed otherwise: 409 space.has_children while the account's list
+// holds a child of it or the coordinator holds one, 503
+// network.unreachable when the coordinator, waited for at most five
+// seconds, gives no answer that settles the delete.
 // The tech-space row stays in `Service.List` with `status:"deleted"`
 // (sticky tombstone). Returns 204 on success.
 func (c *Client) SpaceDelete(ctx context.Context, spaceId string) error {

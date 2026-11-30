@@ -465,13 +465,15 @@ func (d *deps) spaceSync(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// @Summary	Delete a space
-// @Tags		spaces
-// @Param		spaceId	path	string	true	"Space ID"
-// @Success	204
-// @Failure	409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
-// @Failure	500	{object}	api.ErrorEnvelope
-// @Router		/spaces/{spaceId} [delete]
+// @Summary		Delete a space
+// @Description	Offline-first: the row reads deleted and the local copy is removed with no network, and the network delete, the owner's alone, follows. One delete needs the network: that of an organization the account owns, or whose owner this device does not know (its row shows no role). It is sent to the coordinator first, which is waited for at most five seconds, and nothing is written without an answer that settles it.
+// @Tags			spaces
+// @Param			spaceId	path	string	true	"Space ID"
+// @Success		204
+// @Failure		409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+// @Failure		500	{object}	api.ErrorEnvelope
+// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete; nothing changed"
+// @Router			/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")
 	// Registry pre-check: catches derived ids with no tech-space row
@@ -480,12 +482,24 @@ func (d *deps) spaceDelete(c echo.Context) error {
 		return spaceError(c, space.ErrIsDerivedSpace, id)
 	}
 	if err := d.sdk.Spaces().Delete(c.Request().Context(), id); err != nil {
-		if errors.Is(err, space.ErrSpaceHasChildren) {
-			return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), id))
-		}
-		return spaceError(c, err, id)
+		return d.spaceDeleteError(c, err, id)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// spaceDeleteError maps the errors of Service.Delete.
+func (d *deps) spaceDeleteError(c echo.Context, err error, spaceId string) error {
+	switch {
+	case errors.Is(err, space.ErrSpaceHasChildren):
+		return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), spaceId))
+	// The coordinator gave no answer that settles the delete of an
+	// organization: nothing is written. Matched before the context
+	// errors, which the SDK's own wait for that answer ends with.
+	case errors.Is(err, space.ErrOffline):
+		resp, _ := childSpaceError(c, err, map[string]any{"spaceId": spaceId})
+		return resp
+	}
+	return spaceError(c, err, spaceId)
 }
 
 // spaceOneToOne handles POST /v1/spaces/one-to-one — Service.OneToOne.
