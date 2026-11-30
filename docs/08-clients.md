@@ -1145,7 +1145,10 @@ created as one, and otherwise a space like any other. Full contract:
 **Create** the organization with its type, and a child with the
 parent's id. Offer the child when the row's `type` is
 `any.organization` and its `SpaceInfo.ownRole` is `writer`, `admin` or
-`owner`: the call itself is local and does not check the role.
+`owner`. The call is local: it answers `403
+space.parent_permission_denied` and creates nothing when the row shows
+`reader`, and does not judge a row whose role reads `none`, as on a
+device that has not loaded the parent.
 
 ```json
 POST /v1/spaces

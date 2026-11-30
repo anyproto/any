@@ -8224,6 +8224,16 @@ const docTemplate = `{
                         },
                         "description": "request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters, or comes with parentSpaceId"
                     },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.parent_permission_denied — the row of the parent shows the account's role below writer; nothing is created"
+                    },
                     "404": {
                         "content": {
                             "application/json": {

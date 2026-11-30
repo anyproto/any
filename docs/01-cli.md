@@ -246,7 +246,9 @@ default, or `any.organization`, a space that can have child spaces and
 has no guest role. With `--parent` the space is created as a child of
 that organization (`Service.CreateChild`; `docs/03-api.md` § Child
 spaces): the account is a writer, an admin or the owner of the parent,
-and `--type` is `any.organization.space` or not given. Creation needs
+and `--type` is `any.organization.space` or not given. A parent whose
+row shows the account as a reader fails with
+`space.parent_permission_denied`, and nothing is created. Creation needs
 no network; the network accepts a child when it is first pushed, and
 `refusal` on the row names a check it failed. `--any-space-type` is the
 request's `anySpaceType`, what the account uses the space for

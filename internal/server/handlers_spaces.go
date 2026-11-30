@@ -267,6 +267,7 @@ var anySpaceTypeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // @Param			body	body		api.SpaceCreateRequest	true	"Space params"
 // @Success		201		{object}	api.SpaceInfo
 // @Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters, or comes with parentSpaceId"
+// @Failure		403		{object}	api.ErrorEnvelope	"space.parent_permission_denied — the row of the parent shows the account's role below writer; nothing is created"
 // @Failure		404		{object}	api.ErrorEnvelope	"space.not_found — the account has no space parentSpaceId"
 // @Failure		409		{object}	api.ErrorEnvelope	"space.parent_invalid — the parent is not an organization; space.deleted, space.not_accepted — the parent is not an accepted space of the account"
 // @Failure		500		{object}	api.ErrorEnvelope

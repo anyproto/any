@@ -98,6 +98,9 @@ The parent is an organization of the account's own list, and the call refuses wh
 | 409 | `space.deleted` | the parent is deleted |
 | 409 | `space.not_accepted` | a join or an invite to the parent is not accepted yet |
 | 409 | `space.parent_invalid` | the parent is not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space |
+| 403 | `space.parent_permission_denied` | the row of the parent shows the account's role below writer: `ownRole` is `reader` |
+
+Nothing is created on any of them.
 
 ```json
 {"error": {"code": "space.parent_invalid", "message": "the parent is not an organization: only a space of type any.organization has child spaces", "details": {"parentSpaceId": "bafyrei…"}}}
@@ -105,7 +108,7 @@ The parent is an organization of the account's own list, and the call refuses wh
 
 A parent whose row has no `type` yet, a joined space this account has opened on no device, is not judged by the create: the coordinator refuses the child when it is first pushed, with `refusal: "parent_invalid"`.
 
-The caller's role in the parent is not checked by the create. Read it from the parent's `SpaceInfo.ownRole` and offer the action to a `writer`, an `admin` or the `owner`.
+A row with no role yet is not judged either: `ownRole` reads `none` until this device has loaded the parent. The coordinator checks the role when the child is first pushed. Read the role from the parent's `SpaceInfo.ownRole` and offer the action to a `writer`, an `admin` or the `owner`.
 
 ## A refused child
 

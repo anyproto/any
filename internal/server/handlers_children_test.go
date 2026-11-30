@@ -274,6 +274,22 @@ func TestServer_ChildSpace_Create(t *testing.T) {
 	}
 }
 
+// A child is not created under a parent whose row shows the account's
+// role below writer: 403 with the parent named as the request did. The
+// error is shaped as the SDK returns it.
+func TestSpaceCreateChild_RoleBelowWriter(t *testing.T) {
+	err := fmt.Errorf("spaceimpl: CreateChild: role %s in parent %q: %w", space.PermissionReader, "p1", space.ErrParentPermissionDenied)
+	code, env := mapError(t, func(c echo.Context) error {
+		return spaceErrorDetails(c, err, map[string]any{"parentSpaceId": "p1"})
+	})
+	if code != http.StatusForbidden || env.Error.Code != "space.parent_permission_denied" {
+		t.Errorf("%d %s, want 403 space.parent_permission_denied", code, env.Error.Code)
+	}
+	if d := env.Error.Details; d["parentSpaceId"] != "p1" || d["spaceId"] != nil {
+		t.Errorf("details %v, want the id as parentSpaceId alone", d)
+	}
+}
+
 // POST /v1/spaces refuses anySpaceType together with parentSpaceId and
 // creates no space; an organization takes one, and its children are
 // created without.

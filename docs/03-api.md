@@ -1166,18 +1166,23 @@ refuses what that list already shows, and names the parent in
 | deleted | `409 space.deleted` |
 | a join or an invite not accepted yet | `409 space.not_accepted` |
 | not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space | `409 space.parent_invalid` |
+| the row shows the account's role below writer: `ownRole` is `reader` | `403 space.parent_permission_denied` |
+
+Nothing is created on any of them.
 
 A parent whose row has no type yet is not judged here: the coordinator
 refuses a child of a space that is not an organization when the child
 is first pushed (`refusal: "parent_invalid"`).
 
-The caller's role in the parent is not checked here. The coordinator
-checks it when the child is first pushed: the account must then be a
-writer, an admin or the owner of the parent, and the parent's owner
-below its child-spaces limit. Read the role from the parent's
-`SpaceInfo.ownRole` to decide whether to offer the action. A child of a
-parent the account owns, for example one created offline right after
-it, is pushed once a node holds the parent.
+A row with no role yet is not judged either: `ownRole` reads `none`
+until this device has loaded the parent, and stays `none` on a device
+that does not store it. The coordinator checks the role when the child
+is first pushed: the account must then be a writer, an admin or the
+owner of the parent, and the parent's owner below its child-spaces
+limit. Offer the action when the parent's `SpaceInfo.ownRole` is
+`writer`, `admin` or `owner`. A child of a parent the account owns, or
+of one this device does not store, is pushed once a node holds the
+parent: at once when one holds it already.
 
 **The parent link.** `SpaceInfo.parentSpaceId` is the parent of a child
 space, as the signed space header names it. It never changes. It is
