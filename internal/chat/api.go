@@ -150,16 +150,25 @@ func Edit(ctx context.Context, sp space.Space, objectId, msgId, callerId string,
 		Path:  FieldText,
 		Value: opts.Text,
 	}}
-	if opts.Attachments != nil {
-		if len(opts.Attachments) == 0 {
-			ops = append(ops, space.Op{Type: space.OpUnset, Path: FieldAttachments})
-		} else {
-			ops = append(ops, space.Op{
-				Type:  space.OpSet,
-				Path:  FieldAttachments,
-				Value: attachmentsPayload(opts.Attachments),
-			})
-		}
+	switch {
+	case opts.Attachments != nil && len(opts.Attachments) == 0:
+		ops = append(ops, space.Op{Type: space.OpUnset, Path: FieldAttachments})
+	case opts.Attachments != nil:
+		ops = append(ops, space.Op{
+			Type:  space.OpSet,
+			Path:  FieldAttachments,
+			Value: attachmentsPayload(opts.Attachments),
+		})
+	case opts.Text == "":
+		// Re-write the kept attachments with the empty text. Every edit
+		// writes text, so this change then wins both paths or neither,
+		// and a concurrent edit removing them can't leave the message
+		// with neither.
+		ops = append(ops, space.Op{
+			Type:  space.OpSet,
+			Path:  FieldAttachments,
+			Value: rec.Get(FieldAttachments),
+		})
 	}
 	res, err := sp.Modify(ctx, space.ModifyBatch{
 		ObjectId: objectId,

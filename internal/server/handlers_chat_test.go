@@ -918,6 +918,21 @@ func TestServer_Chat_EditAttachments(t *testing.T) {
 		if msg.Text != "" || len(msg.Attachments) != 2 {
 			t.Errorf("got %+v", msg)
 		}
+		// The kept attachments are re-written in the same change, so a
+		// concurrent edit removing them can't win one path but not both.
+		body, _ := json.Marshal(map[string]any{"objectId": objectId, "dataset": "chat_messages", "filter": map[string]any{"id": id}})
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+spaceId+"/query", string(body))
+		var qr struct {
+			Records []struct {
+				Ver map[string]any `json:"_ver"`
+			} `json:"records"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &qr); err != nil || len(qr.Records) != 1 {
+			t.Fatalf("query: %d %s", rec.Code, rec.Body.String())
+		}
+		if v := qr.Records[0].Ver; v["text"] == nil || v["attachments"] != v["text"] {
+			t.Errorf("_ver.attachments = %v, _ver.text = %v; want the same change", v["attachments"], v["text"])
+		}
 		patch(id, `{"text":"","attachments":{"c1":{"type":"link","link":"https://example.com/c"}}}`, http.StatusOK)
 		if msg := getChatMsg(t, e, base, id); len(msg.Attachments) != 1 || msg.Attachments["c1"].Type != "link" {
 			t.Errorf("got %+v", msg)
@@ -950,6 +965,12 @@ func TestServer_Chat_EditAttachments(t *testing.T) {
 			t.Errorf("code = %q, want %q", env.Error.Code, api.ErrChatAttachmentsInvalid)
 		}
 		patch(id, `{"text":"x","attachments":{"a1":{"type":"link","link":"https://e","order":1}}}`, http.StatusBadRequest)
+		for _, body := range []string{`{"text":"x","attachments":[]}`, `{"text":"x","attachments":{"a1":{"type":5,"link":"https://e"}}}`} {
+			env := patch(id, body, http.StatusBadRequest)
+			if !strings.Contains(env.Error.Message, "attachments") || strings.Contains(env.Error.Message, "must be a JSON object") {
+				t.Errorf("%s: message %q doesn't name the attachments field", body, env.Error.Message)
+			}
+		}
 	})
 
 	t.Run("null attachments refused", func(t *testing.T) {

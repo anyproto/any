@@ -662,7 +662,8 @@ func deriveModifiedAt(ctx *handler.ChangeCtx, sink *handler.Sink) {
 		return
 	}
 	a := &anyenc.Arena{}
-	sink.Derive(handler.Op{
+	// Once: a change editing text and attachments runs this per op.
+	sink.DeriveOnce(handler.Op{
 		Type:    handler.OpSet,
 		Path:    []string{FieldModifiedAt},
 		Payload: a.NewDateTimeMillis(ctx.Change.Timestamp * 1000),

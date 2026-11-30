@@ -187,15 +187,16 @@ const (
 // normally — `interrupted`, `error`; opaque to the server). v5: the
 // create-only `control` group ({kind, hard?}) — a signal to the agent
 // (`break`), a message that needs no text. v6: the author may $set or
-// $unset `attachments` after create, and an edit may empty `text` while
-// the message keeps an attachment — a v5 handler rejects both.
+// $unset `attachments` after create, and an edit may set an empty
+// `text` — a v5 handler rejects both. The label is opaque, so the SDK
+// carries it without comparing: a v5 peer applies v6 edits partially.
 const dataVersion = "chat_messages-v6"
 
 // handlerVersion is this handler's LOCAL logic version — bumped when a
 // change to the handler makes rows already materialized on disk wrong,
 // so the SDK rebuilds them from the DAG (the SDK's docs/08-versioning.md).
-// It never leaves the device; the wire DataVersion above is what gates
-// peers. v2: the derived createdAt / modifiedAt stamps and the reaction
+// It never leaves the device. The module registers on every
+// controller, so a bump rebuilds every object of every space. v2: the derived createdAt / modifiedAt stamps and the reaction
 // leaves are datetime instants, not epoch numbers.
 const handlerVersion = 2
 

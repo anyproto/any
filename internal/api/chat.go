@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 )
 
 // ChatAttachment is one entry in a message's attachments map. `Type`
@@ -118,6 +120,12 @@ func (m *ChatEditAttachments) UnmarshalJSON(data []byte) error {
 	dec.DisallowUnknownFields()
 	var v map[string]ChatAttachment
 	if err := dec.Decode(&v); err != nil {
+		// The inner decoder doesn't know the field; name it so the bind
+		// error points at `attachments`, not at the whole body.
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			te.Field = strings.TrimSuffix("attachments."+te.Field, ".")
+		}
 		return err
 	}
 	*m = v

@@ -4370,7 +4370,9 @@ edited message keeps an attachment; otherwise `400 chat.text_required`.
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403
 chat.not_author` for non-authors, and `404 chat.not_found` for unknown
-ids. The handler enforces the same rules for peer-originated changes.
+ids. The handler enforces authorship and field shapes on
+peer-originated changes too; the text-or-attachment rule is checked
+where the edit is made.
 
 #### React (toggle)
 
