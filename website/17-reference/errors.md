@@ -112,7 +112,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.already_member` | 409 | a guest token for a space this account already tracks as a member |
 | `space.read_only` | 403 | a guest or reader tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
-| `space.has_children` | 409 | `DELETE` of an organization that still has [child spaces](../collaboration/child-spaces.html); nothing is deleted |
+| `space.has_children` | 409 | `DELETE` of an organization that still has [child spaces](../collaboration/child-spaces.html); nothing is deleted. `details.childSpaceId` names a child that is in the account's own space list, and is absent when the list holds none |
 | `space.parent_not_available` | 409 | the parent of a child space does not exist on the network or is deleted; also the account's own parent while no node holds it yet, and `GET …/children` of a parent whose ACL has not reached the network yet; add, accept, ownership and join on a child while the coordinator cannot read the ACL of its parent |
 | `space.parent_invalid` | 409 | the space named as a parent is not an organization: a space of type `any.space` or of any other type, a child, a derived, a one-to-one or the tech space |
 | `space.parent_permission_denied` | 403 | the network does not accept the operation on the child from this account: its role in the parent is too low, and on an ownership change or a delete it is not the child's own owner either; also an admin of the parent removing an account that is an admin or the owner of the parent |

@@ -111,6 +111,25 @@ func (d *deps) activeSpace(ctx context.Context, spaceId string) (space.SpaceInfo
 	return space.SpaceInfo{}, false
 }
 
+// hasChildrenDetails is the details of 409 space.has_children: the
+// space, and as childSpaceId one child of it that the account's space
+// list holds as a row not deleted. A child the coordinator alone holds
+// is not named: the refusal does not carry it.
+func (d *deps) hasChildrenDetails(ctx context.Context, spaceId string) map[string]any {
+	details := map[string]any{"spaceId": spaceId}
+	infos, err := d.sdk.Spaces().List(ctx)
+	if err != nil {
+		return details
+	}
+	for _, info := range infos {
+		if info.ParentSpaceId == spaceId && info.Status != space.StatusDeleted {
+			details["childSpaceId"] = info.Id
+			break
+		}
+	}
+	return details
+}
+
 func childStatusString(s space.ChildStatus) string {
 	switch s {
 	case space.ChildStatusActive:

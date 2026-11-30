@@ -454,6 +454,14 @@ func TestServer_ChildSpace_DeleteParentAfterChildren(t *testing.T) {
 
 	rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+parent, "")
 	expectError(t, "delete a parent with a child", rec, http.StatusConflict, "space.has_children")
+	// The refusal names the child that stands in the way.
+	var env api.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if d := env.Error.Details; d["spaceId"] != parent || d["childSpaceId"] != child.Id {
+		t.Errorf("delete a parent with a child: details %v, want spaceId %s and childSpaceId %s", d, parent, child.Id)
+	}
 	var got api.SpaceInfo
 	rec = doJSON(t, e, http.MethodGet, "/v1/spaces/"+parent, "")
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Status != api.SpaceStatusActive {
@@ -465,6 +473,39 @@ func TestServer_ChildSpace_DeleteParentAfterChildren(t *testing.T) {
 	}
 	if rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+parent, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete the parent after its child: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// 409 space.has_children names as childSpaceId a child that the
+// account's own list holds as a row not deleted. With none there, the
+// coordinator's refusal for a child the account is no member of or one
+// in deletion, the details are the space alone.
+func TestHasChildrenDetails(t *testing.T) {
+	d, e := newOfflineServer(t)
+	parent := createOrganization(t, e, "parent")
+	createChild(t, e, createOrganization(t, e, "other"), "of another parent")
+	gone := createChild(t, e, parent, "gone")
+	if rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+gone.Id, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete %s: %d %s", gone.Id, rec.Code, rec.Body.String())
+	}
+	refused := fmt.Errorf("spaceimpl: Delete: space %q: %w", parent, space.ErrSpaceHasChildren)
+	answer := func() map[string]any {
+		t.Helper()
+		code, env := mapError(t, func(c echo.Context) error {
+			return spaceErrorDetails(c, refused, d.hasChildrenDetails(c.Request().Context(), parent))
+		})
+		if code != http.StatusConflict || env.Error.Code != "space.has_children" {
+			t.Fatalf("%d %s, want 409 space.has_children", code, env.Error.Code)
+		}
+		return env.Error.Details
+	}
+
+	if got := answer(); len(got) != 1 || got["spaceId"] != parent {
+		t.Errorf("no child in the list: details %v, want the spaceId alone", got)
+	}
+	child := createChild(t, e, parent, "child")
+	if got := answer(); len(got) != 2 || got["spaceId"] != parent || got["childSpaceId"] != child.Id {
+		t.Errorf("a child in the list: details %v, want spaceId %s and childSpaceId %s", got, parent, child.Id)
 	}
 }
 

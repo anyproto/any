@@ -469,7 +469,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Tags		spaces
 // @Param		spaceId	path	string	true	"Space ID"
 // @Success	204
-// @Failure	409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; space.derived_undeletable — a derived space"
+// @Failure	409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
 // @Failure	500	{object}	api.ErrorEnvelope
 // @Router		/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
@@ -480,6 +480,9 @@ func (d *deps) spaceDelete(c echo.Context) error {
 		return spaceError(c, space.ErrIsDerivedSpace, id)
 	}
 	if err := d.sdk.Spaces().Delete(c.Request().Context(), id); err != nil {
+		if errors.Is(err, space.ErrSpaceHasChildren) {
+			return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), id))
+		}
 		return spaceError(c, err, id)
 	}
 	return c.NoContent(http.StatusNoContent)

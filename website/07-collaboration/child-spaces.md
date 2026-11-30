@@ -327,7 +327,7 @@ A child in deletion stays in the list as `deletion_pending` and leaves it when i
 {"error": {"code": "space.has_children", "message": "the space still has child spaces: delete them, then delete the space once its children list is empty", "details": {"spaceId": "bafyrei…"}}}
 ```
 
-That answer is given before anything is written. A child in the account's own space list refuses the delete with no network; otherwise the signed delete is sent on the call path, the call waits for the coordinator at most five seconds, and the coordinator refuses it for a child the account is no member of or one still in deletion.
+That answer is given before anything is written. A child in the account's own space list refuses the delete with no network, and `details.childSpaceId` names it; otherwise the signed delete is sent on the call path, the call waits for the coordinator at most five seconds, and the coordinator refuses it for a child the account is no member of or one still in deletion, naming none.
 
 With no coordinator in reach the delete stays [offline-first](../database/spaces.html): the call answers `204` and the network delete is sent later. If the coordinator then refuses it for children, the deleted row reads `refusal: "has_children"`. The children routes work on such a parent. The server sends the waiting delete again by itself, on every pass of its reconciler and after each accepted `DELETE /v1/children/:childId`; it goes through once the last child is finally deleted, and `refusal` clears.
 

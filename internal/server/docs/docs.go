@@ -8697,7 +8697,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.has_children — the space still has child spaces; space.derived_undeletable — a derived space"
+                        "description": "space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
                     },
                     "500": {
                         "content": {

@@ -784,7 +784,8 @@ its delete is settled before anything is written:
 `409 space.has_children` when a child is left: one of the account's own
 list, or one the coordinator holds, the children the account is no
 member of and the ones still in deletion included. Nothing is changed,
-local or remote. When the coordinator accepts the delete, or does not
+local or remote. `details.childSpaceId` names a child of the account's
+own list when it holds one; the coordinator's refusal names none. When the coordinator accepts the delete, or does not
 settle it in that time, the call does the local half and returns `204`;
 the reconciler sends a delete the coordinator did not take. If the
 coordinator then refuses that deferred delete for children, the deleted
