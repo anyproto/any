@@ -180,6 +180,8 @@ curl -s -X DELETE http://127.0.0.1:2046/v1/account/deletion    # any account rev
 { "state": "active", "fetchedAt": "2026-08-21T09:12:03Z" }
 ```
 
+A [child space](../collaboration/child-spaces.html#a-refused-child) created meanwhile under an organization the account owns is the exception: it reads `refusal: "parent_deleted"` and stays refused after the revert until `POST /v1/spaces/:spaceId/retry-push` on a device that holds it.
+
 After `deleteAt` the coordinator deletes the spaces and the state reads `deleted`. The server then offloads them on every device that still holds them, the devices of other members included. The account's derived spaces and its tech space stay on a device until the host removes the account dir.
 
 `GET /v1/account` carries the state as `deletion`. It is the coordinator's last answer, stored in the device's database: the server reads it at boot, every five minutes, and on a request or a revert. So the route answers offline and never waits for the network. `deletion` is missing while the coordinator has never answered on this device. A change, from this device or another one of the account, publishes a device-scope `account.deletion` [event](../realtime/event-bus.html).

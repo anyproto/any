@@ -643,7 +643,11 @@ request while it is pending. Both answer the deletion state, which
   changes (`409 acl.space_deleted`, § ACL operations) and does not
   register a space the account creates meanwhile, and a sync node
   refuses a pending space it has to load. After a revert a node may
-  take about a minute to serve such a space again.
+  take about a minute to serve such a space again. A child space
+  created meanwhile under an organization the account owns is the
+  exception: it reads `refusal: "parent_deleted"` and stays refused
+  after the revert until `POST /v1/spaces/:spaceId/retry-push` on a
+  device that holds it (§ Child spaces).
 - After `deleteAt` the network deletes the data and the state reads
   `deleted`. The server then offloads those spaces on every device
   that holds them, members' devices included. The account's derived
@@ -1290,10 +1294,15 @@ which only `retry-push` asks about.
 The two refusals for the parent call for different things.
 `parent_not_available` passes when the parent reaches the network: wait,
 or ask at once with `retry-push`. `parent_deleted` does not pass by
-itself: remove the child with `DELETE /v1/spaces/:spaceId`, or keep it
-as a local space. A parent that was deleted before it ever reached the
-network is one the coordinator does not know: its child keeps
-`parent_not_available` until it is removed.
+itself: remove the child with `DELETE /v1/spaces/:spaceId`, keep it as
+a local space, or call `retry-push` once the owner of the parent has
+taken the deletion back. The coordinator gives this answer also while
+the deletion of the parent is pending, where the deletion of its
+owner's account holds it until that account is deleted or the request
+is reverted (§ Account → Deletion): a child refused meanwhile stays
+refused after the revert until `retry-push`. A parent that was deleted
+before it ever reached the network is one the coordinator does not
+know: its child keeps `parent_not_available` until it is removed.
 
 `POST /v1/spaces/:spaceId/retry-push` (`Service.RetryPush`) asks the
 coordinator at once, for a child whose cause is gone. No body. The

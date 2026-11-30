@@ -119,12 +119,12 @@ The network accepts a child when it is first pushed. The coordinator then checks
 | `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent | ask an admin of the parent for the role, then retry |
 | `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children | tell the parent's owner; retry once they have room |
 | `parent_not_available` | the parent is not on the network yet: the coordinator does not know it, or cannot read its ACL | the parent reaching the network; nothing, for a parent that was deleted before it reached the network | wait, or retry to ask at once |
-| `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; a retry, once the owner of the parent has taken its deletion back | delete the child, or keep it as a local space |
+| `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; a retry, once the owner of the parent has taken its deletion back | delete the child, keep it as a local space, or retry once the parent's owner has taken the deletion back |
 | `parent_invalid` | the parent is not an organization | nothing | delete the child, or keep it as a local space |
 
 `refusal` is omitted when nothing is refused. It is synced: every device of the account reads it, also one that holds no copy of the child, and the raw rows of the [space-list stream](../realtime/space-list.html) deliver it being set and cleared.
 
-Each device that holds the child asks again by itself: a minute after a refusal, then after two, four and so on, up to once an hour, and once after a restart. No device asks again by itself after `parent_invalid` or `parent_deleted`. To ask at once:
+Each device that holds the child asks again by itself: a minute after a refusal, then after two, four and so on, up to once an hour, and once after a restart. No device asks again by itself after `parent_invalid` or `parent_deleted`. The coordinator answers `parent_deleted` also while the deletion of the parent is pending, where a [deletion of its owner's account](../auth/accounts.html#deleting-the-account-from-the-network) holds it until that account is deleted or the request is reverted: a child refused meanwhile stays refused after the revert, until a retry. To ask at once:
 
 ```bash
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$CHILD/retry-push
