@@ -66,7 +66,7 @@ Whole-call errors: `400 upsert.requires_user_ids` when the dataset is not declar
 
 ## Concurrency
 
-Upsert is not transactional against concurrent writers. The intended deployment is a single ingest writer per dataset — a scheduled [program](../programs/index.html) or one importer process. Concurrent creates of the same id by *different members* are outside the convergence contract; the same member re-running its own batch is exactly the supported case.
+Upsert is not transactional against concurrent writers. The intended deployment is a single ingest writer per dataset — a scheduled [program](../programs/index.html) or one importer process. Concurrent creates of the same id, by *different members* or by two devices of one account that have not synced, converge only when the dataset declares no write-once field, stamp or author gate. A write-once field keeps, on each device, the value of the create that device applied first, and nothing reports it. One writer re-running its own batch is exactly the supported case.
 
 > **Why it matters.** A hosted backend gives you idempotency through a server that dedupes on your behalf. Here the dedupe is a local diff against the replica you already hold, so an importer that crashes halfway and restarts, or a cron job that runs twice, converges on the same data without a coordination service — and the changes it skips never cost the network anything.
 
