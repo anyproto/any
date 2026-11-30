@@ -5870,8 +5870,9 @@ CORS: a fixed allowlist for the desktop-shell webview origins
 (`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
 origins `http://localhost:5173` / `http://127.0.0.1:5173`), with
 `Content-Type`, `Accept`, `Range` and `X-Any-Control-Token` as allowed
-headers; requests without an Origin header are untouched, and the
-loopback-only listen stays the trust boundary.
+headers, and `Retry-After` exposed to them on a reply; requests without
+an Origin header are untouched, and the loopback-only listen stays the
+trust boundary.
 
 ## Pagination
 
