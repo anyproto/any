@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 
@@ -353,20 +354,17 @@ func (c *SchemaChunker) ChunksSince(ctx context.Context, sp space.Space, objectI
 }
 
 // objectRow reads the object's shared-collection row, tombstones
-// included (nil when the row doesn't exist at all).
+// included (nil when the row doesn't exist at all). One returns a
+// copy: an iterator's Doc is valid only until Close.
 func objectRow(ctx context.Context, sp space.Space, objectId string) (*anyenc.Value, error) {
-	it, err := sp.QueryObjects().
+	row, err := sp.QueryObjects().
 		Filter(query.Key{Path: []string{"id"}, Filter: query.NewComp(query.CompOpEq, objectId)}).
 		Projection(space.ProjectionOpts{IncludeDeleted: true}).
-		Iter(ctx)
-	if err != nil {
-		return nil, err
+		One(ctx)
+	if errors.Is(err, space.ErrNotFound) {
+		return nil, nil
 	}
-	defer it.Close()
-	if !it.Next() {
-		return nil, it.Err()
-	}
-	return it.Doc()
+	return row, err
 }
 
 // fieldValue resolves a mapped field on the record; an empty mapping
