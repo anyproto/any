@@ -816,12 +816,15 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 			<-drained
 			eng.closeResources(lg)
 			releaseDir(eng.dir)
+			// openMu too: openEngine writes d.push under it alone.
 			d.authMu.Lock()
+			d.openMu.Lock()
 			if d.sdk == eng.sdk {
 				d.clearEngineFields()
 			} else if d.push == eng.push {
 				d.push = nil // publishEngine leaves push to openEngine
 			}
+			d.openMu.Unlock()
 			d.authMu.Unlock()
 			// Drop the engine first: the hook may collect its memory.
 			eng = nil

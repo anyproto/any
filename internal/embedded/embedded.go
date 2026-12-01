@@ -39,6 +39,7 @@ import (
 	"runtime/pprof"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
@@ -292,6 +293,9 @@ func Start(opts Options) (string, error) {
 	ready := make(chan string, 1) // delivers the bound addr once
 	runErr := make(chan error, 1) // delivers RunWith's return
 
+	// Read once: a late engine close runs the hook after Start returns.
+	free := freeOSMemory
+	var freed atomic.Bool
 	go func() {
 		defer close(done)
 		err := server.RunWith(ctx, cfg, server.RunOptions{
@@ -299,7 +303,7 @@ func Start(opts Options) (string, error) {
 			ControlToken: strings.TrimSpace(opts.ControlToken),
 			// A closed engine's heap is garbage. A suspended host runs no
 			// GC, so return it to the OS before the host can suspend.
-			EngineClosed: func() { freeOSMemory() },
+			EngineClosed: func() { freed.Store(true); free() },
 		})
 		runErr <- err
 	}()
@@ -319,7 +323,9 @@ func Start(opts Options) (string, error) {
 		// delivered the addr and Start has returned it.)
 		cancel()
 		<-done
-		freeOSMemory() // a failed boot may have opened the SDK
+		if !freed.Load() {
+			free() // a failed boot may have opened the SDK
+		}
 		if err == nil {
 			err = errors.New("server exited without binding")
 		}
@@ -336,10 +342,10 @@ func Start(opts Options) (string, error) {
 // task expiration handler. Either way the handle is cleared so a
 // subsequent Start is clean.
 //
-// The non-graceful path returns while the run goroutine is still
-// draining, so it records that teardown in `stopping`; the next Start
-// waits on it before booting to avoid running two engines against one
-// data dir. Safe to call when no server is running.
+// Either path records the teardown in `stopping` before it clears the
+// handle, so a Start on another thread — during a graceful drain too —
+// waits for it rather than run two engines against one data dir. Safe to
+// call when no server is running.
 func Stop(graceful bool) {
 	handleMu.Lock()
 	h := handle
@@ -348,17 +354,15 @@ func Stop(graceful bool) {
 		handleMu.Unlock()
 		return
 	}
-	if !graceful {
-		stopping = h.done
-		go func() {
-			<-h.done
-			handleMu.Lock()
-			if stopping == h.done {
-				stopping = nil
-			}
-			handleMu.Unlock()
-		}()
-	}
+	stopping = h.done
+	go func() {
+		<-h.done
+		handleMu.Lock()
+		if stopping == h.done {
+			stopping = nil
+		}
+		handleMu.Unlock()
+	}()
 	handleMu.Unlock()
 
 	h.cancel()

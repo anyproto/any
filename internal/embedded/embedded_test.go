@@ -284,7 +284,8 @@ func TestStopAndTrimReturnMemory(t *testing.T) {
 // engine.
 func bootAccount(t *testing.T, addr string) {
 	t.Helper()
-	resp, err := http.Post("http://"+addr+"/v1/auth", "application/json", strings.NewReader("{}"))
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Post("http://"+addr+"/v1/auth", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatalf("POST /v1/auth: %v", err)
 	}
@@ -426,5 +427,48 @@ func TestDumpGoroutines(t *testing.T) {
 	}
 	if err := DumpGoroutines(filepath.Join(t.TempDir(), "missing", "g.txt")); err == nil {
 		t.Fatal("DumpGoroutines into a missing dir: want an error")
+	}
+}
+
+// TestStartWaitsForGracefulStop confirms a Start on another thread waits
+// for a graceful Stop's teardown instead of booting a second engine.
+func TestStartWaitsForGracefulStop(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	done := make(chan struct{})
+	handleMu.Lock()
+	handle = &serverHandle{cancel: func() {}, done: done, addr: "127.0.0.1:1"}
+	handleMu.Unlock()
+	stopped := make(chan struct{})
+	go func() { Stop(true); close(stopped) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		handleMu.Lock()
+		taken := handle == nil && stopping != nil
+		handleMu.Unlock()
+		if taken {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Stop did not take the handle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	started := make(chan error, 1)
+	go func() {
+		_, err := start(t.TempDir(), nodeconfFixture(t))
+		started <- err
+	}()
+	select {
+	case err := <-started:
+		t.Fatalf("Start returned during the graceful drain: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(done)
+	<-stopped
+	if err := <-started; err != nil {
+		t.Fatalf("Start after the drain: %v", err)
 	}
 }
