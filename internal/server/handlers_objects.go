@@ -203,6 +203,7 @@ func (d *deps) objectCreate(c echo.Context) error {
 //	@Param		objectId	path	string	true	"Object ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	410	{object}	api.ErrorEnvelope
