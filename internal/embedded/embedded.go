@@ -14,7 +14,7 @@
 //     against one data dir);
 //   - the GOMEMLIMIT soft cap via debug.SetMemoryLimit (iOS jetsam AND
 //     Android's low-memory killer), and returning freed heap to the OS
-//     after a stop and on Trim;
+//     once an engine closes and on Trim;
 //   - config assembly: config.Defaults() + DataDir + Listen.Addr +
 //     Network.Nodeconf + index policy (Embedder="none": FTS only) +
 //     headless (WebUI.Enabled=false) +
@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -293,11 +294,11 @@ func Start(opts Options) (string, error) {
 		err := server.RunWith(ctx, cfg, server.RunOptions{
 			Ready:        func(addr string) { ready <- addr },
 			ControlToken: strings.TrimSpace(opts.ControlToken),
+			// A closed engine's heap is garbage. A suspended host runs no
+			// GC, so return it to the OS before the host can suspend.
+			EngineClosed: func() { freeOSMemory() },
 		})
 		runErr <- err
-		// The stopped engine's heap is garbage. A suspended host runs no
-		// GC, so return it to the OS before the host can suspend.
-		freeOSMemory()
 	}()
 
 	// Block until the listener binds (success) or boot errors out before
@@ -324,7 +325,7 @@ func Start(opts Options) (string, error) {
 
 // Stop tears down the running server. When graceful, it cancels the run
 // context and waits for RunWith to return (Echo's graceful drain) and for
-// the freed heap to go back to the OS; when
+// the closed engine's heap to go back to the OS; when
 // not graceful, it cancels the context and returns without waiting for a
 // clean drain so the hard-stop path stays bounded for the iOS background-
 // task expiration handler. Either way the handle is cleared so a
@@ -386,12 +387,17 @@ func Address() string {
 }
 
 // Trim returns the heap the server no longer uses to the OS at once. The
-// host calls it on a low-memory warning. It blocks until a full garbage
-// collection ends, so call it off the UI thread. Safe when not running.
+// host calls it on a low-memory warning. It blocks for two garbage
+// collections, so call it off the UI thread. Safe when not running.
 func Trim() { freeOSMemory() }
 
-// freeOSMemory is a var so tests can count the calls.
-var freeOSMemory = debug.FreeOSMemory
+// freeOSMemory is a var so tests can count the calls. Two collections:
+// any-store returns page buffers to a sync.Pool, and the first one only
+// moves the pool into its victim cache.
+var freeOSMemory = func() {
+	runtime.GC()
+	debug.FreeOSMemory()
+}
 
 // Version returns the build-stamped version string ("any <version>
 // (commit <sha>, built <ts>)").

@@ -817,10 +817,16 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 		d.processes().reset()
 		d.bundleResolver().Reset()
 		holdDir(eng.dir)
+		closed := d.engineClosed
 		go func() {
 			<-drained
 			eng.closeResources(lg)
 			releaseDir(eng.dir)
+			// Drop the engine first: the hook may collect its memory.
+			eng = nil
+			if closed != nil {
+				closed()
+			}
 		}()
 	}
 	// Cleared unconditionally so a second teardown (server.Run's
@@ -828,6 +834,9 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	// attaching work to a torn-down engine.
 	d.eng = nil
 	d.shutdownCtx = nil
+	if ok && d.engineClosed != nil {
+		d.engineClosed()
+	}
 }
 
 // holdProcessInterest acquires the standing account-scope interest for

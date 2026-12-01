@@ -110,8 +110,8 @@ func StopNow() {
 }
 
 // Trim returns the heap the server no longer uses to the OS. Call it from
-// ComponentCallbacks2.onTrimMemory, off the main thread: it blocks until a
-// full garbage collection ends. Safe to call when the server is not running.
+// onTrimMemory, off the main thread: it blocks for two garbage collections.
+// Safe to call when the server is not running.
 func Trim() {
 	embedded.Trim()
 }

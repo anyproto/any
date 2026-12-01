@@ -2,7 +2,9 @@ package embedded
 
 import (
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -229,9 +231,9 @@ func TestMemoryLimitApplied(t *testing.T) {
 	}
 }
 
-// TestStopAndTrimReturnMemory confirms a graceful Stop returns the freed
-// heap to the OS before it returns, a hard stop once its teardown ends,
-// and Trim at once, running or not.
+// TestStopAndTrimReturnMemory confirms a graceful Stop returns a booted
+// engine's heap to the OS before it returns, a hard stop once its
+// teardown ends, and Trim at once, running or not.
 func TestStopAndTrimReturnMemory(t *testing.T) {
 	resetState(t)
 	defer resetState(t)
@@ -240,21 +242,29 @@ func TestStopAndTrimReturnMemory(t *testing.T) {
 	orig := freeOSMemory
 	freeOSMemory = func() { calls.Add(1) }
 	t.Cleanup(func() { freeOSMemory = orig })
+	want := func(n int32, after string) {
+		t.Helper()
+		if got := calls.Load(); got != n {
+			t.Fatalf("freed %d times after %s, want %d", got, after, n)
+		}
+	}
 
-	if _, err := start(t.TempDir(), nodeconfFixture(t)); err != nil {
+	addr, err := start(t.TempDir(), nodeconfFixture(t))
+	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if n := calls.Load(); n != 0 {
-		t.Fatalf("freed %d times while running, want 0", n)
-	}
+	Trim()
+	want(1, "Trim while running")
+	bootAccount(t, addr)
+	want(1, "an account boot")
 	Stop(true)
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("freed %d times after a graceful Stop, want 1", n)
-	}
+	want(2, "a graceful Stop")
 
-	if _, err := start(t.TempDir(), nodeconfFixture(t)); err != nil {
+	addr, err = start(t.TempDir(), nodeconfFixture(t))
+	if err != nil {
 		t.Fatalf("second Start: %v", err)
 	}
+	bootAccount(t, addr)
 	handleMu.Lock()
 	done := handle.done
 	handleMu.Unlock()
@@ -264,13 +274,24 @@ func TestStopAndTrimReturnMemory(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("hard stop teardown did not end")
 	}
-	if n := calls.Load(); n != 2 {
-		t.Fatalf("freed %d times after a hard stop, want 2", n)
-	}
+	want(3, "a hard stop")
 
 	Trim()
-	if n := calls.Load(); n != 3 {
-		t.Fatalf("freed %d times after Trim, want 3", n)
+	want(4, "Trim while stopped")
+}
+
+// bootAccount creates an account on the server at addr, which boots its
+// engine.
+func bootAccount(t *testing.T, addr string) {
+	t.Helper()
+	resp, err := http.Post("http://"+addr+"/v1/auth", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatalf("POST /v1/auth: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("POST /v1/auth: %d %s", resp.StatusCode, body)
 	}
 }
 

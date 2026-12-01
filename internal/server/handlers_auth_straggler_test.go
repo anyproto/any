@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,6 +190,51 @@ func waitProcessInterest(t *testing.T, eng *engine) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("process interest never acquired")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// The EngineClosed hook runs once a teardown has closed the engine: at
+// once without a straggler, and only after the straggler leaves when
+// one outlives the teardown deadline.
+func TestTeardown_EngineClosedHook(t *testing.T) {
+	if _, err := config.LoadNodeconf(config.Network{NodeconfPath: stagingPath}); err != nil {
+		t.Skipf("staging config not available: %v", err)
+	}
+	d := newUnauthorizedDeps(t)
+	var calls atomic.Int32
+	d.engineClosed = func() { calls.Add(1) }
+	e := buildEcho(d)
+	lg := logger.NewNamed("test")
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("generate: %d %s", rec.Code, rec.Body.String())
+	}
+	var first api.AuthResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	d.teardownEngine(lg, api.SubscribeClosedDeauthorized)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("hook ran %d times after a clean teardown, want 1", n)
+	}
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/auth", `{"accountId":`+strconv.Quote(first.AccountId)+`}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reboot: %d %s", rec.Code, rec.Body.String())
+	}
+	leave := enterStraggler(t, d)
+	d.teardownEngine(lg, api.SubscribeClosedDeauthorized)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("hook ran %d times while the straggler holds the engine, want 1", n)
+	}
+	leave()
+	deadline := time.Now().Add(30 * time.Second)
+	for calls.Load() != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("hook ran %d times after the straggler left, want 2", calls.Load())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

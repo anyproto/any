@@ -1,9 +1,9 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes five C entry points the Swift
+// the modernc SQLite shim) and exposes six C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibStop, AnyLibStopNow and AnyLibVersion.
+// AnyLibStop, AnyLibStopNow, AnyLibTrim and AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -201,9 +201,10 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 }
 
 // AnyLibStop gracefully stops the engine: it cancels the run context,
-// waits for the graceful drain to complete, and clears the handle. It may
-// block briefly. This is the async-stop path the Swift stop(graceful:)
-// calls.
+// waits for the graceful drain to complete, returns the closed engine's
+// heap to the OS (two garbage collections), and clears the handle. Call it
+// off the main thread. This is the async-stop path the Swift
+// stop(graceful:) calls.
 //
 //export AnyLibStop
 func AnyLibStop() {
@@ -221,9 +222,8 @@ func AnyLibStopNow() {
 }
 
 // AnyLibTrim returns the heap the engine no longer uses to the OS. Call it
-// on UIApplication.didReceiveMemoryWarningNotification, off the main
-// thread: it blocks until a full garbage collection ends. Safe when the
-// engine is not running.
+// on didReceiveMemoryWarningNotification, off the main thread: it blocks
+// for two garbage collections. Safe when the engine is not running.
 //
 //export AnyLibTrim
 func AnyLibTrim() {
