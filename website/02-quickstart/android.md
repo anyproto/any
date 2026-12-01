@@ -32,8 +32,10 @@ The binding is deliberately flat — top-level functions over strings, plus one 
 |----------|---------|
 | `Mobile.startWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken) -> StartResult` | Boot the server. Returns once the listener is bound or the boot failed, and never throws: `code` says which. `mode` `""` (or `"standalone"`) boots the account on disk inside the start. `"managed"` makes the app the owner: the account arrives over `POST /v1/auth` on every launch, keys never touch disk, and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). |
 | `Mobile.address()` | The actually bound `host:port`. Differs from `listenAddr` when you passed `:0`. Empty when not running. |
-| `Mobile.stop()` | Graceful shutdown; waits for the server to exit. Safe when not running. |
+| `Mobile.stop()` | Graceful shutdown; waits for the server to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
 | `Mobile.stopNow()` | Hard stop, returns promptly — for a deadline-bounded teardown. |
+| `Mobile.trim()` | Returns the heap the server no longer uses to the OS. Blocks for two garbage collections; call it off the main thread. |
+| `Mobile.dumpGoroutines(path)` | Writes every goroutine's stack to `path`; throws when the file cannot be written. For a stop that overruns its deadline; needs no listener. |
 | `Mobile.version()` | Build-stamped version string. |
 
 `nodeconfYAML` is the network: pass `""` for the production any-sync network embedded in the AAR, or a nodeconf's YAML text to join another one ([Networks](networks.html)). `pushPeerId` / `pushAddrs` (comma-separated) name the push node; empty strings with an empty `nodeconfYAML` select the production push node; with any other `nodeconfYAML` they turn push off ([Push](../notifications/push.html)). The AAR runs the index with no embedder, so `/search` runs `fts` only.
@@ -61,23 +63,27 @@ Codes `4` and `7` come only from a start that boots an account already on disk; 
 import android.os.Handler
 import android.os.Looper
 import io.anyproto.any.mobile.Mobile
+import java.util.concurrent.Executors
+
+// One thread for every start and stop: a stop always ends before the next start.
+val anyLifecycle = Executors.newSingleThreadExecutor()
 
 class AnyService : Service() {
     override fun onCreate() {
         super.onCreate()
-        Thread {
+        anyLifecycle.execute {
             // "127.0.0.1:0": the OS picks a free port; "" nodeconf and push pair = production; "" mode = standalone
             val res = Mobile.startWithResult(filesDir.absolutePath, "127.0.0.1:0", "", "", "", "", "")
             if (res.code != 0) {
                 // one branch per code above, on the main thread
                 Handler(Looper.getMainLooper()).post { showLaunchError(res.code, res.message) }
-                return@Thread
+                return@execute
             }
             val addr = res.address                                   // e.g. 127.0.0.1:41823
             AnyClient.baseUrl = "http://$addr/v1"
-        }.start()
+        }
     }
-    override fun onDestroy() { Mobile.stop(); super.onDestroy() }
+    override fun onDestroy() { anyLifecycle.execute { Mobile.stop() }; super.onDestroy() }
 }
 ```
 
@@ -118,8 +124,9 @@ Live reads are the same streaming POST as everywhere else — read the response 
 
 ## Lifecycle notes
 
-- **One server per process.** A second start while running answers code `1`; restart on the same data dir is serialized by `stop`.
+- **One server per process.** A second start while running answers code `1`. Run every start and stop on one thread, as the sample does, so a restart waits for the stop before it.
 - **Background limits.** Use `stopNow()` from a deadline-bounded callback; `stop()` drains open streams with a 10 s ceiling.
+- **Memory.** `stop()` returns the server's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `stopNow()`, that happens only when the teardown ends. From `onTrimMemory`, call `trim()` on a worker thread while the server runs.
 - **Push.** Pass the push node to `startWithResult` and cache each space's `SpaceInfo.push` keys in the Keystore so a notification extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 
 > **Why it matters.** The phone holds the whole database. There is no "mobile API" that returns less than the desktop one, no offline cache to invalidate, and no request that fails because the network is down — the app talks to `127.0.0.1` and sync happens whenever it can.

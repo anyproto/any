@@ -164,6 +164,8 @@ type deps struct {
 	// verbs + shutdown); empty on a standalone server, where those
 	// operations are refused by mode instead. See control.go.
 	controlToken string
+	// engineClosed is RunOptions.EngineClosed.
+	engineClosed func()
 	// boundAddr is the listener's resolved address, set before serving
 	// starts; an engine booted afterwards records it beside its pid
 	// file (server.addr) for the CLI.

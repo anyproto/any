@@ -1,9 +1,10 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes five C entry points the Swift
+// the modernc SQLite shim) and exposes seven C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibStop, AnyLibStopNow and AnyLibVersion.
+// AnyLibStop, AnyLibStopNow, AnyLibTrim, AnyLibDumpGoroutines and
+// AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -14,7 +15,7 @@
 // host-idiom adapter: the //export wrappers only marshal C<->Go types and
 // return the core's start codes (embedded.Code), which the Swift side
 // mirrors. The plain Go functions (startEngine / stopEngine /
-// copyBounded) carry the Go side of the bridge and are what the host-build test
+// dumpGoroutines / copyBounded) carry the Go side of the bridge and are what the host-build test
 // suite exercises; the //export wrappers themselves cannot be called from
 // `go test`, and neither can anything typed in terms of C (cgo is not
 // permitted in _test.go). That's why the core below is pure Go and the
@@ -201,9 +202,10 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 }
 
 // AnyLibStop gracefully stops the engine: it cancels the run context,
-// waits for the graceful drain to complete, and clears the handle. It may
-// block briefly. This is the async-stop path the Swift stop(graceful:)
-// calls.
+// waits for the graceful drain to complete, returns the closed engine's
+// heap to the OS (two garbage collections), and clears the handle. Call it
+// off the main thread. This is the async-stop path the Swift
+// stop(graceful:) calls.
 //
 //export AnyLibStop
 func AnyLibStop() {
@@ -218,6 +220,32 @@ func AnyLibStop() {
 //export AnyLibStopNow
 func AnyLibStopNow() {
 	stopEngine(false)
+}
+
+// AnyLibTrim returns the heap the engine no longer uses to the OS. Call it
+// on didReceiveMemoryWarningNotification, off the main thread: it blocks
+// for two garbage collections. Safe when the engine is not running.
+//
+//export AnyLibTrim
+func AnyLibTrim() {
+	embedded.Trim()
+}
+
+// AnyLibDumpGoroutines writes every goroutine's stack to path and returns
+// 0, or 1 when the file cannot be written. Call it when a stop overruns
+// its deadline: it needs no listener.
+//
+//export AnyLibDumpGoroutines
+func AnyLibDumpGoroutines(path *C.char) C.int32_t {
+	return C.int32_t(dumpGoroutines(C.GoString(path)))
+}
+
+// dumpGoroutines is the testable core behind AnyLibDumpGoroutines.
+func dumpGoroutines(path string) int32 {
+	if embedded.DumpGoroutines(path) != nil {
+		return 1
+	}
+	return 0
 }
 
 // AnyLibVersion returns the build-stamped version string of the linked

@@ -32,6 +32,10 @@ type RunOptions struct {
 	// supplies. Empty on a managed server means "mint one and announce
 	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
 	ControlToken string
+	// EngineClosed, if non-nil, runs after each teardown closes an account
+	// engine: maybe with authMu held (auth calls wait for it), after Run
+	// returns, or concurrently with itself. It must not call the server.
+	EngineClosed func()
 }
 
 // Run starts the HTTP server and blocks until ctx is cancelled or
@@ -119,6 +123,7 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		cfg:          cfg,
 		runCtx:       ctx,
 		controlToken: controlToken,
+		engineClosed: opts.EngineClosed,
 	}
 	// Covers every early return past a successful boot (a bind
 	// failure, for one): the engine's goroutines are joined and its

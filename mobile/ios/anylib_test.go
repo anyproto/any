@@ -1,8 +1,8 @@
 package main
 
 // Host-build tests for the c-archive shim. They exercise the plain Go
-// funcs (startEngine / stopEngine / copyBounded) — the
-// //export AnyLibStart/Stop/StopNow/Version wrappers cannot be called
+// funcs (startEngine / stopEngine / dumpGoroutines / copyBounded) — the
+// //export AnyLibStart/Stop/StopNow/Trim/DumpGoroutines/Version wrappers cannot be called
 // from `go test` (that's the accepted seam, exercised by the Swift app),
 // and neither can anything typed in terms of C, since cgo is not
 // permitted in a _test.go file. The package imports "C", but a plain
@@ -283,4 +283,13 @@ func cString(dst []byte) string {
 		return string(dst[:i])
 	}
 	return string(dst)
+}
+
+func TestDumpGoroutines_Codes(t *testing.T) {
+	if code := dumpGoroutines(filepath.Join(t.TempDir(), "g.txt")); code != 0 {
+		t.Fatalf("dump into a temp dir: code %d, want 0", code)
+	}
+	if code := dumpGoroutines(filepath.Join(t.TempDir(), "missing", "g.txt")); code != 1 {
+		t.Fatalf("dump into a missing dir: code %d, want 1", code)
+	}
 }
