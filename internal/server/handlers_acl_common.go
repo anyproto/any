@@ -83,6 +83,10 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, space.ErrNotFound) {
 		return writeError(c, http.StatusNotFound, "members.not_found", err.Error(), details)
 	}
+	if errors.Is(err, space.ErrAclRecordNotFound) {
+		return writeError(c, http.StatusNotFound, "acl.record_not_found",
+			"the space's ACL holds no such record", details)
+	}
 	// The coordinator's own refusal: make-shareable, the precondition
 	// of invite create and direct add, is owner-only.
 	if errors.Is(err, space.ErrCoordinatorForbidden) {
@@ -96,14 +100,19 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusConflict, "acl.space_deleted",
 			"the network refuses ACL changes for this space: it is deleted there, or its owner's account deletion is pending", details)
 	}
+	// Before sdkOpError, which reads the same sentinel on a content
+	// write as space.read_only.
+	if errors.Is(err, space.ErrInsufficientPermissions) {
+		return writeError(c, http.StatusForbidden, "acl.forbidden",
+			"the space's ACL refuses this operation for this account's role", details)
+	}
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "no permissions") || strings.Contains(msg, "permission denied"):
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
 	case strings.Contains(msg, "insufficient permissions"):
+		// STOPGAP: a node's refusal of an ACL record arrives as text.
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
-	case strings.Contains(msg, "no record"):
-		return writeError(c, http.StatusNotFound, "acl.record_not_found", msg, details)
 	}
 	return sdkOpError(c, err, details)
 }

@@ -331,6 +331,15 @@ func modifyResultToAPI(r space.ModifyResult) api.ModifyResult {
 	return out
 }
 
+const readOnlyMessage = "space is read-only for this account (guest access, reader role, or no longer a member)"
+
+// writeRefused reports a synced write this account may not make: the
+// SDK's gate refuses guests and readers, and any-sync's ACL check
+// refuses a member removed from the space.
+func writeRefused(err error) bool {
+	return errors.Is(err, space.ErrReadOnlySpace) || errors.Is(err, space.ErrInsufficientPermissions)
+}
+
 // sdkOpError maps SDK-side errors from object/type/property surfaces to
 // the canonical envelope. Conservative mirror of spaceError until
 // the SDK exports comparable sentinels.
@@ -338,9 +347,8 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
-	if errors.Is(err, space.ErrReadOnlySpace) {
-		return writeError(c, http.StatusForbidden, "space.read_only",
-			"space is read-only for this account (guest access or reader role)", details)
+	if writeRefused(err) {
+		return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage, details)
 	}
 	if resp, done := unsupportedError(c, err, details); done {
 		return resp

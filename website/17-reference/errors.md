@@ -31,7 +31,7 @@ Every error response from the any server — whatever the status code — has th
 |---|---|
 | 400 | validation error on body, path params or query string |
 | 401 | `auth.required` — the server has no account booted yet; `access.signature_rejected` — the invite service refused this account's signature |
-| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest and reader writes (`space.read_only`), ACL roles (`acl.forbidden`), foreign topic namespaces |
+| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), foreign topic namespaces |
 | 404 | target not found (space, object, type, collection, record, version, route) |
 | 405 | the surface is not available on the tech space (`space.unsupported`) |
 | 409 | conflict — duplicate, precondition failed, not converged yet, feature disabled |
@@ -114,7 +114,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
 | `space.already_member` | 409 | a guest token for a space this account already tracks as a member |
-| `space.read_only` | 403 | a guest or reader tried to write |
+| `space.read_only` | 403 | a guest, a reader or a removed member tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
 | `members.not_found` | 404 | unknown member identity in this space |
 | `acl.forbidden` | 403 | the caller's role does not allow this ACL operation (minting an invite is owner-only) |

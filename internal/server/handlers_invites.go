@@ -178,6 +178,7 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 //	@Produce	json
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
+//	@Failure	403		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/guest-key [post]
@@ -210,6 +211,7 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/guest-key [delete]

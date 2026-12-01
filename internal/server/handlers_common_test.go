@@ -92,3 +92,46 @@ func TestOpError_CoordinatorLimitReached(t *testing.T) {
 		}
 	}
 }
+
+// Declining an identity with no pending join request names a record the
+// ACL does not hold: a 404, not a server fault.
+func TestAclOpError_RecordNotFound(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	err := fmt.Errorf("decline: %w", space.ErrAclRecordNotFound)
+	if werr := aclIdentityOpError(c, err, "identity", map[string]any{"spaceId": "s"}); werr != nil {
+		t.Fatalf("aclIdentityOpError returned %v", werr)
+	}
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+	if got := errEnvCode(t, rec.Body.Bytes()); got != "acl.record_not_found" {
+		t.Errorf("code = %q, want acl.record_not_found", got)
+	}
+}
+
+// any-sync's ACL refuses a write by a member removed from the space:
+// space.read_only on a content route, acl.forbidden on an ACL route.
+func TestOpError_InsufficientPermissions(t *testing.T) {
+	e := echo.New()
+	refusal := fmt.Errorf("modify: %w", space.ErrInsufficientPermissions)
+	for name, tc := range map[string]struct {
+		mapper func(echo.Context, error, map[string]any) error
+		want   string
+	}{
+		"sdkOpError": {sdkOpError, "space.read_only"},
+		"aclOpError": {aclOpError, "acl.forbidden"},
+	} {
+		rec := httptest.NewRecorder()
+		c := e.NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+		if err := tc.mapper(c, refusal, map[string]any{"spaceId": "s"}); err != nil {
+			t.Fatalf("%s returned %v", name, err)
+		}
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403; body=%s", name, rec.Code, rec.Body.String())
+		}
+		if got := errEnvCode(t, rec.Body.Bytes()); got != tc.want {
+			t.Errorf("%s: code = %q, want %s", name, got, tc.want)
+		}
+	}
+}

@@ -203,6 +203,7 @@ func (d *deps) objectCreate(c echo.Context) error {
 //	@Param		objectId	path	string	true	"Object ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	410	{object}	api.ErrorEnvelope
@@ -223,9 +224,8 @@ func (d *deps) objectDelete(c echo.Context) error {
 			return writeError(c, http.StatusConflict, api.ErrObjectDerivedUndeletable,
 				"derived objects are permanent and cannot be deleted", details)
 		}
-		if errors.Is(err, space.ErrReadOnlySpace) {
-			return writeError(c, http.StatusForbidden, "space.read_only",
-				"space is read-only for this account (guest access or reader role)", details)
+		if writeRefused(err) {
+			return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage, details)
 		}
 		if resp, done := unsupportedError(c, err, details); done {
 			return resp

@@ -489,13 +489,17 @@ func TestChildSlot_QueryPreemptsQueuedDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	order := make(chan string, 2)
+	var released sync.WaitGroup
+	released.Add(2)
 	go func() {
+		defer released.Done()
 		_ = s.acquire(ctx, false)
 		order <- "doc"
 		s.release(false)
 	}()
 	time.Sleep(50 * time.Millisecond) // let the doc waiter park
 	go func() {
+		defer released.Done()
 		_ = s.acquire(ctx, true)
 		order <- "query"
 		s.release(true)
@@ -512,6 +516,7 @@ func TestChildSlot_QueryPreemptsQueuedDocs(t *testing.T) {
 	if second := <-order; second != "doc" {
 		t.Fatalf("second served %q, want doc", second)
 	}
+	released.Wait() // each waiter reports its turn before it releases
 	if !s.tryAcquire() {
 		t.Fatal("slot not free after both released")
 	}
