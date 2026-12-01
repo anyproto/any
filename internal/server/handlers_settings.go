@@ -26,7 +26,7 @@ import (
 //
 // Reads are passthrough: SpaceInfo.settings on GET /v1/spaces[/:id],
 // or the raw rows from POST /v1/spaces/query[/subscribe] for live
-// cross-device updates.
+// cross-device updates. The raw rows' settings also hold anySpaceType.
 //
 //	@Summary	Patch the account-private per-space settings
 //	@Tags		spaces
@@ -49,7 +49,7 @@ func (d *deps) spaceSettingsPatch(c echo.Context) error {
 	}
 	// Mirror the SDK's SettingsOps rules at the boundary so violations
 	// come back as clean 400s instead of stringly 500s: single-level
-	// keys, scalar values, no set/unset overlap.
+	// keys other than anySpaceType, scalar values, no set/unset overlap.
 	for key, val := range req.Set {
 		if msg := settingsKeyProblem(key); msg != "" {
 			return writeError(c, http.StatusBadRequest, "request.invalid_field",
@@ -87,12 +87,20 @@ func (d *deps) spaceSettingsPatch(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// settingsKeyAnySpaceType is the key of `settings` that holds
+// SpaceInfo.AnySpaceType. It is not a setting.
+const settingsKeyAnySpaceType = "anySpaceType"
+
 // settingsKeyProblem enforces the v1 key shape (non-empty, dot-free —
-// a dotted key would silently become a deeper path in the CRDT).
-// Returns the rejection message, or "" when the key is valid.
+// a dotted key would silently become a deeper path in the CRDT) and
+// refuses settingsKeyAnySpaceType. Returns the rejection message, or
+// "" when the key is valid.
 func settingsKeyProblem(key string) string {
 	if key == "" {
 		return "settings keys must be non-empty"
+	}
+	if key == settingsKeyAnySpaceType {
+		return "anySpaceType is not a setting"
 	}
 	if strings.ContainsRune(key, '.') {
 		return "settings keys must be single-level (no dots)"

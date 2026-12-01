@@ -131,13 +131,14 @@ func buildEcho(d *deps) *echo.Echo {
 	// whole lifetime and never a nil sdk. Without one, every /v1 route
 	// except the meta set and the /v1/auth routes rejects with 401
 	// auth.required — 503 auth.login_pending while the engine is a
-	// login waiting for its first sync. Group middleware applies to
-	// routes registered after Use — keep this above the route
-	// registrations.
+	// login waiting for its first sync, which serves only the revert
+	// of a pending deletion. Group middleware applies to routes
+	// registered after Use — keep this above the route registrations.
 	//
 	// The exempt routes run OUTSIDE the gate on purpose: /v1/auth and
 	// /v1/shutdown are the ones that initiate a teardown, and a
-	// teardown waits for the gate to drain.
+	// teardown waits for the gate to drain. A waiting login's revert
+	// runs outside it too: there is no live engine to gate.
 	v1.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			switch c.Path() {
@@ -184,6 +185,12 @@ func buildEcho(d *deps) *echo.Echo {
 				return next(c)
 			}
 			if d.login.Load() != nil {
+				// The one account route a waiting login serves: a node
+				// may refuse an account whose deletion is pending, and
+				// then the login cannot end before the revert.
+				if c.Path() == "/v1/account/deletion" && c.Request().Method == http.MethodDelete {
+					return d.accountDeletionRevertWaiting(c)
+				}
 				return writeError(c, http.StatusServiceUnavailable, "auth.login_pending",
 					"the account is logging in: the server waits for its first sync from a sync node or another device of the account — poll GET /v1/auth", nil)
 			}

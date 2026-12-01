@@ -68,8 +68,9 @@ arrives over `POST /v1/auth` on every boot, the device key is cached
 per account), and prints its control token as the second stdout line
 (`CONTROL_TOKEN <hex>`). Driving one from the CLI needs that token —
 `--control-token` / `ANY_CONTROL_TOKEN` — on `auth login`, `auth
-logout` and `auth login --replace` (switch to another account in
-place). A standalone server refuses `auth logout` and `--replace`.
+logout`, `auth login --replace` (switch to another account in
+place), `account delete` and `account revert-deletion`. A standalone
+server refuses `auth logout` and `--replace`.
 
 Prefer `ANY_CONTROL_TOKEN` over `--control-token`: a flag value is
 visible in the process list, and it never appears in `--help` output
@@ -97,7 +98,13 @@ any account icon [-o PATH]                          # GET /v1/account/icon (byte
 any account delete-icon                             # DELETE /v1/account/icon
 any account redeem <code>                           # POST /v1/account/access-code
 any account limits                                  # GET /v1/account/limits
+any account delete --yes                            # POST /v1/account/deletion (deletes the account from the network)
+any account revert-deletion                         # DELETE /v1/account/deletion
 ```
+
+`delete` and `revert-deletion` wait for the reply 75 seconds, or
+`--timeout` when that is longer: the server answers within about a
+minute.
 
 ### Identities (account-global directory)
 
@@ -144,8 +151,6 @@ any space update <spaceId> [--name ...] [--description ...] [--icon-cid CID]   #
 any space settings <spaceId> [--set k=v]... [--set-bool k=true|false]... [--set-num k=N]... [--unset k]...
 any space delete <spaceId> --yes                    # delete a space (irreversible)
 any space sync   <spaceId>                          # force a head-sync round now
-any space derived                                   # list well-known derived spaces (name, spaceId, created)
-any space derived open <name>                       # open one this device holds (creates none)
 any space query      [--filter JSON] [--sort ...] [--limit N] [--offset N] [--total] [--projection ...] [--dataset spaces|profile]
 any space subscribe  [same flags]                   # windowed space-list SSE
 any datasets [<spaceId>]                            # dataset schemas (JSON Schema + x-scope)
@@ -201,10 +206,6 @@ head-sync (diff) round and blocks until it completes (printing nothing
 on success). Use it to converge on demand instead of waiting for the
 periodic headsync timer.
 
-`any space derived` is the registry of well-known derived spaces,
-resolved by name; `open` opens one this device holds and creates none
-(`docs/03-api.md` § Spaces → Derived spaces).
-
 `any space update` uses cobra's `Changed` semantics: a flag left unset
 leaves the field as-is, a flag set to an empty string clears it.
 
@@ -215,11 +216,12 @@ writes the member-replicated name/description/icon). Values are
 scalars: `--set` takes the value as a bare string; `--set-bool` /
 `--set-num` are the typed variants (explicit flags, no literal
 sniffing — the string `"true"` stays writable). All four flags repeat;
-keys are single-level (no dots). Push reads `notifyMode`
+keys are single-level (no dots) and not `anySpaceType`. Push reads `notifyMode`
 (`all | mentions | none`) from here — e.g.
 `any space settings $SPID --set notifyMode=mentions`. Read the object
 back off `any space get` (`settings` field) or the raw
-`any space query` rows. See `docs/20-push.md` § Settings.
+`any space query` rows, where it also holds `anySpaceType`. See
+`docs/20-push.md` § Settings.
 
 `any space delete` wraps `DELETE /v1/spaces/:id` (`Service.Delete`). It
 is irreversible, so it refuses to run without `--yes`. Deletion is

@@ -20,7 +20,7 @@ Agent config — what programs read through `config.get` — lives in the workin
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `addr` | string | `http://127.0.0.1:7001` | the any server base URL |
-| `[agent].space` | string | `bao` | working space — chat, memory, `agent_config`, user-authored skills and programs. A name in the server's [derived-spaces](../collaboration/derived-spaces.html) registry (`bao`) resolves to the account's derived space; any other name is looked up, and created on a miss |
+| `[agent].space` | string | `bao` | working space — chat, memory, `agent_config`, user-authored skills and programs. `bao` is the account's [agent space](../database/spaces.html#the-accounts-agent-space), the row with `anySpaceType: "bao"`; any other value is looked up by name or id. The runtime creates no space |
 | `[agent].name` | string | `bao` | the `agent.name` the agent signs its chat messages with |
 | `[agent].control_port` | u16 | `7010` | loopback control API port |
 | `[overlays].<alias>` | string \| `{space, invite?}` | — | named module sources; values are STRICTLY space ids, never names. `agent` is the shipped programs + skills repo |

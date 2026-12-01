@@ -139,6 +139,29 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.AccountDeletion": {
+                "description": "Deletion is the account's deletion state on the network; omitted\nwhile the network has never answered on this device. A sync\nnode may refuse an account whose deletion is pending, so a\nwaiting login serves DELETE /v1/account/deletion.",
+                "properties": {
+                    "deleteAt": {
+                        "description": "DeleteAt is when the network deletes the account's data. Set\nwhile state is pending.",
+                        "type": "string"
+                    },
+                    "fetchedAt": {
+                        "description": "FetchedAt is when the network gave this answer.",
+                        "type": "string"
+                    },
+                    "state": {
+                        "description": "State: active — no deletion is requested; pending — requested\nand revertible until deleteAt; deleted — the network has deleted\nthe account's data.",
+                        "enum": [
+                            "active",
+                            "pending",
+                            "deleted"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "api.AccountDiscoveryStatus": {
                 "description": "Account is the account-level discovery record (pkarr).",
                 "properties": {
@@ -205,6 +228,9 @@ const docTemplate = `{
             },
             "api.AccountResponse": {
                 "properties": {
+                    "deletion": {
+                        "$ref": "#/components/schemas/api.AccountDeletion"
+                    },
                     "id": {
                         "type": "string"
                     },
@@ -1542,35 +1568,6 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
-            "api.DerivedSpaceInfo": {
-                "properties": {
-                    "created": {
-                        "type": "boolean"
-                    },
-                    "name": {
-                        "type": "string"
-                    },
-                    "spaceId": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "string"
-                    }
-                },
-                "type": "object"
-            },
-            "api.DerivedSpaceListResponse": {
-                "properties": {
-                    "spaces": {
-                        "items": {
-                            "$ref": "#/components/schemas/api.DerivedSpaceInfo"
-                        },
-                        "type": "array",
-                        "uniqueItems": false
-                    }
-                },
-                "type": "object"
-            },
             "api.DeviceActivateRequest": {
                 "properties": {
                     "app": {
@@ -2686,6 +2683,9 @@ const docTemplate = `{
                         "description": "AccountId is the account being logged in.",
                         "type": "string"
                     },
+                    "deletion": {
+                        "$ref": "#/components/schemas/api.AccountDeletion"
+                    },
                     "globalPeers": {
                         "type": "integer"
                     },
@@ -3617,7 +3617,7 @@ const docTemplate = `{
                     },
                     "filter": {
                         "additionalProperties": {},
-                        "description": "Filter keeps only hits whose host object matches this condition,\nin the /objects/query filter grammar verbatim (any.type,\nany.collections, \u003cownerId\u003e.\u003cpropId\u003e, modifiedAt, …), in every mode — like Require /\nExclude. The object's live row is checked, so a property write is\nhonored at once. Limit still counts matching records. An object\nwith no row never matches.",
+                        "description": "Filter keeps only hits whose host object matches this condition,\nin the /objects/query filter grammar verbatim (any.type,\nany.collections, \u003cownerId\u003e.\u003cpropId\u003e, modifiedAt, …), in every mode — like Require /\nExclude. The object's live row is checked, so a property write is\nhonored at once. Limit still counts matching records. An object\nwith no row never matches. null and {} mean no filter.",
                         "type": "object"
                     },
                     "limit": {
@@ -4649,6 +4649,106 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Redeem an alpha invite code",
+                "tags": [
+                    "account"
+                ]
+            }
+        },
+        "/account/deletion": {
+            "delete": {
+                "description": "Cancels a pending deletion: the account's spaces return to active on the network. Also answers while a login waits for its first sync: a sync node may refuse an account whose deletion is pending, and the revert needs only the account key. A managed server requires the control token.",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Revert a pending deletion of the account",
+                "tags": [
+                    "account"
+                ]
+            },
+            "post": {
+                "description": "Asks the network to delete the account: every space the account owns enters pending deletion until deleteAt, and the network may stop syncing them. Revertible with DELETE /v1/account/deletion until then. Nothing changes on the device. A managed server requires the control token.",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Request deletion of the account from the network",
                 "tags": [
                     "account"
                 ]
@@ -7773,6 +7873,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.derived_exists — the account holds a derived space for this anySpaceType"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -7785,97 +7895,6 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Create a space",
-                "tags": [
-                    "spaces"
-                ]
-            }
-        },
-        "/spaces/derived": {
-            "get": {
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.DerivedSpaceListResponse"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "summary": "List well-known derived spaces",
-                "tags": [
-                    "spaces"
-                ]
-            }
-        },
-        "/spaces/derived/{name}": {
-            "post": {
-                "parameters": [
-                    {
-                        "description": "Registry name (e.g. bao)",
-                        "in": "path",
-                        "name": "name",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.SpaceInfo"
-                                }
-                            }
-                        },
-                        "description": "OK"
-                    },
-                    "404": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Conflict"
-                    },
-                    "500": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Internal Server Error"
-                    }
-                },
-                "summary": "Open a well-known derived space this device holds",
                 "tags": [
                     "spaces"
                 ]

@@ -88,6 +88,11 @@ Panics are converted to `500 internal` with a generic message.
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |
 | `account.icon_too_large` | 413 | the avatar upload is over 1 MiB |
 | `account.icon_not_image` | 415 | the avatar upload is not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image by signature (SVG refused) |
+| `account.deletion_pending` | 409 | `POST /v1/account/deletion` while a deletion is already pending |
+| `account.deletion_not_pending` | 409 | `DELETE /v1/account/deletion` with no deletion pending |
+| `account.deleted` | 409 | a deletion request or revert once the network has deleted the account's data |
+| `account.not_on_network` | 409 | a deletion request or revert for an account the network has never registered |
+| `account.network_unavailable` | 503 | the network did not complete a deletion request or revert |
 | `access.disabled` | 409 | `POST /v1/account/access-code` with no `access.redeemUrl` configured |
 | `access.request_rejected` | 400 | the invite service refused the request (`details.code`) |
 | `access.signature_rejected` | 401 | the invite service could not verify this account's signature |
@@ -104,8 +109,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.not_accepted` | 409 | join pending approval; space not materialized |
 | `space.deleted` | 409 | the row is a tombstone; a declined or withdrawn join is re-requestable via `POST /v1/spaces/join` |
 | `space.join_not_pending` | 409 | `POST …/acl/cancel-join` with nothing to withdraw: the row is not `joining`, or the owner already accepted (the row settles to `active` on its own) |
-| `space.derived_unknown` | 404 | name outside the derived-spaces registry |
-| `space.derived_not_created` | 404 | this device holds no row for that derived space; none is created |
+| `space.derived_exists` | 409 | create with an `anySpaceType` the account's derived space serves, on a device that holds that space; `details.spaceId` names it |
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
@@ -116,6 +120,7 @@ Panics are converted to `500 internal` with a generic message.
 | `acl.forbidden` | 403 | the caller's role does not allow this ACL operation (minting an invite is owner-only) |
 | `acl.limit_reached` | 409 | the coordinator refuses for the space owner's plan: shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key) |
 | `acl.record_not_found` | 404 | the ACL record named (a join request) does not exist |
+| `acl.space_deleted` | 409 | the network refuses an ACL change for a space it holds as deleted or in pending deletion: its owner [requested the deletion of their account](../auth/accounts.html#deleting-the-account-from-the-network), or the space is deleted on the network |
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
 | `invite.not_found` | 404 | unknown invite record |
 | `invite.duplicate` | 409 | an invite already exists for this space |
@@ -144,7 +149,7 @@ Panics are converted to `500 internal` with a generic message.
 
 | Code | Status | Meaning |
 |---|---|---|
-| `dataset.unknown` | 400 | a record write names a storage collection the space does not serve as a records dataset (a module's own is never upsertable); a read of an unknown dataset answers `200 {"records": []}` |
+| `dataset.unknown` | 400 | a record write names a storage collection the space does not serve as a records dataset (a module's own is never upsertable); a per-object read (`…/query[/subscribe]`, `…/aggregate`) on an object the space has names a storage collection the space does not have |
 | `dataset.not_declared` | 400 | a write into a storage collection the object's type does not declare — set the declaring type first (collections declare no datasets); also a property value written under an owner the object does not have — set that type or file that collection first |
 | `dataset.not_shared` | 400 | a read across objects (`…/datasets/query[/subscribe]`, `…/datasets/aggregate`) names a dataset that is not declared `shared`, or one the space does not hold (`details.dataset`); read it per object through `…/query` |
 | `dataset.undeletable` | 409 | a record delete (`delete-records`, or a delete op in `modify`) on a dataset declared `deleteBy: none` (`details.dataset`, `details.objectId`): the dataset refuses record deletes; nothing was written and every record stays live |

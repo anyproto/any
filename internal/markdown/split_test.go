@@ -271,6 +271,7 @@ func TestSplitJoin_RoundTripFuzz(t *testing.T) {
 		"", "alpha", "# heading", "- item", "1. one", "> quote",
 		"```go\nfunc x() {}\n```", "| a | b |", "<div>x</div>",
 		"first line\nsecond line", "---", "- [ ] todo",
+		"x\n<u>a</u>", "x\n<https://example.com>", "- -\n  <u>b</u>",
 	}
 	rng := rand.New(rand.NewSource(164))
 	for i := 0; i < 5000; i++ {
@@ -352,4 +353,49 @@ func residueShape(existing []existingBlock) bool {
 	}
 	_, ok := frontMatterEnd(splitLines(Join(rendered)))
 	return ok
+}
+
+func TestSplit_ParagraphInterruptHTML(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"x\n<u>a</u>\n", []string{"x\n<u>a</u>"}},
+		{"x\n<https://example.com>\n", []string{"x\n<https://example.com>"}},
+		{"x\n<span class=\"a\">b</span>\n", []string{"x\n<span class=\"a\">b</span>"}},
+		{"x\n</u> y\n", []string{"x\n</u> y"}},
+		{"x\n<divider>\n", []string{"x\n<divider>"}},
+		{"x\n<div>\n", []string{"x", "<div>"}},
+		{"x\n<DIV class=\"a\">\n", []string{"x", "<DIV class=\"a\">"}},
+		{"x\n</table>\n", []string{"x", "</table>"}},
+		{"x\n<hr/>\n", []string{"x", "<hr/>"}},
+		{"x\n<pre>\n", []string{"x", "<pre>"}},
+		{"x\n<!-- c -->\n", []string{"x", "<!-- c -->"}},
+		{"x\n<!DOCTYPE html>\n", []string{"x", "<!DOCTYPE html>"}},
+		{"x\n<![CDATA[a]]>\n", []string{"x", "<![CDATA[a]]>"}},
+		{"x\n<?php ?>\n", []string{"x", "<?php ?>"}},
+		{"x\n<!-- any:a -->\ny\n<!-- /any:a -->\n", []string{"x", "<!-- any:a -->\ny\n<!-- /any:a -->"}},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, Split(c.in), "%q", c.in)
+	}
+}
+
+func TestSplit_DividerBeforeHTML(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"a\n\n---\n<u>b</u>\n", []string{"a", "---", "<u>b</u>"}},
+		{"***\n<img src=x>\n", []string{"***", "<img src=x>"}},
+		{"___\n<https://example.com>\n", []string{"___", "<https://example.com>"}},
+		{"---\n<div>\n", []string{"---", "<div>"}},
+		{"---\nfoo\n<u>b</u>\n", []string{"---\nfoo\n<u>b</u>"}},
+		{"- -\n  <u>b</u>\n", []string{"- -\n  <u>b</u>"}},
+		{"* * *\n<b>x</b>\n", []string{"* * *", "<b>x</b>"}},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, Split(c.in), "%q", c.in)
+		assert.Equal(t, c.want, Split(Join(Split(c.in))), "round-trip %q", c.in)
+	}
 }

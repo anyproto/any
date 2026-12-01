@@ -67,14 +67,15 @@ type SpaceRegisterIncomingRequest struct {
 // for the account's agent space. It is the account's own: synced
 // across its devices with the space list, readable before the space
 // has loaded, and never visible to the space's other members. Set at
-// POST /v1/spaces. Omitted on a space the account gave no use.
+// POST /v1/spaces; the server writes it on the account's derived
+// agent space. Omitted on a space the account gave no use.
 //
 // Settings is the account-private, client-owned per-space settings
 // object (free-form keys, scalar values — numbers surface as JSON
 // numbers/float64). Written per key via
 // PATCH /v1/spaces/:spaceId/settings; synced across the account's own
 // devices through the tech space, never visible to other members.
-// Omitted when never written.
+// anySpaceType is never among its keys. Omitted when it holds no key.
 //
 // Push is the space's push-notification key material (see
 // docs/20-push.md § Receiver-side keys), mirrored from ACL state so a
@@ -104,26 +105,6 @@ type SpaceInfo struct {
 	// them with 409 space.derived_undeletable. Absent on created /
 	// joined / 1-1 spaces.
 	Derived bool `json:"derived,omitempty"`
-}
-
-// DerivedSpaceInfo is one row of GET /v1/spaces/derived — a registry
-// entry resolved against the account: the deterministic spaceId the
-// entry derives to, and whether this device holds a usable row of the
-// space (written here, or received from another of the account's
-// devices). Nothing is created; POST /v1/spaces/derived/:name opens a
-// space that has a row. Status is the raw row status when a row exists
-// (omitted otherwise); a "deleted" row — wedged before the permanence
-// guard existed — reports created=false and is not opened.
-type DerivedSpaceInfo struct {
-	Name    string `json:"name"`
-	SpaceId string `json:"spaceId"`
-	Created bool   `json:"created"`
-	Status  string `json:"status,omitempty"`
-}
-
-// DerivedSpaceListResponse is the body of GET /v1/spaces/derived.
-type DerivedSpaceListResponse struct {
-	Spaces []DerivedSpaceInfo `json:"spaces"`
 }
 
 // SpacePushKeys is the per-space key material a push RECEIVER caches —
@@ -164,10 +145,11 @@ type SpaceUpdateRequest struct {
 // account-private `settings` object on the space's tech-space row
 // (deliberately separate from PATCH /v1/spaces/:spaceId, which writes
 // the member-replicated name/description/icon). Keys are the caller's
-// vocabulary: non-empty, dot-free (single level under `settings`).
-// Values are scalars — string, number, or bool. At least one set or
-// unset entry is required; a key may not appear in both. Works on any
-// row the account knows, deleted/tombstoned included.
+// vocabulary: non-empty, dot-free (single level under `settings`),
+// and not anySpaceType. Values are scalars — string, number, or bool.
+// At least one set or unset entry is required; a key may not appear in
+// both. Works on any row the account knows, deleted/tombstoned
+// included.
 type SpaceSettingsPatchRequest struct {
 	Set   map[string]any `json:"set,omitempty"`
 	Unset []string       `json:"unset,omitempty"`

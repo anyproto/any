@@ -92,8 +92,7 @@ space.already_member             # 409 — POST /v1/spaces/join for a space this
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
 space.read_only                  # 403 — synced write into a space this account cannot write (guest access or reader role)
-space.derived_unknown            # 404 — POST /v1/spaces/derived/:name outside the embedded registry
-space.derived_not_created        # 404 — POST /v1/spaces/derived/:name on a device that holds no row for that derived space; none is created
+space.derived_exists             # 409 — POST /v1/spaces with an anySpaceType the account's derived space serves, on a device that holds that space; details.spaceId names it
 space.derived_undeletable        # 409 — DELETE on a derived space; derived spaces are permanent
 space.derived_unshareable        # 409 — invite create, guest key or direct add on a derived space; a derived space belongs to its account alone
 space.unsupported                # 405 — the route is not available on the tech space (allowed there: bundles, type reads and dataset declarations on bundle roots, records on bundle roots, GET space, sync-status, debug)
@@ -102,6 +101,7 @@ members.not_found                # 404 — the member a members / ACL operation 
 acl.forbidden                    # 403 — the ACL refuses the operation for this account's permissions, or the coordinator refuses it (make-shareable on invite create is owner-only)
 acl.limit_reached                # 409 — the coordinator refuses an ACL operation for the space owner's plan, whoever calls: the owner's shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key). One code for both limits; GET /v1/account/limits reads the shared-spaces limit
 acl.record_not_found             # 404 — the ACL record the operation names does not exist
+acl.space_deleted                # 409 — the network refuses an ACL change for a space it holds as deleted or in pending deletion: the space's owner requested the deletion of their account (POST /v1/account/deletion), or the space is deleted on the network
 invite.invalid                   # 400 — invite token malformed or not decodable as an invite
 invite.duplicate                 # 409 — POST …/invites while an invite already exists
 invite.not_found                 # 404 — GET …/invites/:recordId for an unknown record
@@ -112,6 +112,11 @@ identity.icon_not_found          # 404 — GET /v1/identities/:identity/icon: id
 account.icon_not_found           # 404 — GET /v1/account/icon with no avatar set
 account.icon_too_large           # 413 — PUT /v1/account/icon body over the 1 MiB avatar cap
 account.icon_not_image           # 415 — PUT /v1/account/icon whose bytes are not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image (by signature; SVG refused)
+account.deletion_pending         # 409 — POST /v1/account/deletion while a deletion is already pending
+account.deletion_not_pending     # 409 — DELETE /v1/account/deletion with no deletion pending
+account.deleted                  # 409 — POST or DELETE /v1/account/deletion once the network has deleted the account's data
+account.not_on_network           # 409 — POST or DELETE /v1/account/deletion for an account the network has never registered
+account.network_unavailable      # 503 — POST or DELETE /v1/account/deletion: the network did not complete the call
 
 bundle.not_found                 # 404 — no live install for the bundle id in this space (on DELETE …/bundles/:bundleId: no row for the id; a dead winner's row still gets its losers swept, 204)
 bundle.not_ready                 # 409 — the winner's tree (or the registry) has not reached this device yet, incl. a tree the SDK does not hold at all right after a join; retry
@@ -128,7 +133,7 @@ object.derived_undeletable       # 409 — DELETE on a derived object (a bundle 
 object.id_required               # 400 — the object id in the path, body or query string is a serialized nil ("None", "null", "undefined", …): the caller's id variable was unset; never a store lookup failure
 object.ambiguous_id              # 409 — a short object id matches several objects in the space (details.shortId, details.candidates: at most 10 `{id, name}`); nothing is executed, retry with a longer id (03-api.md § Object ids)
 
-dataset.unknown                  # 400 — a record write (modify / delete-records / upsert) names a storage collection the space does not serve as a records dataset (details.dataset): no part declares it, or it is a module's storage collection (chat_messages, editor_blocks — written through the module's routes, never upsertable). A read of an unknown dataset answers 200 {"records": []}
+dataset.unknown                  # 400 — a record write (modify / delete-records / upsert) names a storage collection the space does not serve as a records dataset (details.dataset): no part declares it, or it is a module's storage collection (chat_messages, editor_blocks — written through the module's routes, never upsertable). Also a per-object read (POST …/query[/subscribe], …/aggregate), on an object the space has, of a storage collection the space does not have (details.dataset, details.objectId): 03-api.md § Data plane
 dataset.not_declared             # 400 — a write into a storage collection the object's type does not declare (details.dataset, details.objectId): the space serves it, but no part of the object's type owns it — set that type first (a definition object owns its own datasets); no write sets one; also a property value written under an owner the object does not have — neither its type nor a collection it is filed under (the message names the owner and the object's current type and collections)
 dataset.not_shared               # 400 — a read across objects (POST …/datasets/query[/subscribe], …/datasets/aggregate) names a dataset that is not declared `shared`, or one the space does not hold (details.dataset); read it per object through POST …/query
 dataset.undeletable              # 409 — a record delete (POST …/delete-records, or a delete op in POST …/modify) on a dataset declared `deleteBy: none` (details.dataset, details.objectId): the dataset refuses record deletes; nothing was written and every record stays live. A module dataset (editor, chat) cannot declare the policy: `409 dataset.module_owned`
