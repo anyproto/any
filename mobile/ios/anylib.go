@@ -220,6 +220,16 @@ func AnyLibStopNow() {
 	stopEngine(false)
 }
 
+// AnyLibTrim returns the heap the engine no longer uses to the OS. Call it
+// on UIApplication.didReceiveMemoryWarningNotification, off the main
+// thread: it blocks until a full garbage collection ends. Safe when the
+// engine is not running.
+//
+//export AnyLibTrim
+func AnyLibTrim() {
+	embedded.Trim()
+}
+
 // AnyLibVersion returns the build-stamped version string of the linked
 // archive ("any <version> (commit <sha>, built <ts>)"), so the host can
 // report which one it is actually running.

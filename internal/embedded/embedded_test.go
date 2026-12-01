@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,6 +226,51 @@ func TestMemoryLimitApplied(t *testing.T) {
 
 	if got := debug.SetMemoryLimit(-1); got != gomemlimitBytes {
 		t.Fatalf("GOMEMLIMIT = %d after Start, want %d (2 GiB)", got, gomemlimitBytes)
+	}
+}
+
+// TestStopAndTrimReturnMemory confirms a graceful Stop returns the freed
+// heap to the OS before it returns, a hard stop once its teardown ends,
+// and Trim at once, running or not.
+func TestStopAndTrimReturnMemory(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	var calls atomic.Int32
+	orig := freeOSMemory
+	freeOSMemory = func() { calls.Add(1) }
+	t.Cleanup(func() { freeOSMemory = orig })
+
+	if _, err := start(t.TempDir(), nodeconfFixture(t)); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("freed %d times while running, want 0", n)
+	}
+	Stop(true)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("freed %d times after a graceful Stop, want 1", n)
+	}
+
+	if _, err := start(t.TempDir(), nodeconfFixture(t)); err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	handleMu.Lock()
+	done := handle.done
+	handleMu.Unlock()
+	StopNow()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("hard stop teardown did not end")
+	}
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("freed %d times after a hard stop, want 2", n)
+	}
+
+	Trim()
+	if n := calls.Load(); n != 3 {
+		t.Fatalf("freed %d times after Trim, want 3", n)
 	}
 }
 

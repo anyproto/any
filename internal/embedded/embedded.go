@@ -13,7 +13,8 @@
 //     (otherwise a background->foreground restart could run two engines
 //     against one data dir);
 //   - the GOMEMLIMIT soft cap via debug.SetMemoryLimit (iOS jetsam AND
-//     Android's low-memory killer);
+//     Android's low-memory killer), and returning freed heap to the OS
+//     after a stop and on Trim;
 //   - config assembly: config.Defaults() + DataDir + Listen.Addr +
 //     Network.Nodeconf + index policy (Embedder="none": FTS only) +
 //     headless (WebUI.Enabled=false) +
@@ -294,6 +295,9 @@ func Start(opts Options) (string, error) {
 			ControlToken: strings.TrimSpace(opts.ControlToken),
 		})
 		runErr <- err
+		// The stopped engine's heap is garbage. A suspended host runs no
+		// GC, so return it to the OS before the host can suspend.
+		freeOSMemory()
 	}()
 
 	// Block until the listener binds (success) or boot errors out before
@@ -319,7 +323,8 @@ func Start(opts Options) (string, error) {
 }
 
 // Stop tears down the running server. When graceful, it cancels the run
-// context and waits for RunWith to return (Echo's graceful drain); when
+// context and waits for RunWith to return (Echo's graceful drain) and for
+// the freed heap to go back to the OS; when
 // not graceful, it cancels the context and returns without waiting for a
 // clean drain so the hard-stop path stays bounded for the iOS background-
 // task expiration handler. Either way the handle is cleared so a
@@ -379,6 +384,14 @@ func Address() string {
 	}
 	return handle.addr
 }
+
+// Trim returns the heap the server no longer uses to the OS at once. The
+// host calls it on a low-memory warning. It blocks until a full garbage
+// collection ends, so call it off the UI thread. Safe when not running.
+func Trim() { freeOSMemory() }
+
+// freeOSMemory is a var so tests can count the calls.
+var freeOSMemory = debug.FreeOSMemory
 
 // Version returns the build-stamped version string ("any <version>
 // (commit <sha>, built <ts>)").

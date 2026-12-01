@@ -109,6 +109,13 @@ func StopNow() {
 	embedded.StopNow()
 }
 
+// Trim returns the heap the server no longer uses to the OS. Call it from
+// ComponentCallbacks2.onTrimMemory, off the main thread: it blocks until a
+// full garbage collection ends. Safe to call when the server is not running.
+func Trim() {
+	embedded.Trim()
+}
+
 // Address returns the actually-bound listen address (host:port). Differs
 // from the listenAddr passed to Start when ":0" was used and the OS picked
 // a port. Empty when the server is not running.

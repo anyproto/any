@@ -34,6 +34,7 @@ The binding is deliberately flat — top-level functions over strings, plus one 
 | `Mobile.address()` | The actually bound `host:port`. Differs from `listenAddr` when you passed `:0`. Empty when not running. |
 | `Mobile.stop()` | Graceful shutdown; waits for the server to exit. Safe when not running. |
 | `Mobile.stopNow()` | Hard stop, returns promptly — for a deadline-bounded teardown. |
+| `Mobile.trim()` | Returns the heap the server no longer uses to the OS. Blocks for a full garbage collection; call it off the main thread. |
 | `Mobile.version()` | Build-stamped version string. |
 
 `nodeconfYAML` is the network: pass `""` for the production any-sync network embedded in the AAR, or a nodeconf's YAML text to join another one ([Networks](networks.html)). `pushPeerId` / `pushAddrs` (comma-separated) name the push node; empty strings with an empty `nodeconfYAML` select the production push node; with any other `nodeconfYAML` they turn push off ([Push](../notifications/push.html)). The AAR runs the index with no embedder, so `/search` runs `fts` only.
@@ -120,6 +121,7 @@ Live reads are the same streaming POST as everywhere else — read the response 
 
 - **One server per process.** A second start while running answers code `1`; restart on the same data dir is serialized by `stop`.
 - **Background limits.** Use `stopNow()` from a deadline-bounded callback; `stop()` drains open streams with a 10 s ceiling.
+- **Memory.** A stop returns the server's heap to the OS. Call `trim()` from `onTrimMemory` while it runs.
 - **Push.** Pass the push node to `startWithResult` and cache each space's `SpaceInfo.push` keys in the Keystore so a notification extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 
 > **Why it matters.** The phone holds the whole database. There is no "mobile API" that returns less than the desktop one, no offline cache to invalidate, and no request that fails because the network is down — the app talks to `127.0.0.1` and sync happens whenever it can.

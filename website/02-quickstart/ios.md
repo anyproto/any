@@ -19,7 +19,7 @@ Unzip and add `any.xcframework` to your target as an embedded binary. The archiv
 
 ## The surface
 
-The header exposes five functions. Strings are C strings:
+The header exposes six functions. Strings are C strings:
 
 | Function | Purpose |
 |----------|---------|
@@ -27,6 +27,7 @@ The header exposes five functions. Strings are C strings:
 | `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
 | `AnyLibStop()` | Graceful shutdown; waits for the engine to exit. Safe when not running. |
 | `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
+| `AnyLibTrim()` | Returns the heap the engine no longer uses to the OS. Blocks for a full garbage collection; call it off the main thread. |
 | `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
 
 `AnyLibStart` hands back a struct, by value, with everything you need to react:
@@ -143,6 +144,7 @@ for try await line in bytes.lines { /* accumulate until "" then dispatch on even
 
 - **One instance per process.** A second `AnyLibStart` while running fails; stop first.
 - **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler; `AnyLibStop()` drains open streams with a 10 s ceiling.
+- **Memory.** A stop returns the engine's heap to the OS. Call `AnyLibTrim()` on `didReceiveMemoryWarningNotification` while it runs.
 - **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 
 > **Why it matters.** The app is not a client of a remote database — it *is* the database. Every screen reads local, indexed rows; the network is only ever the thing that brings other people's changes in.
