@@ -1,9 +1,10 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes six C entry points the Swift
+// the modernc SQLite shim) and exposes seven C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibStop, AnyLibStopNow, AnyLibTrim and AnyLibVersion.
+// AnyLibStop, AnyLibStopNow, AnyLibTrim, AnyLibDumpGoroutines and
+// AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -228,6 +229,23 @@ func AnyLibStopNow() {
 //export AnyLibTrim
 func AnyLibTrim() {
 	embedded.Trim()
+}
+
+// AnyLibDumpGoroutines writes every goroutine's stack to path and returns
+// 0, or 1 when the file cannot be written. Call it when a stop overruns
+// its deadline: it needs no listener.
+//
+//export AnyLibDumpGoroutines
+func AnyLibDumpGoroutines(path *C.char) C.int32_t {
+	return C.int32_t(dumpGoroutines(C.GoString(path)))
+}
+
+// dumpGoroutines is the testable core behind AnyLibDumpGoroutines.
+func dumpGoroutines(path string) int32 {
+	if embedded.DumpGoroutines(path) != nil {
+		return 1
+	}
+	return 0
 }
 
 // AnyLibVersion returns the build-stamped version string of the linked

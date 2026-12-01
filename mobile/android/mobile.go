@@ -116,6 +116,12 @@ func Trim() {
 	embedded.Trim()
 }
 
+// DumpGoroutines writes every goroutine's stack to path, replacing the file.
+// Call it when a stop overruns its deadline: it needs no listener.
+func DumpGoroutines(path string) error {
+	return embedded.DumpGoroutines(path)
+}
+
 // Address returns the actually-bound listen address (host:port). Differs
 // from the listenAddr passed to Start when ":0" was used and the OS picked
 // a port. Empty when the server is not running.

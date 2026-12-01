@@ -19,7 +19,7 @@ Unzip and add `any.xcframework` to your target as an embedded binary. The archiv
 
 ## The surface
 
-The header exposes six functions. Strings are C strings:
+The header exposes seven functions. Strings are C strings:
 
 | Function | Purpose |
 |----------|---------|
@@ -28,6 +28,7 @@ The header exposes six functions. Strings are C strings:
 | `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
 | `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
 | `AnyLibTrim()` | Returns the heap the engine no longer uses to the OS. Blocks for two garbage collections; call it off the main thread. |
+| `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
 | `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
 
 `AnyLibStart` hands back a struct, by value, with everything you need to react:

@@ -32,8 +32,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/debug"
+	"runtime/pprof"
 	"strings"
 	"sync"
 
@@ -397,6 +399,21 @@ func Trim() { freeOSMemory() }
 var freeOSMemory = func() {
 	runtime.GC()
 	debug.FreeOSMemory()
+}
+
+// DumpGoroutines writes every goroutine's stack to path, replacing the
+// file. The host calls it when a stop overruns its deadline; it needs no
+// listener.
+func DumpGoroutines(path string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := pprof.Lookup("goroutine").WriteTo(f, 2); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // Version returns the build-stamped version string ("any <version>
