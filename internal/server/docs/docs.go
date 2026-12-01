@@ -991,8 +991,17 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.ChatEditAttachments": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/api.ChatAttachment"
+                },
+                "type": "object"
+            },
             "api.ChatEditRequest": {
                 "properties": {
+                    "attachments": {
+                        "$ref": "#/components/schemas/api.ChatEditAttachments"
+                    },
                     "text": {
                         "type": "string"
                     }
@@ -12800,13 +12809,13 @@ const docTemplate = `{
                                     {
                                         "$ref": "#/components/schemas/api.ChatEditRequest",
                                         "summary": "body",
-                                        "description": "New text"
+                                        "description": "New text and, optionally, the new attachments"
                                     }
                                 ]
                             }
                         }
                     },
-                    "description": "New text",
+                    "description": "New text and, optionally, the new attachments",
                     "required": true
                 },
                 "responses": {

@@ -4148,7 +4148,7 @@ the DELETE clears them, in the same change as the membership op
 | Method | Path                                                                     | Purpose                  |
 |--------|--------------------------------------------------------------------------|--------------------------|
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages`                         | send a message           |
-| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message text    |
+| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message         |
 | DELETE | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | delete own message       |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/reactions/:emoji` | toggle own reaction      |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/read-all`                         | mark everything read     |
@@ -4299,9 +4299,10 @@ devices. Filterable like any field: `{"filter":{"unread":true}}`.
 which is second-resolution — display-only. A message edited within
 the second it was sent carries equal stamps, so an "edited" marker
 comes from `_ver`, not the clock: `_ver.text != _ver.id` means the
-text changed after creation (`_ver.id` is the creation marker, set
-once; `_ver.<path>` advances with every write to that path). `text`
-is markdown; rendering is the client's.
+message was edited after creation, since every edit writes `text`
+(`_ver.id` is the creation marker, set once; `_ver.<path>` advances
+with every write to that path). `text` is markdown; rendering is the
+client's.
 
 `mentions` is server-DERIVED (`x-scope` derived) — never accepted from
 a client: the send route has no such field and a direct `$set` via
@@ -4348,14 +4349,14 @@ an agent subscribed to `chat_messages` ignores its own messages
 (`agent` present) and only responds to human ones (`agent` absent).
 Omitted from responses when unset.
 
-`attachments` is an optional, create-only map keyed by short opaque
+`attachments` is an optional map keyed by short opaque
 ids (1–64 chars, `[A-Za-z0-9_-]+`); each entry is `{type, link}`, both
 required. `type` (≤ 64 bytes) is an open enum — known values are
 `"link"` and `"image"`; clients fall back to rendering `link` as a
 plain anchor for unknown types rather than dropping the entry. `link`
 is ≤ 2 KiB. Up to 32 attachments per message; violations are
-`400 chat.attachments_invalid`. Immutable post-create — the handler
-rejects $set on the attachments path.
+`400 chat.attachments_invalid`. The author can replace the whole map
+on edit (§ Edit / delete); a single entry is never patched in place.
 
 `context` is the sender's view at send time — the page on screen when
 they hit send: `spaceId` (required), `objectId` (the open object /
@@ -4438,8 +4439,14 @@ each page client-side for oldest-at-top display. See `08-clients.md`
 
 #### Edit / delete (own only)
 
-`PATCH .../chat/messages/:msgId` body `{ "text": "..." }` replaces the
-text (required, non-empty, ≤ 32 KiB) and bumps `modifiedAt`.
+`PATCH .../chat/messages/:msgId` body `{ "text": "...", "attachments"?: {...} }`
+replaces the text (required, ≤ 32 KiB) and bumps `modifiedAt`.
+`attachments`, when present, replaces the whole map with the same rules
+as send (`400 chat.attachments_invalid`); `{}` removes every
+attachment; absent keeps them (an empty `text` re-writes them as the
+server last read them); `null` is refused. Text and attachments land
+in one change. `text` may be empty only while the edited message keeps
+an attachment; otherwise `400 chat.text_required`.
 `DELETE .../chat/messages/:msgId` tombstones the record. Both return
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403

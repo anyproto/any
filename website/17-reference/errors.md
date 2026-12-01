@@ -197,7 +197,7 @@ Panics are converted to `500 internal` with a generic message.
 
 | Code | Status | Meaning |
 |---|---|---|
-| `chat.text_required` | 400 | no text, attachments or control |
+| `chat.text_required` | 400 | send with no text, attachments or control; edit without `text`, or leaving neither text nor attachments |
 | `chat.text_too_long` | 400 | text over 32 KiB (`details.max_bytes`, `got_bytes`) |
 | `chat.reply_id_invalid` | 400 | `replyToMessageId` over 256 bytes |
 | `chat.agent_invalid` | 400 | malformed `agent` group |

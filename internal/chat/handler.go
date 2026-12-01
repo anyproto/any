@@ -90,19 +90,27 @@ func (messagesHandler) BeforeCreate(ctx *handler.ChangeCtx, rec *handler.RecordC
 // BeforeModify gates per-op edits. Path allow-list:
 //
 //   - text                                — $set, by author only,
-//     bumps modifiedAt
+//     bumps modifiedAt; empty only beside a non-empty attachments $set
+//   - attachments                         — $set (whole map) or $unset,
+//     by author only, bumps modifiedAt; only beside a text $set, a
+//     non-empty one for $unset
 //   - reactions.<emoji>.<creator>         — $set (add) or $unset
 //     (remove), only on the
 //     caller's own slot
+//
+// The text and attachments rules read only this change's ops, never
+// Before: both fields are mutable.
 //
 // Anything else (including direct writes to creator, createdAt,
 // modifiedAt, replyToMessageId, _ver.*, _deletedAt) drops the op.
 // Other ops in the same RecordChange still apply — per-op rejection
 // is the SDK's contract here.
-func (messagesHandler) BeforeModify(ctx *handler.ChangeCtx, _ *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
+func (messagesHandler) BeforeModify(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
 	switch {
 	case isTextEdit(op):
-		return validateTextEdit(ctx, op, sink)
+		return validateTextEdit(ctx, rec, op, sink)
+	case isAttachmentsEdit(op):
+		return validateAttachmentsEdit(ctx, rec, op, sink)
 	case isReactionToggle(op):
 		return validateReactionToggle(ctx, op, sink)
 	default:
@@ -173,7 +181,7 @@ func validateCreatePayload(payload *anyenc.Value) error {
 				return
 			}
 		case FieldAttachments:
-			if err := validateAttachments(v); err != nil {
+			if err := validateAttachments(v, rejectCreate); err != nil {
 				visitErr = err
 				return
 			}
@@ -435,15 +443,15 @@ func validateAgent(v *anyenc.Value) error {
 //
 // Open enum on `type` — we don't whitelist "link"/"image" here so new
 // kinds (e.g. "video", "embed") can flow through without a handler
-// bump. Clients render unknown types as plain links per task-chat-
-// attachments.md.
-func validateAttachments(v *anyenc.Value) error {
+// bump; clients render unknown types as plain links. reject builds the
+// error, so create and edit rejections carry their own prefix.
+func validateAttachments(v *anyenc.Value, reject func(string) error) error {
 	if v.Type() != anyenc.TypeObject {
-		return rejectCreate("attachments must be an object")
+		return reject("attachments must be an object")
 	}
 	obj, err := v.Object()
 	if err != nil || obj == nil {
-		return rejectCreate("attachments must be an object")
+		return reject("attachments must be an object")
 	}
 	var (
 		visitErr error
@@ -455,16 +463,16 @@ func validateAttachments(v *anyenc.Value) error {
 		}
 		count++
 		if count > MaxAttachments {
-			visitErr = rejectCreate(fmt.Sprintf("attachments: too many entries (max %d)", MaxAttachments))
+			visitErr = reject(fmt.Sprintf("attachments: too many entries (max %d)", MaxAttachments))
 			return
 		}
 		id := string(rawId)
 		if !ValidAttachmentId(id) {
-			visitErr = rejectCreate("attachments: invalid id (must match [A-Za-z0-9_-]+, ≤ " +
+			visitErr = reject("attachments: invalid id (must match [A-Za-z0-9_-]+, ≤ " +
 				fmt.Sprintf("%d", MaxAttachmentIdBytes) + " bytes): " + id)
 			return
 		}
-		if visitErr = validateAttachmentEntry(id, entry); visitErr != nil {
+		if visitErr = validateAttachmentEntry(id, entry, reject); visitErr != nil {
 			return
 		}
 	})
@@ -472,18 +480,18 @@ func validateAttachments(v *anyenc.Value) error {
 		return visitErr
 	}
 	if count == 0 {
-		return rejectCreate("attachments: must be non-empty when present")
+		return reject("attachments: must be non-empty when present")
 	}
 	return nil
 }
 
-func validateAttachmentEntry(id string, entry *anyenc.Value) error {
+func validateAttachmentEntry(id string, entry *anyenc.Value, reject func(string) error) error {
 	if entry == nil || entry.Type() != anyenc.TypeObject {
-		return rejectCreate("attachments[" + id + "]: must be an object")
+		return reject("attachments[" + id + "]: must be an object")
 	}
 	obj, err := entry.Object()
 	if err != nil || obj == nil {
-		return rejectCreate("attachments[" + id + "]: must be an object")
+		return reject("attachments[" + id + "]: must be an object")
 	}
 	var (
 		visitErr        error
@@ -498,37 +506,37 @@ func validateAttachmentEntry(id string, entry *anyenc.Value) error {
 		case FieldAttachmentType:
 			hasType = true
 			if val.Type() != anyenc.TypeString {
-				visitErr = rejectCreate("attachments[" + id + "].type must be a string")
+				visitErr = reject("attachments[" + id + "].type must be a string")
 				return
 			}
 			t := val.GetStringBytes()
 			if len(t) == 0 {
-				visitErr = rejectCreate("attachments[" + id + "].type required")
+				visitErr = reject("attachments[" + id + "].type required")
 				return
 			}
 			if len(t) > MaxAttachmentTypeBytes {
-				visitErr = rejectCreate(fmt.Sprintf("attachments[%s].type too long (%d > %d bytes)",
+				visitErr = reject(fmt.Sprintf("attachments[%s].type too long (%d > %d bytes)",
 					id, len(t), MaxAttachmentTypeBytes))
 				return
 			}
 		case FieldAttachmentLink:
 			hasLnk = true
 			if val.Type() != anyenc.TypeString {
-				visitErr = rejectCreate("attachments[" + id + "].link must be a string")
+				visitErr = reject("attachments[" + id + "].link must be a string")
 				return
 			}
 			l := val.GetStringBytes()
 			if len(l) == 0 {
-				visitErr = rejectCreate("attachments[" + id + "].link required")
+				visitErr = reject("attachments[" + id + "].link required")
 				return
 			}
 			if len(l) > MaxAttachmentLinkBytes {
-				visitErr = rejectCreate(fmt.Sprintf("attachments[%s].link too long (%d > %d bytes)",
+				visitErr = reject(fmt.Sprintf("attachments[%s].link too long (%d > %d bytes)",
 					id, len(l), MaxAttachmentLinkBytes))
 				return
 			}
 		default:
-			visitErr = rejectCreate("attachments[" + id + "]: unknown field " + key)
+			visitErr = reject("attachments[" + id + "]: unknown field " + key)
 			return
 		}
 	})
@@ -536,10 +544,10 @@ func validateAttachmentEntry(id string, entry *anyenc.Value) error {
 		return visitErr
 	}
 	if !hasType {
-		return rejectCreate("attachments[" + id + "].type required")
+		return reject("attachments[" + id + "].type required")
 	}
 	if !hasLnk {
-		return rejectCreate("attachments[" + id + "].link required")
+		return reject("attachments[" + id + "].link required")
 	}
 	return nil
 }
@@ -603,7 +611,7 @@ func isTextEdit(op *handler.Op) bool {
 		op.Path[0] == FieldText
 }
 
-func validateTextEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink) error {
+func validateTextEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
 	if !isAuthor(ctx) {
 		return rejectOp("not_author")
 	}
@@ -611,20 +619,13 @@ func validateTextEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink
 		return rejectOp("text must be a string")
 	}
 	text := op.Payload.GetStringBytes()
-	if len(text) == 0 {
-		return rejectOp("text required")
+	if len(text) == 0 && !shapeOf(rec).emptyTextOK() {
+		return rejectOp("text required: an empty text needs a non-empty attachments $set in the same change")
 	}
 	if len(text) > MaxTextBytes {
 		return rejectOp(fmt.Sprintf("text too long (%d > %d bytes)", len(text), MaxTextBytes))
 	}
-	if ctx != nil && ctx.Change != nil && ctx.Change.Timestamp > 0 {
-		a := &anyenc.Arena{}
-		sink.Derive(handler.Op{
-			Type:    handler.OpSet,
-			Path:    []string{FieldModifiedAt},
-			Payload: a.NewDateTimeMillis(ctx.Change.Timestamp * 1000),
-		})
-	}
+	deriveModifiedAt(ctx, sink)
 	// Re-derive mentions from the new text. replyToMessageId is
 	// create-only, so the pre-op record is authoritative for the reply
 	// fold-in.
@@ -634,6 +635,116 @@ func validateTextEdit(ctx *handler.ChangeCtx, op *handler.Op, sink *handler.Sink
 	}
 	deriveMentions(ctx, sink, text, replyTo, true)
 	return nil
+}
+
+func isAttachmentsEdit(op *handler.Op) bool {
+	return (op.Type == handler.OpSet || op.Type == handler.OpUnset) &&
+		len(op.Path) == 1 &&
+		op.Path[0] == FieldAttachments
+}
+
+func validateAttachmentsEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, op *handler.Op, sink *handler.Sink) error {
+	if !isAuthor(ctx) {
+		return rejectOp("not_author")
+	}
+	if op.Type == handler.OpSet {
+		if op.Payload == nil {
+			return rejectOp("attachments must be an object")
+		}
+		if err := validateAttachments(op.Payload, rejectOp); err != nil {
+			return err
+		}
+	}
+	s := shapeOf(rec)
+	if !s.textLands() {
+		return rejectOp("attachments edit needs a text $set that lands in the same change")
+	}
+	if op.Type == handler.OpUnset && s.emptyText {
+		return rejectOp("text required: removing the attachments needs a non-empty text")
+	}
+	deriveModifiedAt(ctx, sink)
+	return nil
+}
+
+// writeShape summarises a change's text and attachments writes; both
+// ops' verdicts derive from it. The first write to a path wins, so
+// every write must qualify.
+type writeShape struct {
+	ok        bool // every write is a valid text $set, or a valid non-empty attachments $set or an $unset
+	text      bool
+	emptyText bool
+	atts      bool
+	unsetAtts bool
+}
+
+func shapeOf(rec *handler.RecordChange) writeShape {
+	s := writeShape{ok: true}
+	for _, w := range fieldWrites(rec, FieldText) {
+		s.text = true
+		if w.Type != handler.OpSet || w.Payload == nil || w.Payload.Type() != anyenc.TypeString ||
+			len(w.Payload.GetStringBytes()) > MaxTextBytes {
+			s.ok = false
+		} else if len(w.Payload.GetStringBytes()) == 0 {
+			s.emptyText = true
+		}
+	}
+	for _, w := range fieldWrites(rec, FieldAttachments) {
+		s.atts = true
+		if w.Type == handler.OpUnset {
+			s.unsetAtts = true
+		} else if w.Payload == nil || validateAttachments(w.Payload, rejectOp) != nil {
+			s.ok = false
+		}
+	}
+	return s
+}
+
+// emptyTextOK: every attachments write lands a non-empty map.
+func (s writeShape) emptyTextOK() bool { return s.ok && s.atts && !s.unsetAtts }
+
+// textLands: the change writes text and every text write is accepted.
+func (s writeShape) textLands() bool {
+	return s.ok && s.text && (!s.emptyText || s.emptyTextOK())
+}
+
+// fieldWrites lists rec's ops that write field whole: the single-path
+// form, or a key of the multi-field form (Payload nil for $unset).
+func fieldWrites(rec *handler.RecordChange, field string) []handler.Op {
+	if rec == nil {
+		return nil
+	}
+	var out []handler.Op
+	for i := range rec.Ops {
+		o := &rec.Ops[i]
+		if o.Type != handler.OpSet && o.Type != handler.OpUnset {
+			continue
+		}
+		switch {
+		case len(o.Path) == 1 && o.Path[0] == field:
+			out = append(out, handler.Op{Type: o.Type, Payload: o.Payload})
+		case len(o.Path) == 0 && o.Payload != nil && o.Payload.Type() == anyenc.TypeObject:
+			if v := o.Payload.Get(field); v != nil {
+				if o.Type == handler.OpUnset {
+					v = nil
+				}
+				out = append(out, handler.Op{Type: o.Type, Payload: v})
+			}
+		}
+	}
+	return out
+}
+
+func deriveModifiedAt(ctx *handler.ChangeCtx, sink *handler.Sink) {
+	if ctx == nil || ctx.Change == nil || ctx.Change.Timestamp <= 0 || sink == nil {
+		return
+	}
+	a := &anyenc.Arena{}
+	// Once: a change editing text and attachments runs this per op.
+	sink.DeriveOnce(handler.Op{
+		Type:    handler.OpSet,
+		Path:    []string{FieldModifiedAt},
+		Payload: a.NewDateTimeMillis(ctx.Change.Timestamp * 1000),
+	})
 }
 
 // deriveMentions computes and stamps the derived `mentions` array: the

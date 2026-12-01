@@ -915,8 +915,14 @@ components:
         type:
           type: string
       type: object
+    api.ChatEditAttachments:
+      additionalProperties:
+        $ref: '#/components/schemas/api.ChatAttachment'
+      type: object
     api.ChatEditRequest:
       properties:
+        attachments:
+          $ref: '#/components/schemas/api.ChatEditAttachments'
         text:
           type: string
       type: object
@@ -8502,9 +8508,9 @@ paths:
               oneOf:
               - type: object
               - $ref: '#/components/schemas/api.ChatEditRequest'
-                description: New text
+                description: New text and, optionally, the new attachments
                 summary: body
-        description: New text
+        description: New text and, optionally, the new attachments
         required: true
       responses:
         "200":
