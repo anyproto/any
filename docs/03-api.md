@@ -4364,9 +4364,10 @@ each page client-side for oldest-at-top display. See `08-clients.md`
 replaces the text (required, ≤ 32 KiB) and bumps `modifiedAt`.
 `attachments`, when present, replaces the whole map with the same rules
 as send (`400 chat.attachments_invalid`); `{}` removes every
-attachment; absent leaves them as they are; `null` is refused. Text and
-attachments land in one change. `text` may be empty only while the
-edited message keeps an attachment; otherwise `400 chat.text_required`.
+attachment; absent keeps them (an empty `text` re-writes them as the
+server last read them); `null` is refused. Text and attachments land
+in one change. `text` may be empty only while the edited message keeps
+an attachment; otherwise `400 chat.text_required`.
 `DELETE .../chat/messages/:msgId` tombstones the record. Both return
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403

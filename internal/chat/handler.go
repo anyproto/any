@@ -98,10 +98,8 @@ func (messagesHandler) BeforeCreate(ctx *handler.ChangeCtx, rec *handler.RecordC
 //     (remove), only on the
 //     caller's own slot
 //
-// The text and attachments rules read the change's own ops, never
-// Before: both fields are mutable, so a Before-based verdict would
-// depend on apply order. Every change that could empty one field then
-// fills the other, so no arrival order leaves a message with neither.
+// The text and attachments rules read only this change's ops, never
+// Before: both fields are mutable.
 //
 // Anything else (including direct writes to creator, createdAt,
 // modifiedAt, replyToMessageId, _ver.*, _deletedAt) drops the op.
@@ -445,9 +443,8 @@ func validateAgent(v *anyenc.Value) error {
 //
 // Open enum on `type` — we don't whitelist "link"/"image" here so new
 // kinds (e.g. "video", "embed") can flow through without a handler
-// bump. Clients render unknown types as plain links per task-chat-
-// attachments.md. reject builds the error, so create and edit
-// rejections carry their own prefix.
+// bump; clients render unknown types as plain links. reject builds the
+// error, so create and edit rejections carry their own prefix.
 func validateAttachments(v *anyenc.Value, reject func(string) error) error {
 	if v.Type() != anyenc.TypeObject {
 		return reject("attachments must be an object")
@@ -669,10 +666,9 @@ func validateAttachmentsEdit(ctx *handler.ChangeCtx, rec *handler.RecordChange, 
 	return nil
 }
 
-// writeShape summarises a change's whole-field text and attachments
-// writes. Both ops' verdicts derive from it, so neither lands while
-// the other is refused. Within a change the first write to a path
-// wins, so every write must qualify.
+// writeShape summarises a change's text and attachments writes; both
+// ops' verdicts derive from it. The first write to a path wins, so
+// every write must qualify.
 type writeShape struct {
 	ok        bool // every write is a valid text $set, or a valid non-empty attachments $set or an $unset
 	text      bool
