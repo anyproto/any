@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
@@ -318,6 +319,7 @@ func Start(opts Options) (string, error) {
 		// delivered the addr and Start has returned it.)
 		cancel()
 		<-done
+		freeOSMemory() // a failed boot may have opened the SDK
 		if err == nil {
 			err = errors.New("server exited without binding")
 		}
@@ -327,8 +329,8 @@ func Start(opts Options) (string, error) {
 
 // Stop tears down the running server. When graceful, it cancels the run
 // context and waits for RunWith to return (Echo's graceful drain) and for
-// the closed engine's heap to go back to the OS — unless a request outlives
-// the drain, which delays the close and the free until it leaves; when
+// the closed engine's heap to go back to the OS (later, if a request
+// outlives the drain); when
 // not graceful, it cancels the context and returns without waiting for a
 // clean drain so the hard-stop path stays bounded for the iOS background-
 // task expiration handler. Either way the handle is cleared so a
@@ -403,18 +405,25 @@ var freeOSMemory = func() {
 }
 
 // DumpGoroutines writes every goroutine's stack to path, replacing the
-// file. The host calls it when a stop overruns its deadline; it needs no
-// listener.
+// file only once the dump is complete. The host calls it when a stop
+// overruns its deadline; it needs no listener.
 func DumpGoroutines(path string) error {
-	f, err := os.Create(path)
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
-	if err := pprof.Lookup("goroutine").WriteTo(f, 2); err != nil {
-		_ = f.Close()
-		return err
+	tmp := f.Name()
+	err = pprof.Lookup("goroutine").WriteTo(f, 2)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return f.Close()
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // Version returns the build-stamped version string ("any <version>

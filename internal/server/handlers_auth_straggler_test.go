@@ -240,7 +240,7 @@ func TestTeardown_EngineClosedHook(t *testing.T) {
 	}
 	// The hook runs once d no longer holds the closed engine's parts.
 	d.authMu.Lock()
-	held := d.sdk != nil || d.indexer != nil || d.local != nil || d.account != ""
+	held := d.sdk != nil || d.indexer != nil || d.local != nil || d.account != "" || d.signKey != nil
 	d.authMu.Unlock()
 	if held {
 		t.Fatal("deps still hold the closed engine after the straggler left")

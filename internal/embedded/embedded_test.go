@@ -402,10 +402,15 @@ func TestAssembleConfigPush(t *testing.T) {
 	})
 }
 
-// TestDumpGoroutines confirms the dump holds every goroutine's stack,
-// the caller's included, and that an unwritable path is an error.
+// TestDumpGoroutines confirms the dump replaces an earlier file with
+// every goroutine's stack, the caller's included, leaves no temp file,
+// and that an unwritable path is an error.
 func TestDumpGoroutines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "goroutines.txt")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "goroutines.txt")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := DumpGoroutines(path); err != nil {
 		t.Fatalf("DumpGoroutines: %v", err)
 	}
@@ -415,6 +420,9 @@ func TestDumpGoroutines(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "TestDumpGoroutines") {
 		t.Fatalf("dump lacks the calling goroutine:\n%.500s", raw)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("dir holds %d entries after the dump, want only the dump", len(entries))
 	}
 	if err := DumpGoroutines(filepath.Join(t.TempDir(), "missing", "g.txt")); err == nil {
 		t.Fatal("DumpGoroutines into a missing dir: want an error")

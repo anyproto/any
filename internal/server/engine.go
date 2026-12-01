@@ -805,11 +805,9 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 		d.bundleResolver().Reset()
 		d.clearEngineFields()
 	} else {
-		// A straggler still executes against this engine. Its fields
-		// stay in place until it leaves (unless a publishEngine has
-		// overwritten them) and the resources — including the instance
-		// lock — are released then; a boot of the same account dir
-		// before that is refused as account_in_use through heldDirs.
+		// A straggler still executes against this engine: its fields and
+		// resources (instance lock included) go once it leaves, and heldDirs
+		// refuses a boot of the same account dir until then.
 		lg.Error("engine teardown: in-flight requests did not finish in time; resources are released once they leave")
 		d.processes().reset()
 		d.bundleResolver().Reset()
@@ -821,6 +819,8 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 			d.authMu.Lock()
 			if d.sdk == eng.sdk {
 				d.clearEngineFields()
+			} else if d.push == eng.push {
+				d.push = nil // publishEngine leaves push to openEngine
 			}
 			d.authMu.Unlock()
 			// Drop the engine first: the hook may collect its memory.
@@ -848,6 +848,7 @@ func (d *deps) clearEngineFields() {
 	d.push = nil
 	d.local = nil
 	d.account = ""
+	d.signKey = nil
 	d.derived = nil
 }
 
