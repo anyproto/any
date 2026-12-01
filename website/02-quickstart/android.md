@@ -63,23 +63,27 @@ Codes `4` and `7` come only from a start that boots an account already on disk; 
 import android.os.Handler
 import android.os.Looper
 import io.anyproto.any.mobile.Mobile
+import java.util.concurrent.Executors
+
+// One thread for every start and stop: a stop always ends before the next start.
+val anyLifecycle = Executors.newSingleThreadExecutor()
 
 class AnyService : Service() {
     override fun onCreate() {
         super.onCreate()
-        Thread {
+        anyLifecycle.execute {
             // "127.0.0.1:0": the OS picks a free port; "" nodeconf and push pair = production; "" mode = standalone
             val res = Mobile.startWithResult(filesDir.absolutePath, "127.0.0.1:0", "", "", "", "", "")
             if (res.code != 0) {
                 // one branch per code above, on the main thread
                 Handler(Looper.getMainLooper()).post { showLaunchError(res.code, res.message) }
-                return@Thread
+                return@execute
             }
             val addr = res.address                                   // e.g. 127.0.0.1:41823
             AnyClient.baseUrl = "http://$addr/v1"
-        }.start()
+        }
     }
-    override fun onDestroy() { Thread { Mobile.stop() }.start(); super.onDestroy() }
+    override fun onDestroy() { anyLifecycle.execute { Mobile.stop() }; super.onDestroy() }
 }
 ```
 
@@ -120,7 +124,7 @@ Live reads are the same streaming POST as everywhere else — read the response 
 
 ## Lifecycle notes
 
-- **One server per process.** A second start while running answers code `1`; restart on the same data dir is serialized by `stop`.
+- **One server per process.** A second start while running answers code `1`. Run every start and stop on one thread, as the sample does, so a restart waits for the stop before it.
 - **Background limits.** Use `stopNow()` from a deadline-bounded callback; `stop()` drains open streams with a 10 s ceiling.
 - **Memory.** `stop()` returns the server's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `stopNow()`, that happens only when the teardown ends. From `onTrimMemory`, call `trim()` on a worker thread while the server runs.
 - **Push.** Pass the push node to `startWithResult` and cache each space's `SpaceInfo.push` keys in the Keystore so a notification extension can decrypt while the server is not running ([Push](../notifications/push.html)).

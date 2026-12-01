@@ -1,8 +1,8 @@
 package main
 
 // Host-build tests for the c-archive shim. They exercise the plain Go
-// funcs (startEngine / stopEngine / copyBounded) — the
-// //export AnyLibStart/Stop/StopNow/Trim/Version wrappers cannot be called
+// funcs (startEngine / stopEngine / dumpGoroutines / copyBounded) — the
+// //export AnyLibStart/Stop/StopNow/Trim/DumpGoroutines/Version wrappers cannot be called
 // from `go test` (that's the accepted seam, exercised by the Swift app),
 // and neither can anything typed in terms of C, since cgo is not
 // permitted in a _test.go file. The package imports "C", but a plain

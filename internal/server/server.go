@@ -33,8 +33,8 @@ type RunOptions struct {
 	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
 	ControlToken string
 	// EngineClosed, if non-nil, runs after each teardown closes an account
-	// engine — possibly under the account lock, after Run returns, or
-	// concurrently with itself — so it must not call the server.
+	// engine: maybe with authMu held (auth calls wait for it), after Run
+	// returns, or concurrently with itself. It must not call the server.
 	EngineClosed func()
 }
 

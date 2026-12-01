@@ -9,9 +9,9 @@
 //   - a mutex-guarded, single-server-per-process singleton with a
 //     double-start guard;
 //   - a drain (`stopping`) channel so a fast restart waits for a prior
-//     hard-stop's teardown before re-booting on the same data dir
-//     (otherwise a background->foreground restart could run two engines
-//     against one data dir);
+//     stop's teardown before re-booting on the same data dir (otherwise a
+//     background->foreground restart could run two engines against one
+//     data dir);
 //   - the GOMEMLIMIT soft cap via debug.SetMemoryLimit (iOS jetsam AND
 //     Android's low-memory killer), and returning freed heap to the OS
 //     once an engine closes and on Trim;
@@ -98,11 +98,10 @@ const gomemlimitBytes = 2 << 30 // 2 GiB
 var (
 	handleMu sync.Mutex
 	handle   *serverHandle
-	// stopping is the done channel of a hard-stopped server whose run
-	// goroutine may still be tearing down. StopNow returns before the
-	// drain completes, so the next Start waits on this before booting —
-	// otherwise a fast background->foreground restart could run two
-	// engines against one data dir.
+	// stopping is the done channel of a stopped server whose run goroutine
+	// may still be tearing down — after StopNow, or during a graceful Stop
+	// on another thread. The next Start waits on it, so two engines never
+	// run against one data dir.
 	stopping chan struct{}
 )
 
@@ -268,10 +267,9 @@ func Start(opts Options) (string, error) {
 	prev := stopping
 	handleMu.Unlock()
 
-	// A prior hard stop (StopNow) returns before its run goroutine has
-	// finished tearing down — the engine and SQLite still hold the data
-	// dir. Wait for that teardown before booting a new engine on the same
-	// dir, so a fast restart can't run two engines on one data dir.
+	// A prior stop's teardown may still hold the data dir: StopNow returns
+	// before it ends, and a graceful Stop may run on another thread. Wait
+	// for it, so a fast restart can't run two engines on one data dir.
 	if prev != nil {
 		<-prev
 	}
