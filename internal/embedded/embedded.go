@@ -327,7 +327,8 @@ func Start(opts Options) (string, error) {
 
 // Stop tears down the running server. When graceful, it cancels the run
 // context and waits for RunWith to return (Echo's graceful drain) and for
-// the closed engine's heap to go back to the OS; when
+// the closed engine's heap to go back to the OS — unless a request outlives
+// the drain, which delays the close and the free until it leaves; when
 // not graceful, it cancels the context and returns without waiting for a
 // clean drain so the hard-stop path stays bounded for the iOS background-
 // task expiration handler. Either way the handle is cleared so a

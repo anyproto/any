@@ -95,7 +95,8 @@ func start(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, contr
 	})
 }
 
-// Stop signals graceful shutdown and waits for the server goroutine to exit.
+// Stop signals graceful shutdown, waits for the server to exit and returns
+// its heap to the OS (two garbage collections); call it off the main thread.
 // Safe to call when the server is not running.
 func Stop() error {
 	embedded.Stop(true)

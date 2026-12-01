@@ -145,7 +145,7 @@ for try await line in bytes.lines { /* accumulate until "" then dispatch on even
 
 - **One instance per process.** A second `AnyLibStart` while running fails; stop first.
 - **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler; `AnyLibStop()` drains open streams with a 10 s ceiling.
-- **Memory.** `AnyLibStop()` returns the engine's heap to the OS before it returns; after `AnyLibStopNow()` that happens only when the teardown ends, which a suspension can cut off. Call `AnyLibTrim()` on `didReceiveMemoryWarningNotification` while the engine runs.
+- **Memory.** `AnyLibStop()` returns the engine's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `AnyLibStopNow()`, that happens only when the teardown ends, which a suspension can cut off. Call `AnyLibTrim()` on `didReceiveMemoryWarningNotification` while the engine runs.
 - **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 
 > **Why it matters.** The app is not a client of a remote database — it *is* the database. Every screen reads local, indexed rows; the network is only ever the thing that brings other people's changes in.

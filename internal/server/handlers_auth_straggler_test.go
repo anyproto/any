@@ -197,7 +197,7 @@ func waitProcessInterest(t *testing.T, eng *engine) {
 
 // The EngineClosed hook runs once a teardown has closed the engine: at
 // once without a straggler, and only after the straggler leaves when
-// one outlives the teardown deadline.
+// one outlives the teardown deadline, with deps cleared first.
 func TestTeardown_EngineClosedHook(t *testing.T) {
 	if _, err := config.LoadNodeconf(config.Network{NodeconfPath: stagingPath}); err != nil {
 		t.Skipf("staging config not available: %v", err)
@@ -237,5 +237,12 @@ func TestTeardown_EngineClosedHook(t *testing.T) {
 			t.Fatalf("hook ran %d times after the straggler left, want 2", calls.Load())
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	// The hook runs once d no longer holds the closed engine's parts.
+	d.authMu.Lock()
+	held := d.sdk != nil || d.indexer != nil || d.local != nil || d.account != ""
+	d.authMu.Unlock()
+	if held {
+		t.Fatal("deps still hold the closed engine after the straggler left")
 	}
 }

@@ -32,9 +32,10 @@ type RunOptions struct {
 	// supplies. Empty on a managed server means "mint one and announce
 	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
 	ControlToken string
-	// EngineClosed, if non-nil, runs each time an account engine's
-	// resources are closed: at shutdown, logout and account switch, and
-	// after a close that a straggler delayed past Run's return.
+	// EngineClosed, if non-nil, runs each time a teardown has closed an
+	// account engine (shutdown, logout, switch, a discarded login), a close
+	// a straggler delays included. It may run under the server's account
+	// lock, so it must not call the server.
 	EngineClosed func()
 }
 

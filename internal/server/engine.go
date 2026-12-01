@@ -680,11 +680,13 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 	d.openMu.Unlock()
 
 	lg.Info("discarding a login that waits for its first sync", zap.String("account", eng.account))
+	// eng is not used past the teardown, so its memory can be collected.
+	dir := eng.dir
 	d.teardownEngineLocked(lg, api.SubscribeClosedDeauthorized)
-	if dirHeld(eng.dir) {
+	if dirHeld(dir) {
 		return errAccountHeld
 	}
-	return removeLoginDir(eng.dir)
+	return removeLoginDir(dir)
 }
 
 // loginWait is what GET /v1/auth and health report about a login that
@@ -801,31 +803,30 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 		eng.closeResources(lg)
 		d.processes().reset()
 		d.bundleResolver().Reset()
-		d.sdk = nil
-		d.indexer = nil
-		d.push = nil
-		d.local = nil
-		d.account = ""
-		d.derived = nil
+		d.clearEngineFields()
 	} else {
 		// A straggler still executes against this engine. Its fields
-		// stay in place (the next publishEngine overwrites them) and
-		// the resources — including the instance lock — are released
-		// once it leaves; a boot of the same account dir before that
-		// is refused as account_in_use through heldDirs.
+		// stay in place until it leaves (unless a publishEngine has
+		// overwritten them) and the resources — including the instance
+		// lock — are released then; a boot of the same account dir
+		// before that is refused as account_in_use through heldDirs.
 		lg.Error("engine teardown: in-flight requests did not finish in time; resources are released once they leave")
 		d.processes().reset()
 		d.bundleResolver().Reset()
 		holdDir(eng.dir)
-		closed := d.engineClosed
 		go func() {
 			<-drained
 			eng.closeResources(lg)
 			releaseDir(eng.dir)
+			d.authMu.Lock()
+			if d.sdk == eng.sdk {
+				d.clearEngineFields()
+			}
+			d.authMu.Unlock()
 			// Drop the engine first: the hook may collect its memory.
 			eng = nil
-			if closed != nil {
-				closed()
+			if d.engineClosed != nil {
+				d.engineClosed()
 			}
 		}()
 	}
@@ -837,6 +838,17 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	if ok && d.engineClosed != nil {
 		d.engineClosed()
 	}
+}
+
+// clearEngineFields drops d's references to a closed engine's parts, so
+// nothing on d keeps them in memory. The caller holds authMu.
+func (d *deps) clearEngineFields() {
+	d.sdk = nil
+	d.indexer = nil
+	d.push = nil
+	d.local = nil
+	d.account = ""
+	d.derived = nil
 }
 
 // holdProcessInterest acquires the standing account-scope interest for

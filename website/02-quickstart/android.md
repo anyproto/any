@@ -122,7 +122,7 @@ Live reads are the same streaming POST as everywhere else — read the response 
 
 - **One server per process.** A second start while running answers code `1`; restart on the same data dir is serialized by `stop`.
 - **Background limits.** Use `stopNow()` from a deadline-bounded callback; `stop()` drains open streams with a 10 s ceiling.
-- **Memory.** `stop()` returns the server's heap to the OS before it returns; after `stopNow()` that happens only when the teardown ends. Call `trim()` from `onTrimMemory` while the server runs.
+- **Memory.** `stop()` returns the server's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `stopNow()`, that happens only when the teardown ends. Call `trim()` from `onTrimMemory` while the server runs.
 - **Push.** Pass the push node to `startWithResult` and cache each space's `SpaceInfo.push` keys in the Keystore so a notification extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 
 > **Why it matters.** The phone holds the whole database. There is no "mobile API" that returns less than the desktop one, no offline cache to invalidate, and no request that fails because the network is down — the app talks to `127.0.0.1` and sync happens whenever it can.
