@@ -132,15 +132,20 @@ func (c *Client) FileGet(ctx context.Context, spaceId, fileId string) (*api.File
 	return &out, nil
 }
 
-// FileList lists the space's files; objectId "" lists everything,
-// limit 0 is unlimited.
-func (c *Client) FileList(ctx context.Context, spaceId, objectId string, limit int) (*api.FileListResponse, error) {
+// FileList lists one page of the space's files; objectId "" lists
+// every object's, limit 0 asks for the server's default page size and
+// cursor "" starts at the first page. The response's Cursor resumes
+// after it.
+func (c *Client) FileList(ctx context.Context, spaceId, objectId string, limit int, cursor string) (*api.FileListResponse, error) {
 	q := url.Values{}
 	if objectId != "" {
 		q.Set("objectId", objectId)
 	}
 	if limit > 0 {
 		q.Set("limit", fmt.Sprint(limit))
+	}
+	if cursor != "" {
+		q.Set("cursor", cursor)
 	}
 	path := fmt.Sprintf("/v1/spaces/%s/files", url.PathEscape(spaceId))
 	if enc := q.Encode(); enc != "" {

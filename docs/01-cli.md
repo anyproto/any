@@ -352,7 +352,7 @@ any query-subscribe <spaceId> <objectId> --dataset chat_messages --sort=-_ver.id
 ```
 any file attach   <spaceId> <objectId> <path>|-  [--name N] [--mime M]
                                                  [--variant V --variant-of FILE]
-any file list     <spaceId> [--object OBJ] [--limit N]
+any file list     <spaceId> [--object OBJ] [--limit N] [--cursor C]
 any file get      <spaceId> <fileId>
 any file download <spaceId> <fileId> [-o PATH] [--variant V]
 any file status   <spaceId> <fileId>

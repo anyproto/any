@@ -68,9 +68,12 @@ type FileStats struct {
 	Limited  int `json:"limited"`
 }
 
-// FileListResponse is the body of GET /v1/spaces/:spaceId/files.
+// FileListResponse is the body of GET /v1/spaces/:spaceId/files: one
+// page of files and the opaque cursor of the next, empty on the last
+// page.
 type FileListResponse struct {
-	Files []FileInfo `json:"files"`
+	Files  []FileInfo `json:"files"`
+	Cursor string     `json:"cursor,omitempty"`
 }
 
 // FileCacheInfo is the body of GET /v1/files/cache — local bytes held

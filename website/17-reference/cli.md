@@ -275,7 +275,7 @@ any collection update $SP $C --hidden=false --meta pinned=true
 
 ```
 any file attach   <spaceId> <objectId> <path>|-  [--name N] [--mime M] [--variant V --variant-of FILE]
-any file list     <spaceId> [--object OBJ] [--limit N]
+any file list     <spaceId> [--object OBJ] [--limit N] [--cursor C]
 any file get      <spaceId> <fileId>
 any file download <spaceId> <fileId> [-o PATH] [--variant V]     # raw bytes to stdout by default
 any file status   <spaceId> <fileId>

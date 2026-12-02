@@ -62,7 +62,14 @@ curl "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE"
                "name": "photo.jpg", "mime": "image/jpeg" } ] }
 ```
 
-`any file list $SP [--object OBJ] [--limit N]` and `any file get $SP $FILE` are the CLI forms. `?limit=` caps the response; it is not a pagination cursor — for an ordered, paged list on one object use the payload query below and join names from typed GETs.
+The list comes one page at a time: 100 files unless `?limit=` asks for another size (at most 1000), and a `cursor` in the response when more follow. Send it back as `?cursor=` for the next page; a page without one is the last. A page opens no object, so paging a large space stays cheap:
+
+```bash
+curl "http://127.0.0.1:2046/v1/spaces/$SP/files?limit=200"
+curl "http://127.0.0.1:2046/v1/spaces/$SP/files?limit=200&cursor=$CURSOR"
+```
+
+`any file list $SP [--object OBJ] [--limit N] [--cursor C]` and `any file get $SP $FILE` are the CLI forms. For a live list of one object's files, use the payload query below and join names from typed GETs.
 
 **Windowed payload-row query / subscribe** — the generic snapshot + SSE primitive over one object's rows, for live per-object file lists:
 

@@ -4522,7 +4522,7 @@ usual JSON.
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/files`                 | attach a file (raw body upload) → 201 `FileInfo` |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/files/query`           | snapshot one object's payload rows |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/files/query/subscribe` | live windowed view of the same (SSE) |
-| GET    | `/v1/spaces/:spaceId/files`                                   | list files (`?objectId=`, `?limit=`) |
+| GET    | `/v1/spaces/:spaceId/files`                                   | list files, one page at a time (`?objectId=`, `?limit=`, `?cursor=`) |
 | GET    | `/v1/spaces/:spaceId/files/stats`                             | aggregate durability counts |
 | GET    | `/v1/spaces/:spaceId/files/subscribe`                         | file durability transitions (SSE) |
 | GET    | `/v1/spaces/:spaceId/files/:fileId`                           | one file's info |
@@ -4538,7 +4538,7 @@ usual JSON.
 
 Shapes: `FileInfo` is `{fileId, objectId, rootCid?, size, inline,
 durable, cached, name?, mime?, variant?, variantOf?}` (list:
-`{files: [FileInfo]}`); status is `{fileId, objectId, state, cached,
+`{files: [FileInfo], cursor?}`, see § List files below); status is `{fileId, objectId, state, cached,
 attempts?, lastErr?}` with `state` one of `durable` / `inflight` /
 `limited` (also the payload of the `status` frames on
 `…/files/subscribe`); stats is `{total, durable, inflight, limited}`;
@@ -4552,6 +4552,33 @@ fileId/objectId → `404 file.not_found`, offload of the only copy →
 `410 object.deleted` (a typed upload before its body is read); a file
 whose object was deleted answers `404 file.not_found`, and the object
 lists no files.
+
+#### List files
+
+`GET …/files?objectId=&limit=&cursor=` returns one page of the
+space's files, or of one object's with `objectId`:
+
+```json
+{ "files": [ { "fileId": "…", "objectId": "…", "size": 482113, … } ],
+  "cursor": "<cursor>" }
+```
+
+- `limit` is the page size: 100 by default, at most 1000 (a larger
+  value is clamped, not rejected).
+- `cursor` is opaque: send back the one the previous page returned. A
+  page with no `cursor` is the last.
+- Files come grouped by the object that stores them and in `fileId`
+  order within it. A cursor does not float under inserts: a file added
+  ahead of it is not on the later pages, one added behind it is.
+- A page reads the stored file rows and opens no object, so its cost
+  follows its length, not the size of the space. The rows are what
+  this device has applied, as for every query read.
+- A deleted object lists no files.
+
+Errors: `400 request.invalid_field` for a `limit` that is not a
+positive integer or a `cursor` this list did not return (a cursor
+for one object's list is refused by another object's list). CLI:
+`any file list <spaceId> [--object] [--limit] [--cursor]`.
 
 #### Upload (attach)
 
@@ -5422,8 +5449,8 @@ loopback-only listen stays the trust boundary.
 ## Pagination
 
 A list GET returns the whole list, unless its section gives it a
-`limit`. Version history and `…/read-state/unread` page with an opaque
-`cursor`; query reads follow `08-clients.md` § 3.
+`limit`. Version history, `…/read-state/unread` and `…/files` page
+with an opaque `cursor`; query reads follow `08-clients.md` § 3.
 
 ## Idempotency
 

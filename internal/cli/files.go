@@ -98,14 +98,15 @@ func newFileListCmd() *cobra.Command {
 	var (
 		objectId string
 		limit    int
+		cursor   string
 	)
 	cmd := &cobra.Command{
 		Use:   "list <spaceId>",
-		Short: "list the space's files (typed member view)",
+		Short: "list one page of the space's files (typed member view)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cl := newClient(flags.Timeout)
-			out, err := cl.FileList(cmd.Context(), args[0], objectId, limit)
+			out, err := cl.FileList(cmd.Context(), args[0], objectId, limit, cursor)
 			if err != nil {
 				return err
 			}
@@ -113,7 +114,8 @@ func newFileListCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&objectId, "object", "", "restrict to one object's files")
-	cmd.Flags().IntVar(&limit, "limit", 0, "cap the result (0 = unlimited)")
+	cmd.Flags().IntVar(&limit, "limit", 0, "page size (0 = the server's default of 100; max 1000)")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "resume after the page that printed this cursor")
 	return cmd
 }
 

@@ -81,27 +81,40 @@ func (d *deps) fileAttach(c echo.Context) error {
 	return c.JSON(http.StatusCreated, fileInfoToAPI(info))
 }
 
+// File list paging: a page holds fileListDefaultLimit files unless
+// `limit` asks for another size; a larger one is clamped to
+// fileListMaxLimit.
+const (
+	fileListDefaultLimit = 100
+	fileListMaxLimit     = 1000
+)
+
 // fileList handles GET /v1/spaces/:spaceId/files.
 //
-//	@Summary	List a space's files
+// One page of the space's files and the cursor of the next (empty on
+// the last page). The SDK reads the stored payload rows and opens no
+// object, so a page costs what it lists.
+//
+//	@Summary	List a space's files, one page at a time
 //	@Tags		files
 //	@Produce	json
 //	@Param		spaceId		path		string	true	"Space ID"
 //	@Param		objectId	query		string	false	"Restrict to one object's files"
-//	@Param		limit		query		int		false	"Cap the result (0 = unlimited)"
+//	@Param		limit		query		int		false	"Page size (default 100, max 1000)"
+//	@Param		cursor		query		string	false	"Opaque cursor from the previous page"
 //	@Success	200	{object}	api.FileListResponse
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/files [get]
 func (d *deps) fileList(c echo.Context) error {
-	limit := 0
+	limit := fileListDefaultLimit
 	if raw := c.QueryParam("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
+		if err != nil || n <= 0 {
 			return writeError(c, http.StatusBadRequest, "request.invalid_field",
-				"limit must be a non-negative integer", map[string]any{"field": "limit"})
+				"limit must be a positive integer", map[string]any{"field": "limit"})
 		}
-		limit = n
+		limit = min(n, fileListMaxLimit)
 	}
 	sp, errResp, done := d.resolveSpace(c)
 	if done {
@@ -115,15 +128,20 @@ func (d *deps) fileList(c echo.Context) error {
 		}
 		objectId = fullId
 	}
-	infos, err := sp.Files().List(c.Request().Context(), space.FileListOpts{
+	page, err := sp.Files().ListPage(c.Request().Context(), space.FileListOpts{
 		ObjectId: objectId,
 		Limit:    limit,
+		Cursor:   c.QueryParam("cursor"),
 	})
+	if errors.Is(err, space.ErrInvalidCursor) {
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"cursor is not one this list returned", map[string]any{"field": "cursor"})
+	}
 	if err != nil {
 		return fileError(c, err, map[string]any{"spaceId": sp.Id()})
 	}
-	out := api.FileListResponse{Files: make([]api.FileInfo, 0, len(infos))}
-	for _, info := range infos {
+	out := api.FileListResponse{Files: make([]api.FileInfo, 0, len(page.Files)), Cursor: page.Cursor}
+	for _, info := range page.Files {
 		out.Files = append(out.Files, fileInfoToAPI(info))
 	}
 	return c.JSON(http.StatusOK, out)

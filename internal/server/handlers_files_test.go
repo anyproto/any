@@ -198,8 +198,57 @@ func TestServer_Files_RoundTrip(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if len(list.Files) != 4 {
-		t.Errorf("list = %d files, want 4", len(list.Files))
+	if len(list.Files) != 4 || list.Cursor != "" {
+		t.Errorf("list = %d files, cursor %q; want 4 and the last page", len(list.Files), list.Cursor)
+	}
+
+	// Paged: three pages of at most 2 (the space-wide list), the last
+	// without a cursor, every file once.
+	seen := map[string]bool{}
+	cursor, pages := "", 0
+	for {
+		url := filesBase + "?limit=2"
+		if cursor != "" {
+			url += "&cursor=" + cursor
+		}
+		rec = doJSON(t, e, http.MethodGet, url, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d: %d %s", pages, rec.Code, rec.Body.String())
+		}
+		var page api.FileListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatalf("decode page: %v", err)
+		}
+		pages++
+		for _, f := range page.Files {
+			if seen[f.FileId] {
+				t.Errorf("file %s listed twice", f.FileId)
+			}
+			seen[f.FileId] = true
+		}
+		if page.Cursor == "" {
+			break
+		}
+		if len(page.Files) != 2 {
+			t.Errorf("page %d has a cursor but %d files", pages, len(page.Files))
+		}
+		cursor = page.Cursor
+		if pages > 4 {
+			t.Fatal("paging does not end")
+		}
+	}
+	if len(seen) != 4 || pages != 2 {
+		t.Errorf("paged %d files in %d pages, want 4 in 2", len(seen), pages)
+	}
+	for _, bad := range []string{"limit=0", "limit=-1", "limit=x", "cursor=%25%25", "cursor=bm8tc2xhc2g"} {
+		rec = doJSON(t, e, http.MethodGet, filesBase+"?"+bad, "")
+		if rec.Code != http.StatusBadRequest || !bytes.Contains(rec.Body.Bytes(), []byte("request.invalid_field")) {
+			t.Errorf("?%s = %d %s, want 400 request.invalid_field", bad, rec.Code, rec.Body.String())
+		}
+	}
+	rec = doJSON(t, e, http.MethodGet, filesBase+"?limit=5000", "")
+	if rec.Code != http.StatusOK {
+		t.Errorf("a limit past the cap is clamped: %d %s", rec.Code, rec.Body.String())
 	}
 	var stats api.FileStats
 	rec = doJSON(t, e, http.MethodGet, filesBase+"/stats", "")

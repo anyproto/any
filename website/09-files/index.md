@@ -25,7 +25,7 @@ A file in any is space data. It is attached to an object, encrypted under the sp
 | Method | Path | Purpose |
 |--------|------|---------|
 | POST | `/v1/spaces/:spaceId/objects/:objectId/files` | attach (raw body upload) → 201 `FileInfo` |
-| GET | `/v1/spaces/:spaceId/files` | list files (`?objectId=`, `?limit=`) |
+| GET | `/v1/spaces/:spaceId/files` | list files, one page at a time (`?objectId=`, `?limit=`, `?cursor=`) |
 | GET | `/v1/spaces/:spaceId/files/:fileId` | one file's info |
 | GET | `/v1/spaces/:spaceId/files/:fileId/content` | download the bytes (Range / 206) |
 | GET | `/v1/spaces/:spaceId/files/:fileId/status` | one file's durability status |

@@ -1766,6 +1766,9 @@ const docTemplate = `{
             },
             "api.FileListResponse": {
                 "properties": {
+                    "cursor": {
+                        "type": "string"
+                    },
                     "files": {
                         "items": {
                             "$ref": "#/components/schemas/api.FileInfo"
@@ -10715,11 +10718,19 @@ const docTemplate = `{
                         }
                     },
                     {
-                        "description": "Cap the result (0 = unlimited)",
+                        "description": "Page size (default 100, max 1000)",
                         "in": "query",
                         "name": "limit",
                         "schema": {
                             "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Opaque cursor from the previous page",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
                         }
                     }
                 ],
@@ -10755,7 +10766,7 @@ const docTemplate = `{
                         "description": "Internal Server Error"
                     }
                 },
-                "summary": "List a space's files",
+                "summary": "List a space's files, one page at a time",
                 "tags": [
                     "files"
                 ]

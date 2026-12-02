@@ -80,9 +80,11 @@ object (`files/query/subscribe`), or ride the status stream.
 
 ## Reads: which endpoint when
 
-1. **Typed member view** — `GET /files?objectId=`,
-   `GET /files/:fileId`: unsealed `FileInfo` incl. name/mime. The
-   normal client path.
+1. **Typed member view** — `GET /files` (one page at a time,
+   `?objectId=` for one object's), `GET /files/:fileId`: unsealed
+   `FileInfo` incl. name/mime. The normal client path. A page reads
+   the stored rows without opening an object
+   (`03-api.md` § List files).
 2. **Windowed query/subscribe** —
    `POST /objects/:objectId/files/query[/subscribe]`: the generic
    snapshot+SSE primitive over one object's payload rows (cleartext
