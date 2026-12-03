@@ -105,7 +105,7 @@ acl.space_deleted                # 409 — the network refuses an ACL change for
 invite.invalid                   # 400 — invite token malformed or not decodable as an invite
 invite.duplicate                 # 409 — POST …/invites while an invite already exists
 invite.not_found                 # 404 — GET …/invites/:recordId for an unknown record
-invite.revoked                   # 410 — POST /v1/spaces/join with an invite the space's ACL no longer holds: revoked, replaced or never minted
+invite.revoked                   # 410 — POST /v1/spaces/join by a non-member with an invite the space's ACL no longer holds: revoked, replaced or never minted
 guest_key.not_found              # 404 — revoke with no active guest key
 identity.not_found               # 404 — GET /v1/identities/:identity for an identity not in the directory
 identity.icon_not_found          # 404 — GET /v1/identities/:identity/icon: identity unknown, its resolved profile names no usable avatar, or the avatar is over the size cap and refused unread

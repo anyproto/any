@@ -240,7 +240,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
 //	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
+//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/join [post]
@@ -300,7 +300,8 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if err == nil {
 		return c.JSON(http.StatusCreated, spaceInfoToAPI(sp.Info()))
 	}
-	// The request stands: answer with the freshly stamped joining row.
+	// A request stands, or the account turned out a member and its space
+	// loads: answer with the row.
 	if errors.Is(err, space.ErrJoinPending) {
 		infos, lErr := d.sdk.Spaces().List(c.Request().Context())
 		if lErr != nil {

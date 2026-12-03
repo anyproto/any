@@ -11673,6 +11673,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: space.deleted — the space was deleted on this account (any
+            token); acl.space_deleted — the network holds the space as deleted (member
             token); space.already_member — the account is an active member (member
             token) or tracks the space outside guest mode (guest token)
         "410":

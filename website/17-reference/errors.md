@@ -124,7 +124,7 @@ Panics are converted to `500 internal` with a generic message.
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
 | `invite.not_found` | 404 | unknown invite record |
 | `invite.duplicate` | 409 | an invite already exists for this space |
-| `invite.revoked` | 410 | join with an invite the space no longer holds: revoked, replaced or never minted |
+| `invite.revoked` | 410 | join by a non-member with an invite the space no longer holds: revoked, replaced or never minted |
 | `guest_key.not_found` | 404 | revoke with no active guest key |
 
 ### Objects, bundles, catalog
