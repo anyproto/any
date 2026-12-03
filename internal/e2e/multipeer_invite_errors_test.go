@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/anyproto/any-sync/util/crypto"
+
 	"github.com/anyproto/any/internal/api"
 )
 
@@ -81,7 +84,28 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("owner saw a join request from a revoked invite")
 	}
 
-	joinSpace(t, owner, joiner, sp.Id, api.SpacePermissionAdmin)
+	// A guest token over a pending member request answers with the
+	// joining row; once the account is a member it is refused.
+	req := awaitJoinRequest(t, owner, joiner, sp.Id)
+	guestKey, _, err := crypto.GenerateRandomEd25519KeyPair()
+	if err != nil {
+		t.Fatalf("guest key: %v", err)
+	}
+	guestToken, err := space.EncodeInvite(space.Invite{SpaceId: sp.Id, InviteKey: guestKey, Kind: space.InviteKindGuest})
+	if err != nil {
+		t.Fatalf("guest token: %v", err)
+	}
+	guestBody, _ := json.Marshal(api.SpaceJoinRequest{InviteToken: guestToken})
+	var pending api.SpaceInfo
+	mustJSON(t, http.MethodPost, joiner.base+"/v1/spaces/join", string(guestBody), http.StatusAccepted, &pending)
+	if pending.Id != sp.Id || pending.Status != api.SpaceStatusJoining {
+		t.Fatalf("guest token over a pending request: %+v, want %s joining", pending, sp.Id)
+	}
+	acceptJoin(t, owner, joiner, sp.Id, req, api.SpacePermissionAdmin)
+	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/join",
+		string(guestBody), http.StatusConflict); code != "space.already_member" {
+		t.Fatalf("guest token from a member: code = %q, want space.already_member", code)
+	}
 
 	mustJSON(t, http.MethodGet, owner.base+"/v1/spaces/"+sp.Id+"/invites",
 		"", http.StatusOK, &invs)

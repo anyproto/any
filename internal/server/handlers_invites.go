@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -238,7 +239,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Produce	json
 //	@Param		body	body		api.SpaceJoinRequest	true	"Invite token + optional metadata"
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
-//	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member) or space load pending (guest)"
+//	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
@@ -279,6 +280,14 @@ func (d *deps) spaceJoin(c echo.Context) error {
 				Status: api.SpaceStatusActive,
 			})
 		}
+		// The account's member request stands: answer as the member join does.
+		if errors.Is(err, space.ErrJoinPending) {
+			row, lErr := d.joinRow(c.Request().Context(), inv.SpaceId)
+			if lErr != nil {
+				return sdkOpError(c, lErr, map[string]any{"spaceId": inv.SpaceId})
+			}
+			return c.JSON(http.StatusAccepted, row)
+		}
 		if errors.Is(err, space.ErrAlreadyMember) {
 			return writeError(c, http.StatusConflict, "space.already_member",
 				"this account already tracks the space outside guest mode", map[string]any{"spaceId": inv.SpaceId})
@@ -303,21 +312,11 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	// A request stands, or the account turned out a member and its space
 	// loads: answer with the row.
 	if errors.Is(err, space.ErrJoinPending) {
-		infos, lErr := d.sdk.Spaces().List(c.Request().Context())
+		row, lErr := d.joinRow(c.Request().Context(), inv.SpaceId)
 		if lErr != nil {
 			return sdkOpError(c, lErr, map[string]any{"spaceId": inv.SpaceId})
 		}
-		for _, info := range infos {
-			if info.Id == inv.SpaceId {
-				return c.JSON(http.StatusAccepted, spaceInfoToAPI(info))
-			}
-		}
-		// Entry should exist after a successful Join; fall back to a
-		// minimal SpaceInfo so callers still get the spaceId.
-		return c.JSON(http.StatusAccepted, api.SpaceInfo{
-			Id:     inv.SpaceId,
-			Status: api.SpaceStatusJoining,
-		})
+		return c.JSON(http.StatusAccepted, row)
 	}
 	if errors.Is(err, space.ErrInvalidInvite) {
 		return inviteDecodeError(c)
@@ -342,4 +341,19 @@ func (d *deps) spaceJoin(c echo.Context) error {
 			"the invite was revoked or no longer exists", map[string]any{"spaceId": inv.SpaceId})
 	}
 	return aclOpError(c, err, map[string]any{"spaceId": inv.SpaceId})
+}
+
+// joinRow is the space's row for a pending join answer: a minimal joining
+// row when the list has none yet, so callers still get the spaceId.
+func (d *deps) joinRow(ctx context.Context, spaceId string) (api.SpaceInfo, error) {
+	infos, err := d.sdk.Spaces().List(ctx)
+	if err != nil {
+		return api.SpaceInfo{}, err
+	}
+	for _, info := range infos {
+		if info.Id == spaceId {
+			return spaceInfoToAPI(info), nil
+		}
+	}
+	return api.SpaceInfo{Id: spaceId, Status: api.SpaceStatusJoining}, nil
 }

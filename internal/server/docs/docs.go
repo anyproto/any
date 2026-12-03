@@ -7941,7 +7941,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "Join pending owner approval (member) or space load pending (guest)"
+                        "description": "Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
                     },
                     "400": {
                         "content": {
