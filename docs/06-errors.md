@@ -88,7 +88,7 @@ shutdown.not_managed             # 403 — standalone server refuses POST /v1/sh
 space.not_found                  # 404
 space.not_accepted               # 409 — join pending approval; space not materialized yet
 space.deleted                    # 409 — space is deleted (row is a tombstone); 1-1s re-creatable via one-to-one start; a declined or withdrawn join re-requestable via POST /v1/spaces/join
-space.already_member             # 409 — POST /v1/spaces/join for a space this account already tracks as a member
+space.already_member             # 409 — POST /v1/spaces/join by an active member, or with a guest token for a space tracked outside guest mode
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
 space.read_only                  # 403 — synced write into a space this account cannot write (guest access, reader role, or removed from the space)

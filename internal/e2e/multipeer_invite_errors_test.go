@@ -104,8 +104,7 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
 	}
 
-	// Once the member's role is mirrored, the 409 needs neither a live
-	// invite nor the network: a revoked token gets it too.
+	// Once the member's role is mirrored, a revoked token gets the 409 too.
 	if !pollUntil(30*time.Second, func() bool {
 		var info api.SpaceInfo
 		mustJSON(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id, "", http.StatusOK, &info)

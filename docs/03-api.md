@@ -4783,7 +4783,9 @@ A revoked guest key is not refused here; the joined copy reads
 token for a space this account deleted returns `409 space.deleted` before
 anything reaches the network — the tombstone is sticky. A member token
 from an active member, or a guest token for a space this account tracks
-outside guest mode, is `409 space.already_member` with `details.spaceId`. A join
+outside guest mode, is `409 space.already_member` with `details.spaceId`;
+for a member whose invite was revoked since, once this device has
+recorded its role (`ownRole`). A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.
@@ -4900,7 +4902,7 @@ unknown permission string is `400 request.schema`. SDK refusals map to
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
 the owner accepts. Every ACL write — these routes, the invite and
-guest-key writes, and `POST /v1/spaces/join` with a member invite —
+guest-key writes, and `POST /v1/spaces/join` by a non-member with a member invite —
 answers `409 acl.space_deleted` while the network holds the space as
 deleted or in pending deletion (§ Account → Deletion).
 

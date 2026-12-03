@@ -82,7 +82,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/guest-key
 # → { "spaceId": "…", "inviteToken": "…" }
 ```
 
-One guest identity per space, idempotent — repeated calls return the same token; owner only. Anyone holding the token joins through the regular `POST /v1/spaces/join`; the guest kind is encoded in the token and auto-detected. No join request, no approval, no per-user ACL entry: the join answers `201 SpaceInfo` (`202` while the space still loads in the background), the space loads read-only with `ownRole: "guest"`, and writes return `403 space.read_only`. An account that is already a member of the space gets `409 space.already_member`.
+One guest identity per space, idempotent — repeated calls return the same token; owner only. Anyone holding the token joins through the regular `POST /v1/spaces/join`; the guest kind is encoded in the token and auto-detected. No join request, no approval, no per-user ACL entry: the join answers `201 SpaceInfo` (`202` while the space still loads in the background), the space loads read-only with `ownRole: "guest"`, and writes return `403 space.read_only`. An account that tracks the space outside guest mode gets `409 space.already_member`.
 
 ```bash
 any invite guest-key        <spaceId>
