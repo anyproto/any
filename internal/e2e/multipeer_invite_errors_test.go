@@ -10,11 +10,12 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// TestE2E_MultipeerInviteRefusals covers the two invite refusals that
-// carry a typed 4xx: a join with an invite the owner revoked is
-// 410 invite.revoked and posts no request, and a mint by an admin is
-// 403 acl.forbidden. The ACL lets an admin mint; the coordinator's
-// make-shareable is what refuses.
+// TestE2E_MultipeerInviteRefusals covers the invite refusals that carry
+// a typed 4xx: a join with an invite the owner revoked is
+// 410 invite.revoked and posts no request, a join by an active member is
+// 409 space.already_member, and a mint by an admin is 403 acl.forbidden.
+// The ACL lets an admin mint; the coordinator's make-shareable is what
+// refuses.
 func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -84,6 +85,24 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 	}
 
 	joinSpace(t, owner, joiner, sp.Id, api.SpacePermissionAdmin)
+
+	mustJSON(t, http.MethodGet, owner.base+"/v1/spaces/"+sp.Id+"/invites",
+		"", http.StatusOK, &invs)
+	if len(invs.Invites) != 1 || invs.Invites[0].InviteToken == "" {
+		t.Fatalf("invites = %+v, want one with a token", invs.Invites)
+	}
+	body, _ = json.Marshal(api.SpaceJoinRequest{InviteToken: invs.Invites[0].InviteToken})
+	resp, raw := doRequest(t, http.MethodPost, joiner.base+"/v1/spaces/join", string(body))
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("join by an active member: %d %s, want 409", resp.StatusCode, raw)
+	}
+	env = api.ErrorEnvelope{}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("decode error envelope: %v (%s)", err, raw)
+	}
+	if env.Error.Code != "space.already_member" || env.Error.Details["spaceId"] != sp.Id {
+		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
+	}
 
 	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
 		"", http.StatusForbidden); code != "acl.forbidden" {

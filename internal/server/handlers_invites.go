@@ -240,7 +240,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
 //	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks"
+//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/join [post]
@@ -279,13 +279,11 @@ func (d *deps) spaceJoin(c echo.Context) error {
 				Status: api.SpaceStatusActive,
 			})
 		}
-		// Client conditions the SDK reports as plain errors — match the
-		// documented strings (same pragmatic pattern as join-pending).
-		if strings.Contains(err.Error(), "already tracked by this account") {
+		if errors.Is(err, space.ErrAlreadyMember) {
 			return writeError(c, http.StatusConflict, "space.already_member",
 				"this account already tracks the space as a member", map[string]any{"spaceId": inv.SpaceId})
 		}
-		if strings.Contains(err.Error(), "tombstones are sticky") {
+		if errors.Is(err, space.ErrSpaceDeleted) {
 			return writeError(c, http.StatusConflict, "space.deleted",
 				"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})
 		}
@@ -331,6 +329,10 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if errors.Is(err, space.ErrSpaceDeleted) {
 		return writeError(c, http.StatusConflict, "space.deleted",
 			"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})
+	}
+	if errors.Is(err, space.ErrAlreadyMember) {
+		return writeError(c, http.StatusConflict, "space.already_member",
+			"this account already tracks the space as a member", map[string]any{"spaceId": inv.SpaceId})
 	}
 	// The space's ACL no longer holds the invite. A revoked and a
 	// never-minted invite are the same error, so the message names

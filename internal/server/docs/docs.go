@@ -7961,7 +7961,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks"
+                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
                     },
                     "410": {
                         "content": {
