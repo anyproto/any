@@ -104,6 +104,23 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
 	}
 
+	// Once the member's role is mirrored, the 409 needs neither a live
+	// invite nor the network: a revoked token gets it too.
+	if !pollUntil(30*time.Second, func() bool {
+		var info api.SpaceInfo
+		mustJSON(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id, "", http.StatusOK, &info)
+		return info.OwnRole == api.SpacePermissionAdmin
+	}) {
+		t.Fatalf("joiner's own role never mirrored")
+	}
+	mustStatus(t, http.MethodDelete,
+		owner.base+"/v1/spaces/"+sp.Id+"/invites/"+invs.Invites[0].RecordId,
+		"", http.StatusNoContent)
+	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/join",
+		string(body), http.StatusConflict); code != "space.already_member" {
+		t.Fatalf("join by an active member with a revoked invite: code = %q, want space.already_member", code)
+	}
+
 	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
 		"", http.StatusForbidden); code != "acl.forbidden" {
 		t.Fatalf("admin invite create: code = %q, want acl.forbidden", code)

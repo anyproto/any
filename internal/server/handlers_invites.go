@@ -281,7 +281,7 @@ func (d *deps) spaceJoin(c echo.Context) error {
 		}
 		if errors.Is(err, space.ErrAlreadyMember) {
 			return writeError(c, http.StatusConflict, "space.already_member",
-				"this account already tracks the space as a member", map[string]any{"spaceId": inv.SpaceId})
+				"this account already tracks the space outside guest mode", map[string]any{"spaceId": inv.SpaceId})
 		}
 		if errors.Is(err, space.ErrSpaceDeleted) {
 			return writeError(c, http.StatusConflict, "space.deleted",
@@ -300,10 +300,8 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if err == nil {
 		return c.JSON(http.StatusCreated, spaceInfoToAPI(sp.Info()))
 	}
-	// spaceimpl.ErrJoinPending is internal-only; match the documented
-	// error string, then look up the freshly-stamped joining-state index
-	// entry via List.
-	if strings.Contains(err.Error(), "join pending owner approval") {
+	// The request stands: answer with the freshly stamped joining row.
+	if errors.Is(err, space.ErrJoinPending) {
 		infos, lErr := d.sdk.Spaces().List(c.Request().Context())
 		if lErr != nil {
 			return sdkOpError(c, lErr, map[string]any{"spaceId": inv.SpaceId})
@@ -332,7 +330,7 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	}
 	if errors.Is(err, space.ErrAlreadyMember) {
 		return writeError(c, http.StatusConflict, "space.already_member",
-			"this account already tracks the space as a member", map[string]any{"spaceId": inv.SpaceId})
+			"this account is already a member of the space", map[string]any{"spaceId": inv.SpaceId})
 	}
 	// The space's ACL no longer holds the invite. A revoked and a
 	// never-minted invite are the same error, so the message names
