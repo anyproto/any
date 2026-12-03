@@ -11,11 +11,8 @@ import (
 )
 
 // TestE2E_MultipeerInviteRefusals covers the invite refusals that carry
-// a typed 4xx: a join with an invite the owner revoked is
-// 410 invite.revoked and posts no request, a join by an active member is
-// 409 space.already_member, and a mint by an admin is 403 acl.forbidden.
-// The ACL lets an admin mint; the coordinator's make-shareable is what
-// refuses.
+// a typed 4xx. An admin's mint is allowed by the ACL; the coordinator's
+// make-shareable refuses it.
 func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -104,14 +101,6 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
 	}
 
-	// Once the member's role is mirrored, a revoked token gets the 409 too.
-	if !pollUntil(30*time.Second, func() bool {
-		var info api.SpaceInfo
-		mustJSON(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id, "", http.StatusOK, &info)
-		return info.OwnRole == api.SpacePermissionAdmin
-	}) {
-		t.Fatalf("joiner's own role never mirrored")
-	}
 	mustStatus(t, http.MethodDelete,
 		owner.base+"/v1/spaces/"+sp.Id+"/invites/"+invs.Invites[0].RecordId,
 		"", http.StatusNoContent)

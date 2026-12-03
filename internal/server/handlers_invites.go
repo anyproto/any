@@ -340,5 +340,5 @@ func (d *deps) spaceJoin(c echo.Context) error {
 		return writeError(c, http.StatusGone, "invite.revoked",
 			"the invite was revoked or no longer exists", map[string]any{"spaceId": inv.SpaceId})
 	}
-	return aclOpError(c, err, nil)
+	return aclOpError(c, err, map[string]any{"spaceId": inv.SpaceId})
 }
