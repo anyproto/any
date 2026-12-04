@@ -137,12 +137,15 @@ type deps struct {
 	// login is set while the published engine is a login waiting for
 	// the account's first sync (loginstate.go); ready is false then.
 	login atomic.Pointer[loginWait]
+	// authWatch numbers the GET /v1/auth reply for its long-poll:
+	// every write of ready, login or a login sample bumps it.
+	authWatch authWatch
 	// firstSync overrides what a waiting login waits for — tests only;
 	// nil means the SDK's WaitListSynced.
 	firstSync func(ctx context.Context, sdk *anysyncsdk.SDK) error
 	// openMu orders openEngine, which a waiting login reaches from an
-	// engine goroutine, against the first step of a teardown. Never
-	// held across a wait.
+	// engine goroutine, and the login sampler's store against the first
+	// step of a teardown. Never held across a wait.
 	openMu sync.Mutex
 
 	// authMu serializes engine lifecycle: boot (POST /v1/auth vs.
@@ -211,13 +214,14 @@ func (d *deps) bootstrapping() bool {
 // @Success	200	{object}	api.HealthResponse
 // @Router		/health [get]
 func (d *deps) health(c echo.Context) error {
+	account, login := d.authState()
 	return c.JSON(http.StatusOK, api.HealthResponse{
 		Status:        "ok",
 		Version:       version.String(),
 		StartedAt:     d.startedAt,
 		NetworkId:     d.networkId,
-		Account:       d.accountID(),
-		Login:         d.loginState(),
+		Account:       account,
+		Login:         login,
 		Bootstrapping: d.bootstrapping(),
 		CRDTVersion:   d.crdtVersion(),
 	})

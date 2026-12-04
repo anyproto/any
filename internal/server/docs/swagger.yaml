@@ -394,6 +394,12 @@ components:
           - standalone
           - managed
           type: string
+        revision:
+          description: |-
+            Revision is opaque. It moves when Authorized, AccountId or Login
+            changes and with the server's own changes to Accounts;
+            GET /v1/auth?wait=<revision> answers once it has moved.
+          type: string
       type: object
     api.BacklinksAllResponse:
       properties:
@@ -4108,6 +4114,14 @@ paths:
       tags:
       - auth
     get:
+      description: With `wait`, answers once the reply's revision differs from it,
+        or after 25 s with the same state.
+      parameters:
+      - description: a revision from an earlier reply
+        in: query
+        name: wait
+        schema:
+          type: string
       responses:
         "200":
           content:

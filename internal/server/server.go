@@ -206,6 +206,9 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	// gracefulShutdownDeadline inside). Then e.Shutdown stops accepting
 	// new connections and waits for whatever is left.
 	deps.teardownEngine(lg, api.SubscribeClosedServerShutdown)
+	// A GET /v1/auth?wait with no engine to tear down would hold
+	// e.Shutdown until its cap.
+	deps.authWatch.close()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), gracefulShutdownDeadline)
 	defer cancel()

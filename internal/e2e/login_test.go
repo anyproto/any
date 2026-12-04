@@ -1,9 +1,12 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,19 +15,48 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// waitForAuthorized polls GET /v1/auth until an account is open. A
-// login is not open until its tech space has synced once, so a peer
+// authWaitClient has no timeout of its own: the deadline of
+// waitForAuthorized bounds each request, which the server holds up to 25 s.
+var authWaitClient = &http.Client{}
+
+// waitForAuthorized follows GET /v1/auth?wait until an account is open,
+// within d. A login opens only once its tech space has synced, so a peer
 // restored from a phrase is usable only past this wait.
 func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatusResponse {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	target := base + "/v1/auth"
 	var st api.AuthStatusResponse
-	if !pollUntil(d, func() bool {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := authWaitClient.Do(req)
+		var raw []byte
+		if err == nil {
+			raw, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		if err != nil && ctx.Err() != nil {
+			t.Fatalf("%s: the account did not open within %v; last status %+v login %+v", base, d, st, st.Login)
+		}
+		if err != nil {
+			t.Fatalf("%s: GET /v1/auth: %v", base, err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: GET /v1/auth: %d %s", base, resp.StatusCode, raw)
+		}
 		st = api.AuthStatusResponse{}
-		return tryJSON(t, http.MethodGet, base+"/v1/auth", "", &st) == http.StatusOK && st.Authorized
-	}) {
-		t.Fatalf("%s: the account never opened; last status %+v login %+v", base, st, st.Login)
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatalf("%s: GET /v1/auth: %v %s", base, err, raw)
+		}
+		if st.Authorized {
+			return st
+		}
+		target = base + "/v1/auth?wait=" + url.QueryEscape(st.Revision)
 	}
-	return st
 }
 
 // loginStateOf reads the login state recorded under a peer's data dir,

@@ -473,6 +473,10 @@ const docTemplate = `{
                             "managed"
                         ],
                         "type": "string"
+                    },
+                    "revision": {
+                        "description": "Revision is opaque. It moves when Authorized, AccountId or Login\nchanges and with the server's own changes to Accounts;\nGET /v1/auth?wait=\u003crevision\u003e answers once it has moved.",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -5032,6 +5036,17 @@ const docTemplate = `{
                 ]
             },
             "get": {
+                "description": "With ` + "`" + `wait` + "`" + `, answers once the reply's revision differs from it, or after 25 s with the same state.",
+                "parameters": [
+                    {
+                        "description": "a revision from an earlier reply",
+                        "in": "query",
+                        "name": "wait",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {

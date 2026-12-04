@@ -269,7 +269,8 @@ restart.
   `DELETE /v1/account/deletion` (§ Account → Deletion) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
-  itself returns at once; poll `GET /v1/auth`. With no network the
+  itself returns at once; follow the wait with `GET /v1/auth?wait=<revision>`
+  (below). With no network the
   wait does not end, and it survives a restart: a login cut off before
   its first sync waits again on the next start. Once the sync has
   happened the account dir records it, and every later start is
@@ -293,7 +294,8 @@ a managed one allows.
 
 ```json
 // GET /v1/auth
-{ "authorized": true, "accountId": "A8g1…",
+{ "revision": "…",                           // opaque — see ?wait below
+  "authorized": true, "accountId": "A8g1…",
   "mode": "standalone",                       // or "managed" — informative only
   "capabilities": {                           // branch on THESE, never on mode
     "deauthorize":   false,                   // DELETE /v1/auth accepted
@@ -306,7 +308,7 @@ a managed one allows.
 
 ```json
 // GET /v1/auth while a login waits for its first sync
-{ "authorized": false,
+{ "revision": "…", "authorized": false,
   "login": { "accountId": "A8g1…",
              "sync": "offline",                // the tech space: offline | syncing | synced | unknown | error
              "networkPeers": 0,                // sync nodes connected
@@ -318,8 +320,20 @@ a managed one allows.
 `login.sync: "offline"` means nothing the tech space could sync from is
 connected, so the wait cannot end yet. `login.deletion` is the
 account's deletion state on the network (§ Account → Deletion), present
-once the network has answered. `GET /v1/health` carries the same
+once the network has answered and refreshed when the state or its date
+changes. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
+
+**`GET /v1/auth?wait=<revision>` is the long-poll.** `revision` moves
+whenever `authorized`, `accountId` or `login` changes, and with the
+server's own changes to `accounts`, not with a wallet another process
+writes. The call answers as soon as the revision differs from
+`wait` — at once for a revision the server does not hold, a restarted
+server's included — and otherwise after 25 s with the same reply. To
+follow a login, read `GET /v1/auth`, then repeat
+`GET /v1/auth?wait=<revision of the last reply>` with a read timeout
+above 25 s. A change between two calls is never lost: the next call
+answers at once.
 
 A managed server reports every capability `true` and an empty
 `accounts` list: it holds no keys, so the client owns the account list

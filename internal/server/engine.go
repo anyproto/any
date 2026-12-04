@@ -451,6 +451,8 @@ func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error)
 	defer d.bootingSDK.Store(nil)
 	eng, err := bootEngine(d.runCtx, d.bootConfig(), d.root, id, open, d.indexerProcessFor, d.indexerLinksFor, d.noteBootingSDK)
 	if err != nil {
+		// the failed boot may have removed a dir it made for new keys
+		d.authWatch.bump()
 		return nil, err
 	}
 	d.publishEngine(eng)
@@ -526,6 +528,7 @@ func (d *deps) publishEngine(eng *engine) {
 	}
 	engineLog.Info("login waits for the account's first sync", zap.String("account", eng.account))
 	d.login.Store(newLoginWait(eng))
+	d.authWatch.bump()
 	// As in openEngine: a local-discovery statement that landed while
 	// this engine booted is applied now that the wait is published.
 	d.applyLocalDiscovery()
@@ -550,6 +553,7 @@ func (d *deps) openEngine(eng *engine) {
 	// ready before the wait is cleared: a request never finds neither.
 	d.ready.Store(true)
 	d.login.Store(nil)
+	d.authWatch.bump()
 	eng.spawn(func(context.Context) { d.holdProcessInterest(eng) })
 	if eng.sdk != nil {
 		// Ends with the SDK; frames past the teardown are dropped.
@@ -686,7 +690,10 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 	if dirHeld(dir) {
 		return errAccountHeld
 	}
-	return removeLoginDir(dir)
+	err := removeLoginDir(dir)
+	// The teardown's bump woke waiters while accounts still listed the dir.
+	d.authWatch.bump()
+	return err
 }
 
 // loginWait is what GET /v1/auth and health report about a login that
@@ -709,33 +716,55 @@ func newLoginWait(eng *engine) *loginWait {
 	return w
 }
 
-// loginSampleInterval is how often a waiting login's sync state is read.
-const loginSampleInterval = time.Second
-
-// sampleLogin keeps the waiting login's reported sync state current.
+// sampleLogin keeps the waiting login's reported sync state current: it
+// reads the state, then reads it again on each tech-space sync-status
+// event and each deletion change the SDK reports.
 func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 	w := d.login.Load()
 	if w == nil {
 		return
 	}
-	t := time.NewTicker(loginSampleInterval)
-	defer t.Stop()
+	techId := eng.sdk.TechSpaceId()
+	moved := make(chan struct{}, 1)
+	poke := func() {
+		select {
+		case moved <- struct{}{}:
+		default:
+		}
+	}
+	// Subscribed before the first read: a change after it wakes the loop.
+	unsubStatus := eng.sdk.Spaces().SubscribeStatus(func(st space.SpaceSyncStatus) {
+		if st.SpaceId == techId {
+			poke()
+		}
+	})
+	defer unsubStatus()
+	unsubDeletion := eng.sdk.Account().SubscribeDeletion(func(space.AccountDeletion) { poke() })
+	defer unsubDeletion()
 	for {
-		st := eng.sdk.Spaces().Status(eng.sdk.TechSpaceId())
+		st := eng.sdk.Spaces().Status(techId)
 		// The deletion state is read from the device: no network wait.
 		deletion, _ := eng.sdk.Account().Deletion(ctx)
-		w.sync.Store(&api.LoginState{
+		next := &api.LoginState{
 			AccountId:    eng.account,
 			Sync:         st.State.String(),
 			NetworkPeers: st.NetworkPeers,
 			LocalPeers:   st.LocalPeers,
 			GlobalPeers:  st.GlobalPeers,
 			Deletion:     accountDeletionToAPI(deletion),
-		})
+		}
+		// Under openMu: a teardown sets done under it, so a closing
+		// engine's sample never moves the revision past the teardown's bump.
+		d.openMu.Lock()
+		if !eng.done.Load() && !sameLoginState(w.sync.Load(), next) {
+			w.sync.Store(next)
+			d.authWatch.bump()
+		}
+		d.openMu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-moved:
 		}
 	}
 }
@@ -748,6 +777,17 @@ func (d *deps) loginState() *api.LoginState {
 		return nil
 	}
 	return w.sync.Load()
+}
+
+// authState reads the account and the waiting login as one state the
+// server has been in. The login is read first, so an open landing
+// between the two reads reports the open account, never neither.
+func (d *deps) authState() (account string, login *api.LoginState) {
+	w := d.login.Load()
+	if account = d.accountID(); account == "" && w != nil {
+		login = w.sync.Load()
+	}
+	return account, login
 }
 
 // teardownEngine tears the live engine down in place and returns d to
@@ -794,6 +834,7 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	eng.done.Store(true)
 	d.login.Store(nil)
 	d.openMu.Unlock()
+	d.authWatch.bump()
 	eng.setCloseReason(reason)
 	eng.cancel()
 	drained := d.gate.close()
