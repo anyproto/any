@@ -1484,7 +1484,8 @@ a device that ensures before that tree has reached it reads "nothing
 installed" and mints a root competing with the one already out there.
 So every bundle call — list, get, install, uninstall, children,
 resolve — answers `409 bundle.not_ready` on a space whose registry has
-not reached this device, for every role and both root strategies:
+not reached this device, for every role and both root strategies (an
+uninstall refuses a member without write permission first):
 
 - A space **created on this device** (`POST /v1/spaces`, or a derived
   space this device created) has its registry from the moment it is
@@ -1810,15 +1811,15 @@ loser is deleted at the head this device holds. An uninstall made
 while apart from another device's install of the same id deletes what
 this device has seen; the other install arrives as a live claim the
 next install inherits as a loser (**Conflicts** above), and the next
-uninstall takes it. It runs behind the registry gate:
+uninstall takes it. `403 space.read_only` for a member without write
+permission, then the registry gate:
 `409 bundle.not_ready` until the space's registry has reached this
 device. Then `404 bundle.not_found` for a
 bundle the registry does not list, `409 bundle.not_ready` while the
 winner's tree has not reached this device,
 `409 bundle.loser_not_ready` while a loser's tree has not (any-sync's
 settings delete needs the local head; retry),
-`409 object.derived_undeletable` for a derived install,
-`403 space.read_only` for a reader.
+`409 object.derived_undeletable` for a derived install.
 
 **Restore.** A device that logs in to an account serves nothing until
 the account's space list has synced (§ Auth), and then refuses bundle
@@ -4795,8 +4796,12 @@ covers an invite that never existed: any-sync cannot tell the two apart.
 A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
 token for a space this account deleted returns `409 space.deleted` before
-anything reaches the network — the tombstone is sticky. A guest token for
-a space this account already tracks is `409 space.already_member`. A join
+anything reaches the network — the tombstone is sticky. A member token
+from an active member, or a guest token for a space this account tracks
+outside guest mode, is `409 space.already_member` with `details.spaceId`,
+also when the member's invite was revoked since; a guest token while the
+account's member request is pending answers `202` with the `joining`
+row. A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.

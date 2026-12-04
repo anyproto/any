@@ -113,7 +113,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
-| `space.already_member` | 409 | a guest token for a space this account already tracks as a member |
+| `space.already_member` | 409 | `POST /v1/spaces/join` by an active member, or with a guest token for a space this account tracks outside guest mode; `details.spaceId` names it |
 | `space.read_only` | 403 | a guest, a reader or a removed member tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
 | `members.not_found` | 404 | unknown member identity in this space |
@@ -124,7 +124,7 @@ Panics are converted to `500 internal` with a generic message.
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
 | `invite.not_found` | 404 | unknown invite record |
 | `invite.duplicate` | 409 | an invite already exists for this space |
-| `invite.revoked` | 410 | join with an invite the space no longer holds: revoked, replaced or never minted |
+| `invite.revoked` | 410 | join by a non-member with an invite the space no longer holds: revoked, replaced or never minted |
 | `guest_key.not_found` | 404 | revoke with no active guest key |
 
 ### Objects, bundles, catalog

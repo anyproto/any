@@ -7956,7 +7956,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "Join pending owner approval (member) or space load pending (guest)"
+                        "description": "Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
                     },
                     "400": {
                         "content": {
@@ -7976,7 +7976,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks"
+                        "description": "space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
                     },
                     "410": {
                         "content": {
