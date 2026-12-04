@@ -786,21 +786,21 @@ func bundleToAPI(b space.Bundle) api.Bundle {
 	}
 }
 
-// ownRole is this account's role in sp. SpaceInfo.OwnRole reads none
-// until the ACL mirror first runs (a space just downloaded), so none is
-// checked on the space's ACL; an account it does not list has none.
+// ownRole is this account's role in sp, read on the space's ACL:
+// SpaceInfo.OwnRole is a mirror that lags it (none until it first runs).
+// An account the ACL does not list has none; the tech space, which has
+// no member list, keeps its own OwnRole.
 func ownRole(ctx context.Context, sp space.Space) (space.Permission, error) {
-	if role := sp.Info().OwnRole; role != space.PermissionNone {
-		return role, nil
-	}
 	me, err := sp.Members().Me(ctx)
-	if errors.Is(err, space.ErrNotFound) {
+	switch {
+	case err == nil:
+		return me.Permission, nil
+	case errors.Is(err, space.ErrNotFound):
 		return space.PermissionNone, nil
+	case errors.Is(err, space.ErrUnsupported), errors.Is(err, space.ErrIsTechSpace):
+		return sp.Info().OwnRole, nil
 	}
-	if err != nil {
-		return space.PermissionNone, err
-	}
-	return me.Permission, nil
+	return space.PermissionNone, err
 }
 
 // bundleError maps the registry sentinels onto the canonical envelope;

@@ -11,8 +11,8 @@ import (
 )
 
 // TestE2E_MultipeerBundleUninstallRoles: only a member who may write
-// uninstalls. A reader is refused once the registry has arrived, and so
-// is a removed writer, whose store the SDK leaves writable.
+// uninstalls. A reader and a removed writer, whose store the SDK leaves
+// writable, are refused before the registry gate.
 func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -45,23 +45,13 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 		t.Fatalf("no joiner in the members list: %+v", ml.Members)
 	}
 
-	// uninstall answers the joiner's DELETE once the registry and the
-	// bundle's trees have reached it (409 until then).
 	uninstall := func() (int, string) {
-		var (
-			status int
-			raw    []byte
-		)
-		pollUntil(90*time.Second, func() bool {
-			var resp *http.Response
-			resp, raw = doRequest(t, http.MethodDelete, joiner.base+"/v1/spaces/"+sp.Id+"/bundles/x%2Fv1", "")
-			status = resp.StatusCode
-			return status != http.StatusConflict
-		})
+		resp, raw := doRequest(t, http.MethodDelete, joiner.base+"/v1/spaces/"+sp.Id+"/bundles/x%2Fv1", "")
 		var env api.ErrorEnvelope
 		_ = json.Unmarshal(raw, &env)
-		return status, env.Error.Code
+		return resp.StatusCode, env.Error.Code
 	}
+	// Refused on the first call, registry or not.
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("reader: %d %s, want 403 space.read_only", status, code)
 	}
@@ -79,15 +69,26 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if !pollUntil(60*time.Second, func() bool { return meIs(api.SpacePermissionWriter) }) {
 		t.Fatal("the joiner never read itself as writer")
 	}
+	// A writer uninstalls once the registry and the trees are here.
+	var status int
+	var code string
+	pollUntil(90*time.Second, func() bool {
+		status, code = uninstall()
+		return status != http.StatusConflict
+	})
+	if status != http.StatusNoContent {
+		t.Fatalf("writer: %d %s, want 204", status, code)
+	}
+
 	remove, _ := json.Marshal(api.ACLRemoveRequest{Identities: []string{joinerId}})
 	mustStatus(t, http.MethodPost, owner.base+"/v1/spaces/"+sp.Id+"/acl/remove", string(remove), http.StatusNoContent)
 	if !pollUntil(60*time.Second, func() bool {
-		var info api.SpaceInfo
-		return tryJSON(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id, "", &info) == http.StatusOK &&
-			info.OwnRole == api.SpacePermissionNone
+		resp, _ := doRequest(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id+"/members/me", "")
+		return resp.StatusCode == http.StatusNotFound || meIs(api.SpacePermissionNone)
 	}) {
-		t.Fatal("the joiner's role never read none after the removal")
+		t.Fatal("the removal never reached the joiner's ACL")
 	}
+	// 403, not the 204 an uninstalled bundle gets past the gate.
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("removed writer: %d %s, want 403 space.read_only", status, code)
 	}
