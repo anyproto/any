@@ -320,7 +320,8 @@ a managed one allows.
 `login.sync: "offline"` means nothing the tech space could sync from is
 connected, so the wait cannot end yet. `login.deletion` is the
 account's deletion state on the network (§ Account → Deletion), present
-once the network has answered. `GET /v1/health` carries the same
+once the network has answered and refreshed when the state or its date
+changes. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
 
 **`GET /v1/auth?wait=<revision>` is the long-poll.** `revision` moves

@@ -115,11 +115,11 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 		t.Fatalf("status of a waiting login: %+v", st)
 	}
 
-	// Open the login three sampler ticks on. Offline, only the first sample
-	// changes the reply; one answer may repeat it, as a reply's state can
-	// run ahead of its revision.
+	// Open the login after the SDK's first sync-status rollups. Offline,
+	// only the first sample changes the reply; one answer may repeat it,
+	// as a reply's state can run ahead of its revision.
 	go func() {
-		time.Sleep(3 * loginSampleInterval)
+		time.Sleep(3 * time.Second)
 		close(synced)
 	}()
 	unchanged := 0

@@ -714,19 +714,33 @@ func newLoginWait(eng *engine) *loginWait {
 	return w
 }
 
-// loginSampleInterval is how often a waiting login's sync state is read.
-const loginSampleInterval = time.Second
-
-// sampleLogin keeps the waiting login's reported sync state current.
+// sampleLogin keeps the waiting login's reported sync state current: it
+// reads the state, then reads it again on each tech-space sync-status
+// event and each deletion change the SDK reports.
 func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 	w := d.login.Load()
 	if w == nil {
 		return
 	}
-	t := time.NewTicker(loginSampleInterval)
-	defer t.Stop()
+	techId := eng.sdk.TechSpaceId()
+	moved := make(chan struct{}, 1)
+	poke := func() {
+		select {
+		case moved <- struct{}{}:
+		default:
+		}
+	}
+	// Subscribed before the first read: a change after it wakes the loop.
+	unsubStatus := eng.sdk.Spaces().SubscribeStatus(func(st space.SpaceSyncStatus) {
+		if st.SpaceId == techId {
+			poke()
+		}
+	})
+	defer unsubStatus()
+	unsubDeletion := eng.sdk.Account().SubscribeDeletion(func(space.AccountDeletion) { poke() })
+	defer unsubDeletion()
 	for {
-		st := eng.sdk.Spaces().Status(eng.sdk.TechSpaceId())
+		st := eng.sdk.Spaces().Status(techId)
 		// The deletion state is read from the device: no network wait.
 		deletion, _ := eng.sdk.Account().Deletion(ctx)
 		next := &api.LoginState{
@@ -748,7 +762,7 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-moved:
 		}
 	}
 }
