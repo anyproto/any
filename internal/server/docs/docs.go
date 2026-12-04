@@ -473,6 +473,10 @@ const docTemplate = `{
                             "managed"
                         ],
                         "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is opaque. It moves when Authorized, AccountId or Login\nchanges; GET /v1/auth?wait=\u003cversion\u003e answers once it has moved.",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -5032,6 +5036,17 @@ const docTemplate = `{
                 ]
             },
             "get": {
+                "description": "With ` + "`" + `wait` + "`" + `, answers once the reply's version differs from it, or after 25 s with the same state.",
+                "parameters": [
+                    {
+                        "description": "a version from an earlier reply",
+                        "in": "query",
+                        "name": "wait",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {

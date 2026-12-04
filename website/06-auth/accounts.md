@@ -55,6 +55,8 @@ Creating an account and logging in to one are different paths.
 
 `sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
 
+To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<version>` with the `version` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a version the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
+
 A client shows this as "waiting for sync", never as an empty app. A phrase on a device that already holds the account opens at once, like `accountId`.
 
 ## Who owns the server: `--mode`

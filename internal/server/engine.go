@@ -526,6 +526,7 @@ func (d *deps) publishEngine(eng *engine) {
 	}
 	engineLog.Info("login waits for the account's first sync", zap.String("account", eng.account))
 	d.login.Store(newLoginWait(eng))
+	d.authWatch.bump()
 	// As in openEngine: a local-discovery statement that landed while
 	// this engine booted is applied now that the wait is published.
 	d.applyLocalDiscovery()
@@ -550,6 +551,7 @@ func (d *deps) openEngine(eng *engine) {
 	// ready before the wait is cleared: a request never finds neither.
 	d.ready.Store(true)
 	d.login.Store(nil)
+	d.authWatch.bump()
 	eng.spawn(func(context.Context) { d.holdProcessInterest(eng) })
 	if eng.sdk != nil {
 		// Ends with the SDK; frames past the teardown are dropped.
@@ -724,14 +726,18 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 		st := eng.sdk.Spaces().Status(eng.sdk.TechSpaceId())
 		// The deletion state is read from the device: no network wait.
 		deletion, _ := eng.sdk.Account().Deletion(ctx)
-		w.sync.Store(&api.LoginState{
+		next := &api.LoginState{
 			AccountId:    eng.account,
 			Sync:         st.State.String(),
 			NetworkPeers: st.NetworkPeers,
 			LocalPeers:   st.LocalPeers,
 			GlobalPeers:  st.GlobalPeers,
 			Deletion:     accountDeletionToAPI(deletion),
-		})
+		}
+		if !sameLoginState(w.sync.Load(), next) {
+			w.sync.Store(next)
+			d.authWatch.bump()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -794,6 +800,7 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	eng.done.Store(true)
 	d.login.Store(nil)
 	d.openMu.Unlock()
+	d.authWatch.bump()
 	eng.setCloseReason(reason)
 	eng.cancel()
 	drained := d.gate.close()

@@ -69,7 +69,7 @@ request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
 auth.required                    # 401 — server unauthorized; POST /v1/auth first
-auth.login_pending               # 503 — a login waits for the account's first sync; poll GET /v1/auth
+auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait
 auth.already_authorized          # 409 — `{}` while an account runs (a fresh account is never minted in place), or DELETE /v1/auth/login on an open account
 auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; login.json unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed
 auth.not_managed                 # 403 — standalone server: a different account on POST, or DELETE (switching = restart)

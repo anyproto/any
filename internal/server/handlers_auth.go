@@ -26,18 +26,25 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 	g.DELETE("/auth/login", d.loginDiscard)
 }
 
-// authStatus handles GET /v1/auth.
+// authStatus handles GET /v1/auth, and with ?wait its long-poll.
 //
-//	@Summary	Authorization state, ownership mode, capabilities and locally available accounts
-//	@Tags		auth
-//	@Produce	json
-//	@Success	200	{object}	api.AuthStatusResponse
-//	@Router		/auth [get]
+//	@Summary		Authorization state, ownership mode, capabilities and locally available accounts
+//	@Description	With `wait`, answers once the reply's version differs from it, or after 25 s with the same state.
+//	@Tags			auth
+//	@Produce		json
+//	@Param			wait	query		string	false	"a version from an earlier reply"
+//	@Success		200		{object}	api.AuthStatusResponse
+//	@Router			/auth [get]
 func (d *deps) authStatus(c echo.Context) error {
+	if c.QueryParams().Has("wait") {
+		d.authWatch.wait(c.Request().Context(), c.QueryParam("wait"))
+	}
+	version, _, _ := d.authWatch.current()
 	// One gated read decides both fields, so a teardown racing this
 	// call never yields authorized:true with an empty account.
 	account := d.accountID()
 	resp := api.AuthStatusResponse{
+		Version:      version,
 		Authorized:   account != "",
 		AccountId:    account,
 		Login:        d.loginState(),

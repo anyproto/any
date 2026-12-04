@@ -192,7 +192,7 @@ func buildEcho(d *deps) *echo.Echo {
 					return d.accountDeletionRevertWaiting(c)
 				}
 				return writeError(c, http.StatusServiceUnavailable, "auth.login_pending",
-					"the account is logging in: the server waits for its first sync from a sync node or another device of the account — poll GET /v1/auth", nil)
+					"the account is logging in: the server waits for its first sync from a sync node or another device of the account — wait with GET /v1/auth?wait", nil)
 			}
 			return writeError(c, http.StatusUnauthorized, "auth.required",
 				"no account authorized — POST /v1/auth first", nil)

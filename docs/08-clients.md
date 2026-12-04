@@ -999,8 +999,8 @@ auth UI may offer. These rules are normative for every client:
    routes but `DELETE /v1/account/deletion` answer
    `503 auth.login_pending`. Show a "waiting for sync"
    screen driven by `login.sync` and the peer counts — `offline` means
-   nothing to sync from is connected — poll `GET /v1/auth` until
-   `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
+   nothing to sync from is connected — follow `GET /v1/auth?wait`
+   (`03-api.md` § Auth) until `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
    while `login` is reported, discards the login and what it made on
    the device, so forget the account after it. Start nothing that works
    on the account before then. The wait can outlast the app: a login

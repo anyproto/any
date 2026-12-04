@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,19 +13,28 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// waitForAuthorized polls GET /v1/auth until an account is open. A
-// login is not open until its tech space has synced once, so a peer
-// restored from a phrase is usable only past this wait.
+// waitForAuthorized follows GET /v1/auth?wait until an account is open,
+// as a client does. A login is not open until its tech space has synced
+// once, so a peer restored from a phrase is usable only past this wait.
 func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatusResponse {
 	t.Helper()
-	var st api.AuthStatusResponse
-	if !pollUntil(d, func() bool {
-		st = api.AuthStatusResponse{}
-		return tryJSON(t, http.MethodGet, base+"/v1/auth", "", &st) == http.StatusOK && st.Authorized
-	}) {
-		t.Fatalf("%s: the account never opened; last status %+v login %+v", base, st, st.Login)
+	end := time.Now().Add(d)
+	target := base + "/v1/auth"
+	for {
+		var st api.AuthStatusResponse
+		code := tryJSON(t, http.MethodGet, target, "", &st)
+		if code == http.StatusOK && st.Authorized {
+			return st
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s: the account never opened; last status %d %+v login %+v", base, code, st, st.Login)
+		}
+		if code != http.StatusOK {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		target = base + "/v1/auth?wait=" + url.QueryEscape(st.Version)
 	}
-	return st
 }
 
 // loginStateOf reads the login state recorded under a peer's data dir,
