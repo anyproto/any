@@ -623,8 +623,9 @@ func (d *deps) bundleResolve(c echo.Context) error {
 
 // bundleUninstall handles DELETE /v1/spaces/:spaceId/bundles/:bundleId
 // — delete the install, losers then winner, once every tree is local.
-// Ensure's registry gate first: refused until the space's registry has
-// reached this device (docs/03-api.md § Bundles).
+// A member without write permission is refused first, then Ensure's
+// registry gate until the space's registry has reached this device
+// (docs/03-api.md § Bundles).
 //
 //	@Summary	Uninstall a bundle: its losers, then the winner, once every one is local
 //	@Tags		bundles
@@ -647,11 +648,14 @@ func (d *deps) bundleUninstall(c echo.Context) error {
 		return errResp
 	}
 	ctx := c.Request().Context()
-	role := sp.Info().OwnRole
+	role, err := ownRole(ctx, sp)
+	if err != nil {
+		return bundleError(c, err, sp.Id(), bundleId)
+	}
 	switch role {
 	case space.PermissionOwner, space.PermissionAdmin, space.PermissionWriter:
 	default:
-		// The SDK's write gate would say the same after the wait.
+		// Before the gate: a removed member's registry never arrives.
 		return bundleError(c, space.ErrReadOnlySpace, sp.Id(), bundleId)
 	}
 	synced, err := d.bundleResolver().ReadGate(ctx, sp)
@@ -780,6 +784,22 @@ func bundleToAPI(b space.Bundle) api.Bundle {
 		Losers:  b.Losers,
 		Derived: b.Derived,
 	}
+}
+
+// ownRole is this account's role in sp, read on the space's ACL, which
+// SpaceInfo.OwnRole mirrors with a lag. The tech space has no member
+// list and keeps OwnRole.
+func ownRole(ctx context.Context, sp space.Space) (space.Permission, error) {
+	me, err := sp.Members().Me(ctx)
+	switch {
+	case err == nil:
+		return me.Permission, nil
+	case errors.Is(err, space.ErrNotFound):
+		return space.PermissionNone, nil
+	case errors.Is(err, space.ErrUnsupported):
+		return sp.Info().OwnRole, nil
+	}
+	return space.PermissionNone, err
 }
 
 // bundleError maps the registry sentinels onto the canonical envelope;
