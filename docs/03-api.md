@@ -4781,8 +4781,12 @@ covers an invite that never existed: any-sync cannot tell the two apart.
 A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
 token for a space this account deleted returns `409 space.deleted` before
-anything reaches the network — the tombstone is sticky. A guest token for
-a space this account already tracks is `409 space.already_member`. A join
+anything reaches the network — the tombstone is sticky. A member token
+from an active member, or a guest token for a space this account tracks
+outside guest mode, is `409 space.already_member` with `details.spaceId`,
+also when the member's invite was revoked since; a guest token while the
+account's member request is pending answers `202` with the `joining`
+row. A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.
