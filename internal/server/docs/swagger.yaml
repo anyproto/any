@@ -397,7 +397,8 @@ components:
         revision:
           description: |-
             Revision is opaque. It moves when Authorized, AccountId or Login
-            changes; GET /v1/auth?wait=<revision> answers once it has moved.
+            changes and with the server's own changes to Accounts;
+            GET /v1/auth?wait=<revision> answers once it has moved.
           type: string
       type: object
     api.BacklinksAllResponse:

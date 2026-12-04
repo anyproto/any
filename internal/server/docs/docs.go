@@ -475,7 +475,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "revision": {
-                        "description": "Revision is opaque. It moves when Authorized, AccountId or Login\nchanges; GET /v1/auth?wait=\u003crevision\u003e answers once it has moved.",
+                        "description": "Revision is opaque. It moves when Authorized, AccountId or Login\nchanges and with the server's own changes to Accounts;\nGET /v1/auth?wait=\u003crevision\u003e answers once it has moved.",
                         "type": "string"
                     }
                 },

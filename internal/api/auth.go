@@ -59,7 +59,8 @@ type LoginState struct {
 // AuthStatusResponse is the GET /v1/auth reply.
 type AuthStatusResponse struct {
 	// Revision is opaque. It moves when Authorized, AccountId or Login
-	// changes; GET /v1/auth?wait=<revision> answers once it has moved.
+	// changes and with the server's own changes to Accounts;
+	// GET /v1/auth?wait=<revision> answers once it has moved.
 	Revision string `json:"revision"`
 	// Authorized is true once an account is open for requests. A login
 	// that still waits for its first sync reads false, with Login set.

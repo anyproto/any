@@ -451,6 +451,8 @@ func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error)
 	defer d.bootingSDK.Store(nil)
 	eng, err := bootEngine(d.runCtx, d.bootConfig(), d.root, id, open, d.indexerProcessFor, d.indexerLinksFor, d.noteBootingSDK)
 	if err != nil {
+		// the failed boot may have removed a dir it made for new keys
+		d.authWatch.bump()
 		return nil, err
 	}
 	d.publishEngine(eng)
