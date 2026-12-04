@@ -324,8 +324,9 @@ once the network has answered. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
 
 **`GET /v1/auth?wait=<revision>` is the long-poll.** `revision` moves
-whenever `authorized`, `accountId` or `login` changes; `accounts` is
-not watched. The call answers as soon as the revision differs from
+whenever `authorized`, `accountId` or `login` changes, and with the
+server's own changes to `accounts`, not with a wallet another process
+writes. The call answers as soon as the revision differs from
 `wait` — at once for a revision the server does not hold, a restarted
 server's included — and otherwise after 25 s with the same reply. To
 follow a login, read `GET /v1/auth`, then repeat

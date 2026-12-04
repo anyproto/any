@@ -20,9 +20,8 @@ import (
 var authWaitClient = &http.Client{}
 
 // waitForAuthorized follows GET /v1/auth?wait until an account is open,
-// as a client does; every request ends by d. A login is not open until
-// its tech space has synced once, so a peer restored from a phrase is
-// usable only past this wait.
+// within d. A login opens only once its tech space has synced, so a peer
+// restored from a phrase is usable only past this wait.
 func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatusResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), d)

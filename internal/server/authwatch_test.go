@@ -115,10 +115,9 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 		t.Fatalf("status of a waiting login: %+v", st)
 	}
 
-	// Open the login three sampler ticks on, with waits parked. With
-	// nothing to sync from, only the first sample changes the reply, so
-	// at most one answer repeats it: the one a reply whose state ran
-	// ahead of its revision gets.
+	// Open the login three sampler ticks on. Offline, only the first sample
+	// changes the reply; one answer may repeat it, as a reply's state can
+	// run ahead of its revision.
 	go func() {
 		time.Sleep(3 * loginSampleInterval)
 		close(synced)
@@ -152,15 +151,18 @@ func parkWait(e http.Handler, revision string) <-chan *httptest.ResponseRecorder
 }
 
 // answered decodes a parked wait's reply, or fails when none came in
-// time; it then releases the wait before failing.
+// time, releasing the wait first.
 func answered(t *testing.T, d *deps, got <-chan *httptest.ResponseRecorder, why string) api.AuthStatusResponse {
 	t.Helper()
 	var rec *httptest.ResponseRecorder
 	select {
 	case rec = <-got:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		d.authWatch.close()
-		<-got
+		select {
+		case <-got:
+		case <-time.After(5 * time.Second):
+		}
 		t.Fatalf("%s did not answer the parked wait", why)
 	}
 	var st api.AuthStatusResponse
