@@ -649,9 +649,9 @@ func (d *deps) bundleUninstall(c echo.Context) error {
 	ctx := c.Request().Context()
 	role := sp.Info().OwnRole
 	switch role {
-	case space.PermissionOwner, space.PermissionAdmin, space.PermissionWriter:
-	default:
-		// The SDK's write gate would say the same after the wait.
+	case space.PermissionReader, space.PermissionGuest:
+		// The SDK's write gate would say the same after the wait. "none"
+		// is a role not mirrored yet (a space just downloaded): it waits.
 		return bundleError(c, space.ErrReadOnlySpace, sp.Id(), bundleId)
 	}
 	synced, err := d.bundleResolver().ReadGate(ctx, sp)
