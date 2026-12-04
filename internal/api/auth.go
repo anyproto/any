@@ -35,7 +35,7 @@ type AuthCapabilities struct {
 // until then Authorized is false and every guarded route answers 503
 // auth.login_pending, DELETE /v1/account/deletion excepted. The wait
 // survives a restart and ends on its own; follow it with
-// GET /v1/auth?wait.
+// GET /v1/auth?wait=<revision>.
 type LoginState struct {
 	// AccountId is the account being logged in.
 	AccountId string `json:"accountId"`

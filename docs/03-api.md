@@ -269,7 +269,7 @@ restart.
   `DELETE /v1/account/deletion` (§ Account → Deletion) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
-  itself returns at once; follow the wait with `GET /v1/auth?wait`
+  itself returns at once; follow the wait with `GET /v1/auth?wait=<revision>`
   (below). With no network the
   wait does not end, and it survives a restart: a login cut off before
   its first sync waits again on the next start. Once the sync has
