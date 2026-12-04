@@ -23,11 +23,11 @@ func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatu
 	for {
 		var st api.AuthStatusResponse
 		code := tryJSON(t, http.MethodGet, target, "", &st)
+		if time.Now().After(end) {
+			t.Fatalf("%s: the account did not open within %v; last status %d %+v login %+v", base, d, code, st, st.Login)
+		}
 		if code == http.StatusOK && st.Authorized {
 			return st
-		}
-		if time.Now().After(end) {
-			t.Fatalf("%s: the account never opened; last status %d %+v login %+v", base, code, st, st.Login)
 		}
 		if code != http.StatusOK {
 			time.Sleep(500 * time.Millisecond)

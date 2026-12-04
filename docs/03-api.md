@@ -308,7 +308,7 @@ a managed one allows.
 
 ```json
 // GET /v1/auth while a login waits for its first sync
-{ "authorized": false,
+{ "version": "…", "authorized": false,
   "login": { "accountId": "A8g1…",
              "sync": "offline",                // the tech space: offline | syncing | synced | unknown | error
              "networkPeers": 0,                // sync nodes connected

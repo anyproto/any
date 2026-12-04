@@ -40,14 +40,14 @@ func (d *deps) authStatus(c echo.Context) error {
 		d.authWatch.wait(c.Request().Context(), c.QueryParam("wait"))
 	}
 	version, _, _ := d.authWatch.current()
-	// One gated read decides both fields, so a teardown racing this
-	// call never yields authorized:true with an empty account.
-	account := d.accountID()
+	// One gated read decides authorized and accountId, so a teardown
+	// racing this call never yields authorized:true with an empty account.
+	account, login := d.authState()
 	resp := api.AuthStatusResponse{
 		Version:      version,
 		Authorized:   account != "",
 		AccountId:    account,
-		Login:        d.loginState(),
+		Login:        login,
 		Mode:         d.cfg.Mode,
 		Capabilities: d.capabilities(),
 		Accounts:     []api.AuthAccount{},

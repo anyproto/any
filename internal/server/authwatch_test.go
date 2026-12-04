@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"testing"
@@ -157,6 +158,37 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 	}
 }
 
+// parkWait sends GET /v1/auth?wait=version in the background. It never
+// touches t, so a test that gives up on it can still end cleanly.
+func parkWait(e http.Handler, version string) <-chan *httptest.ResponseRecorder {
+	got := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/auth?wait="+url.QueryEscape(version), nil))
+		got <- rec
+	}()
+	return got
+}
+
+// answered decodes a parked wait's reply, or fails when none came in
+// time; it then releases the wait before failing.
+func answered(t *testing.T, d *deps, got <-chan *httptest.ResponseRecorder, why string) api.AuthStatusResponse {
+	t.Helper()
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-got:
+	case <-time.After(5 * time.Second):
+		d.authWatch.close()
+		<-got
+		t.Fatalf("%s did not answer the parked wait", why)
+	}
+	var st api.AuthStatusResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil {
+		t.Fatalf("GET /v1/auth?wait: %d %s", rec.Code, rec.Body.String())
+	}
+	return st
+}
+
 // A teardown answers a parked wait at once with the closed state.
 func TestAuthWait_TeardownReleases(t *testing.T) {
 	phrase, _ := otherMnemonic(t)
@@ -167,16 +199,35 @@ func TestAuthWait_TeardownReleases(t *testing.T) {
 	time.Sleep(2 * loginSampleInterval)
 	st := authStatusOf(t, e)
 
-	got := make(chan api.AuthStatusResponse, 1)
-	go func() { got <- authWait(t, e, st.Version) }()
+	got := parkWait(e, st.Version)
 	time.Sleep(100 * time.Millisecond)
 	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedDeauthorized)
-	select {
-	case next := <-got:
-		if next.Authorized || next.Login != nil || next.Version == st.Version {
-			t.Fatalf("status after the teardown: %+v", next)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the teardown did not answer the parked wait")
+	if next := answered(t, d, got, "the teardown"); next.Authorized || next.Login != nil || next.Version == st.Version {
+		t.Fatalf("status after the teardown: %+v", next)
+	}
+}
+
+// A client following ?wait through a discard reaches an account list
+// without the discarded account, with no wait for the cap.
+func TestAuthWait_DiscardDropsAccount(t *testing.T) {
+	phrase, account := otherMnemonic(t)
+	d, e := offlineDeps(t)
+	if login := postAuth(t, e, `{"mnemonic":`+strconv.Quote(phrase)+`}`); login.Login == nil {
+		t.Fatalf("login reply: %+v", login)
+	}
+	time.Sleep(2 * loginSampleInterval)
+	st := authStatusOf(t, e)
+	if len(st.Accounts) != 1 || st.Accounts[0].Id != account {
+		t.Fatalf("accounts of a waiting login: %+v", st.Accounts)
+	}
+
+	got := parkWait(e, st.Version)
+	time.Sleep(100 * time.Millisecond)
+	expectDiscard(t, e, nil, http.StatusNoContent, "")
+	for st = answered(t, d, got, "the discard"); len(st.Accounts) != 0; st = answered(t, d, got, "the dir removal") {
+		got = parkWait(e, st.Version)
+	}
+	if st.Authorized || st.Login != nil {
+		t.Fatalf("status after the discard: %+v", st)
 	}
 }

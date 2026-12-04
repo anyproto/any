@@ -688,7 +688,10 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 	if dirHeld(dir) {
 		return errAccountHeld
 	}
-	return removeLoginDir(dir)
+	err := removeLoginDir(dir)
+	// The teardown's bump woke waiters while accounts still listed the dir.
+	d.authWatch.bump()
+	return err
 }
 
 // loginWait is what GET /v1/auth and health report about a login that
@@ -734,10 +737,14 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 			GlobalPeers:  st.GlobalPeers,
 			Deletion:     accountDeletionToAPI(deletion),
 		}
-		if !sameLoginState(w.sync.Load(), next) {
+		// Under openMu: a teardown sets done under it, so a closing
+		// engine's sample never moves the version past the teardown's bump.
+		d.openMu.Lock()
+		if !eng.done.Load() && !sameLoginState(w.sync.Load(), next) {
 			w.sync.Store(next)
 			d.authWatch.bump()
 		}
+		d.openMu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
@@ -754,6 +761,17 @@ func (d *deps) loginState() *api.LoginState {
 		return nil
 	}
 	return w.sync.Load()
+}
+
+// authState reads the account and the waiting login as one state the
+// server has been in. The login is read first, so an open landing
+// between the two reads reports the open account, never neither.
+func (d *deps) authState() (account string, login *api.LoginState) {
+	w := d.login.Load()
+	if account = d.accountID(); account == "" && w != nil {
+		login = w.sync.Load()
+	}
+	return account, login
 }
 
 // teardownEngine tears the live engine down in place and returns d to

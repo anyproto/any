@@ -48,7 +48,7 @@ Creating an account and logging in to one are different paths.
 - nothing works on the account yet: no device registration, no push subscription, no indexing.
 
 ```json
-{ "authorized": false,
+{ "version": "…", "authorized": false,
   "login": { "accountId": "A8g1…", "sync": "offline",
              "networkPeers": 0, "localPeers": 0, "globalPeers": 0 } }
 ```
@@ -76,7 +76,7 @@ curl -s http://127.0.0.1:2046/v1/auth
 ```
 
 ```json
-{ "authorized": false,
+{ "version": "…", "authorized": false,
   "mode": "standalone",
   "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false },
   "accounts": [ { "id": "A8tR…", "default": true }, { "id": "A8g1…" } ] }
