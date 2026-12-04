@@ -786,10 +786,9 @@ func bundleToAPI(b space.Bundle) api.Bundle {
 	}
 }
 
-// ownRole is this account's role in sp, read on the space's ACL:
-// SpaceInfo.OwnRole is a mirror that lags it (none until it first runs).
-// An account the ACL does not list has none; the tech space, which has
-// no member list, keeps its own OwnRole.
+// ownRole is this account's role in sp, read on the space's ACL, which
+// SpaceInfo.OwnRole mirrors with a lag. The tech space has no member
+// list and keeps OwnRole.
 func ownRole(ctx context.Context, sp space.Space) (space.Permission, error) {
 	me, err := sp.Members().Me(ctx)
 	switch {
@@ -797,7 +796,7 @@ func ownRole(ctx context.Context, sp space.Space) (space.Permission, error) {
 		return me.Permission, nil
 	case errors.Is(err, space.ErrNotFound):
 		return space.PermissionNone, nil
-	case errors.Is(err, space.ErrUnsupported), errors.Is(err, space.ErrIsTechSpace):
+	case errors.Is(err, space.ErrUnsupported):
 		return sp.Info().OwnRole, nil
 	}
 	return space.PermissionNone, err

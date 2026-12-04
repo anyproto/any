@@ -66,15 +66,20 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 		Changes: []api.ACLPermissionChange{{Identity: joinerId, Permission: api.SpacePermissionWriter}},
 	})
 	mustStatus(t, http.MethodPost, owner.base+"/v1/spaces/"+sp.Id+"/acl/permissions", string(promote), http.StatusNoContent)
-	if !pollUntil(60*time.Second, func() bool { return meIs(api.SpacePermissionWriter) }) {
-		t.Fatal("the joiner never read itself as writer")
+	if !pollUntil(60*time.Second, func() bool {
+		var info api.SpaceInfo
+		return tryJSON(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id, "", &info) == http.StatusOK &&
+			info.OwnRole == api.SpacePermissionWriter
+	}) {
+		t.Fatal("the joiner's mirrored role never read writer")
 	}
-	// A writer uninstalls once the registry and the trees are here.
+	// A writer uninstalls once the registry and the trees are here, and
+	// the SDK's write gate, cleared right after the mirrored role, opens.
 	var status int
 	var code string
 	pollUntil(90*time.Second, func() bool {
 		status, code = uninstall()
-		return status != http.StatusConflict
+		return status != http.StatusConflict && status != http.StatusForbidden
 	})
 	if status != http.StatusNoContent {
 		t.Fatalf("writer: %d %s, want 204", status, code)
@@ -82,10 +87,7 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 
 	remove, _ := json.Marshal(api.ACLRemoveRequest{Identities: []string{joinerId}})
 	mustStatus(t, http.MethodPost, owner.base+"/v1/spaces/"+sp.Id+"/acl/remove", string(remove), http.StatusNoContent)
-	if !pollUntil(60*time.Second, func() bool {
-		resp, _ := doRequest(t, http.MethodGet, joiner.base+"/v1/spaces/"+sp.Id+"/members/me", "")
-		return resp.StatusCode == http.StatusNotFound || meIs(api.SpacePermissionNone)
-	}) {
+	if !pollUntil(60*time.Second, func() bool { return meIs(api.SpacePermissionNone) }) {
 		t.Fatal("the removal never reached the joiner's ACL")
 	}
 	// 403, not the 204 an uninstalled bundle gets past the gate.
