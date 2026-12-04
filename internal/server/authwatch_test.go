@@ -17,11 +17,11 @@ import (
 )
 
 // waitReturns runs w.wait in the background and reports when it returns.
-func waitReturns(ctx context.Context, w *authWatch, version string) <-chan struct{} {
+func waitReturns(ctx context.Context, w *authWatch, revision string) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		w.wait(ctx, version)
+		w.wait(ctx, revision)
 	}()
 	return done
 }
@@ -30,7 +30,7 @@ func expectParked(t *testing.T, done <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-done:
-		t.Fatal("the wait returned with the version unchanged")
+		t.Fatal("the wait returned with the revision unchanged")
 	case <-time.After(100 * time.Millisecond):
 	}
 }
@@ -44,8 +44,8 @@ func expectReturns(t *testing.T, done <-chan struct{}, why string) {
 	}
 }
 
-// A wait parks until the version moves, the cap passes, the watch
-// closes or its context ends; a version it does not hold answers at once.
+// A wait parks until the revision moves, the cap passes, the watch
+// closes or its context ends; a revision it does not hold answers at once.
 func TestAuthWatch_Wait(t *testing.T) {
 	var w authWatch
 	v, _, _ := w.current()
@@ -55,14 +55,14 @@ func TestAuthWatch_Wait(t *testing.T) {
 	w.bump()
 	expectReturns(t, done, "a bump")
 	if moved, _, _ := w.current(); moved == v {
-		t.Fatalf("version %q did not move on a bump", v)
+		t.Fatalf("revision %q did not move on a bump", v)
 	}
 
-	expectReturns(t, waitReturns(context.Background(), &w, v), "a stale version")
-	expectReturns(t, waitReturns(context.Background(), &w, "another-server.0"), "a version of another server")
+	expectReturns(t, waitReturns(context.Background(), &w, v), "a stale revision")
+	expectReturns(t, waitReturns(context.Background(), &w, "another-server.0"), "a revision of another server")
 	var other authWatch
 	if ov, _, _ := other.current(); ov == v {
-		t.Fatalf("two servers share version %q", v)
+		t.Fatalf("two servers share revision %q", v)
 	}
 
 	v, _, _ = w.current()
@@ -104,7 +104,7 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 		}
 	}
 
-	if st := authStatusOf(t, e); st.Version == "" || st.Authorized {
+	if st := authStatusOf(t, e); st.Revision == "" || st.Authorized {
 		t.Fatalf("status before the login: %+v", st)
 	}
 	if login := postAuth(t, e, `{"mnemonic":`+strconv.Quote(phrase)+`}`); login.Login == nil {
@@ -118,34 +118,34 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 	// Open the login three sampler ticks on, with waits parked. With
 	// nothing to sync from, only the first sample changes the reply, so
 	// at most one answer repeats it: the one a reply whose state ran
-	// ahead of its version gets.
+	// ahead of its revision gets.
 	go func() {
 		time.Sleep(3 * loginSampleInterval)
 		close(synced)
 	}()
 	unchanged := 0
 	for !st.Authorized {
-		next := answered(t, d, parkWait(e, st.Version), "the login")
+		next := answered(t, d, parkWait(e, st.Revision), "the login")
 		if !next.Authorized && sameLoginState(next.Login, st.Login) {
 			unchanged++
 		}
 		st = next
 	}
 	if unchanged > 1 {
-		t.Fatalf("%d answers repeated the reply: the version moves without a change", unchanged)
+		t.Fatalf("%d answers repeated the reply: the revision moves without a change", unchanged)
 	}
 	if st.AccountId != account || st.Login != nil {
 		t.Fatalf("status once open: %+v", st)
 	}
 }
 
-// parkWait sends GET /v1/auth?wait=version in the background. It never
+// parkWait sends GET /v1/auth?wait=revision in the background. It never
 // touches t, so a test that gives up on it can still end cleanly.
-func parkWait(e http.Handler, version string) <-chan *httptest.ResponseRecorder {
+func parkWait(e http.Handler, revision string) <-chan *httptest.ResponseRecorder {
 	got := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		rec := httptest.NewRecorder()
-		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/auth?wait="+url.QueryEscape(version), nil))
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/auth?wait="+url.QueryEscape(revision), nil))
 		got <- rec
 	}()
 	return got
@@ -179,13 +179,13 @@ func TestAuthWait_TeardownReleases(t *testing.T) {
 	}
 	st := authStatusOf(t, e)
 
-	got := parkWait(e, st.Version)
+	got := parkWait(e, st.Revision)
 	time.Sleep(100 * time.Millisecond)
 	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedDeauthorized)
 	// A sample that lands before the teardown answers first; follow on.
 	next := answered(t, d, got, "the teardown")
 	for next.Login != nil {
-		next = answered(t, d, parkWait(e, next.Version), "the teardown")
+		next = answered(t, d, parkWait(e, next.Revision), "the teardown")
 	}
 	if next.Authorized {
 		t.Fatalf("status after the teardown: %+v", next)
@@ -205,11 +205,11 @@ func TestAuthWait_DiscardDropsAccount(t *testing.T) {
 		t.Fatalf("accounts of a waiting login: %+v", st.Accounts)
 	}
 
-	got := parkWait(e, st.Version)
+	got := parkWait(e, st.Revision)
 	time.Sleep(100 * time.Millisecond)
 	expectDiscard(t, e, nil, http.StatusNoContent, "")
 	for st = answered(t, d, got, "the discard"); len(st.Accounts) != 0; st = answered(t, d, got, "the dir removal") {
-		got = parkWait(e, st.Version)
+		got = parkWait(e, st.Revision)
 	}
 	if st.Authorized || st.Login != nil {
 		t.Fatalf("status after the discard: %+v", st)

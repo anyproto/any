@@ -738,7 +738,7 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 			Deletion:     accountDeletionToAPI(deletion),
 		}
 		// Under openMu: a teardown sets done under it, so a closing
-		// engine's sample never moves the version past the teardown's bump.
+		// engine's sample never moves the revision past the teardown's bump.
 		d.openMu.Lock()
 		if !eng.done.Load() && !sameLoginState(w.sync.Load(), next) {
 			w.sync.Store(next)

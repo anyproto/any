@@ -294,7 +294,7 @@ a managed one allows.
 
 ```json
 // GET /v1/auth
-{ "version": "…",                            // opaque — see ?wait below
+{ "revision": "…",                           // opaque — see ?wait below
   "authorized": true, "accountId": "A8g1…",
   "mode": "standalone",                       // or "managed" — informative only
   "capabilities": {                           // branch on THESE, never on mode
@@ -308,7 +308,7 @@ a managed one allows.
 
 ```json
 // GET /v1/auth while a login waits for its first sync
-{ "version": "…", "authorized": false,
+{ "revision": "…", "authorized": false,
   "login": { "accountId": "A8g1…",
              "sync": "offline",                // the tech space: offline | syncing | synced | unknown | error
              "networkPeers": 0,                // sync nodes connected
@@ -323,13 +323,13 @@ account's deletion state on the network (§ Account → Deletion), present
 once the network has answered. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
 
-**`GET /v1/auth?wait=<version>` is the long-poll.** `version` moves
+**`GET /v1/auth?wait=<revision>` is the long-poll.** `revision` moves
 whenever `authorized`, `accountId` or `login` changes; `accounts` is
-not watched. The call answers as soon as the version differs from
-`wait` — at once for a version the server does not hold, a restarted
+not watched. The call answers as soon as the revision differs from
+`wait` — at once for a revision the server does not hold, a restarted
 server's included — and otherwise after 25 s with the same reply. To
 follow a login, read `GET /v1/auth`, then repeat
-`GET /v1/auth?wait=<version of the last reply>` with a read timeout
+`GET /v1/auth?wait=<revision of the last reply>` with a read timeout
 above 25 s. A change between two calls is never lost: the next call
 answers at once.
 

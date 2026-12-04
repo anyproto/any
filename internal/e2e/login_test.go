@@ -15,6 +15,10 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
+// authWaitClient has no timeout of its own: the deadline of
+// waitForAuthorized bounds each request, which the server holds up to 25 s.
+var authWaitClient = &http.Client{}
+
 // waitForAuthorized follows GET /v1/auth?wait until an account is open,
 // as a client does; every request ends by d. A login is not open until
 // its tech space has synced once, so a peer restored from a phrase is
@@ -30,14 +34,17 @@ func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatu
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := e2eClient.Do(req)
+		resp, err := authWaitClient.Do(req)
 		var raw []byte
 		if err == nil {
 			raw, err = io.ReadAll(resp.Body)
 			resp.Body.Close()
 		}
+		if err != nil && ctx.Err() != nil {
+			t.Fatalf("%s: the account did not open within %v; last status %+v login %+v", base, d, st, st.Login)
+		}
 		if err != nil {
-			t.Fatalf("%s: the account did not open within %v: %v; last status %+v login %+v", base, d, err, st, st.Login)
+			t.Fatalf("%s: GET /v1/auth: %v", base, err)
 		}
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: GET /v1/auth: %d %s", base, resp.StatusCode, raw)
@@ -49,7 +56,7 @@ func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatu
 		if st.Authorized {
 			return st
 		}
-		target = base + "/v1/auth?wait=" + url.QueryEscape(st.Version)
+		target = base + "/v1/auth?wait=" + url.QueryEscape(st.Revision)
 	}
 }
 

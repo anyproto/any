@@ -29,10 +29,10 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 // authStatus handles GET /v1/auth, and with ?wait its long-poll.
 //
 //	@Summary		Authorization state, ownership mode, capabilities and locally available accounts
-//	@Description	With `wait`, answers once the reply's version differs from it, or after 25 s with the same state.
+//	@Description	With `wait`, answers once the reply's revision differs from it, or after 25 s with the same state.
 //	@Tags			auth
 //	@Produce		json
-//	@Param			wait	query		string	false	"a version from an earlier reply"
+//	@Param			wait	query		string	false	"a revision from an earlier reply"
 //	@Success		200		{object}	api.AuthStatusResponse
 //	@Router			/auth [get]
 func (d *deps) authStatus(c echo.Context) error {
@@ -44,12 +44,12 @@ func (d *deps) authStatus(c echo.Context) error {
 			return nil
 		}
 	}
-	version, _, _ := d.authWatch.current()
+	revision, _, _ := d.authWatch.current()
 	// One gated read decides authorized and accountId, so a teardown
 	// racing this call never yields authorized:true with an empty account.
 	account, login := d.authState()
 	resp := api.AuthStatusResponse{
-		Version:      version,
+		Revision:     revision,
 		Authorized:   account != "",
 		AccountId:    account,
 		Login:        login,

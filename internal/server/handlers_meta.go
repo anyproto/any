@@ -137,7 +137,7 @@ type deps struct {
 	// login is set while the published engine is a login waiting for
 	// the account's first sync (loginstate.go); ready is false then.
 	login atomic.Pointer[loginWait]
-	// authWatch versions the GET /v1/auth reply for its long-poll:
+	// authWatch numbers the GET /v1/auth reply for its long-poll:
 	// every write of ready, login or a login sample bumps it.
 	authWatch authWatch
 	// firstSync overrides what a waiting login waits for — tests only;

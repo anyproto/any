@@ -394,10 +394,10 @@ components:
           - standalone
           - managed
           type: string
-        version:
+        revision:
           description: |-
-            Version is opaque. It moves when Authorized, AccountId or Login
-            changes; GET /v1/auth?wait=<version> answers once it has moved.
+            Revision is opaque. It moves when Authorized, AccountId or Login
+            changes; GET /v1/auth?wait=<revision> answers once it has moved.
           type: string
       type: object
     api.BacklinksAllResponse:
@@ -4113,10 +4113,10 @@ paths:
       tags:
       - auth
     get:
-      description: With `wait`, answers once the reply's version differs from it,
+      description: With `wait`, answers once the reply's revision differs from it,
         or after 25 s with the same state.
       parameters:
-      - description: a version from an earlier reply
+      - description: a revision from an earlier reply
         in: query
         name: wait
         schema:

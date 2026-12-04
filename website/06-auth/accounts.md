@@ -48,14 +48,19 @@ Creating an account and logging in to one are different paths.
 - nothing works on the account yet: no device registration, no push subscription, no indexing.
 
 ```json
-{ "version": "…", "authorized": false,
+{ "revision": "…", "authorized": false,
   "login": { "accountId": "A8g1…", "sync": "offline",
              "networkPeers": 0, "localPeers": 0, "globalPeers": 0 } }
 ```
 
 `sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
 
-To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<version>` with the `version` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a version the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
+To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<revision>` with the `revision` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a revision the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
+
+```bash
+rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
+curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
+```
 
 A client shows this as "waiting for sync", never as an empty app. A phrase on a device that already holds the account opens at once, like `accountId`.
 
@@ -76,7 +81,7 @@ curl -s http://127.0.0.1:2046/v1/auth
 ```
 
 ```json
-{ "version": "…", "authorized": false,
+{ "revision": "…", "authorized": false,
   "mode": "standalone",
   "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false },
   "accounts": [ { "id": "A8tR…", "default": true }, { "id": "A8g1…" } ] }

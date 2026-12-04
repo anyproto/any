@@ -13,15 +13,15 @@ import (
 )
 
 // authWaitCap is how long GET /v1/auth?wait holds a request whose
-// version has not moved; it then answers with the same state.
+// revision has not moved; it then answers with the same state.
 var authWaitCap = 25 * time.Second
 
-// authWatch versions the GET /v1/auth reply: every change of
-// authorized, accountId or login moves the version, and
+// authWatch numbers the GET /v1/auth reply: every change of
+// authorized, accountId or login moves the revision, and
 // GET /v1/auth?wait parks until it moves. The zero value is ready.
 type authWatch struct {
 	mu sync.Mutex
-	// boot is random per server, so a version from another one never
+	// boot is random per server, so a revision from another one never
 	// matches and its wait answers at once.
 	boot string
 	seq  uint64
@@ -30,7 +30,7 @@ type authWatch struct {
 	closed bool
 }
 
-// bump moves the version. Call it after the state it covers is written.
+// bump moves the revision. Call it after the state it covers is written.
 func (w *authWatch) bump() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -53,10 +53,10 @@ func (w *authWatch) releaseLocked() {
 	}
 }
 
-// current returns the version, a channel closed once it moves, and
-// whether waits are over. Read it before the state it versions, so a
-// reply never carries a version newer than its state.
-func (w *authWatch) current() (version string, moved <-chan struct{}, closed bool) {
+// current returns the revision, a channel closed once it moves, and
+// whether waits are over. Read it before the state it covers, so a
+// reply never carries a revision newer than its state.
+func (w *authWatch) current() (revision string, moved <-chan struct{}, closed bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.boot == "" {
@@ -68,14 +68,14 @@ func (w *authWatch) current() (version string, moved <-chan struct{}, closed boo
 	return w.boot + "." + strconv.FormatUint(w.seq, 10), w.moved, w.closed
 }
 
-// wait returns once the version differs from version, authWaitCap has
+// wait returns once the revision differs from revision, authWaitCap has
 // passed, the watch is closed or ctx is done.
-func (w *authWatch) wait(ctx context.Context, version string) {
+func (w *authWatch) wait(ctx context.Context, revision string) {
 	timer := time.NewTimer(authWaitCap)
 	defer timer.Stop()
 	for {
 		cur, moved, closed := w.current()
-		if cur != version || closed {
+		if cur != revision || closed {
 			return
 		}
 		select {
@@ -89,7 +89,7 @@ func (w *authWatch) wait(ctx context.Context, version string) {
 }
 
 // sameLoginState reports whether a and b render the same JSON: the
-// sampler stores a sample, and moves the version, only on a change.
+// sampler stores a sample, and moves the revision, only on a change.
 func sameLoginState(a, b *api.LoginState) bool {
 	ja, errA := json.Marshal(a)
 	jb, errB := json.Marshal(b)
