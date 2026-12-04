@@ -1470,7 +1470,8 @@ a device that ensures before that tree has reached it reads "nothing
 installed" and mints a root competing with the one already out there.
 So every bundle call — list, get, install, uninstall, children,
 resolve — answers `409 bundle.not_ready` on a space whose registry has
-not reached this device, for every role and both root strategies:
+not reached this device, for every role and both root strategies (an
+uninstall refuses a member without write permission first):
 
 - A space **created on this device** (`POST /v1/spaces`, or a derived
   space this device created) has its registry from the moment it is
@@ -1796,15 +1797,15 @@ loser is deleted at the head this device holds. An uninstall made
 while apart from another device's install of the same id deletes what
 this device has seen; the other install arrives as a live claim the
 next install inherits as a loser (**Conflicts** above), and the next
-uninstall takes it. It runs behind the registry gate:
+uninstall takes it. `403 space.read_only` for a member without write
+permission, then the registry gate:
 `409 bundle.not_ready` until the space's registry has reached this
 device. Then `404 bundle.not_found` for a
 bundle the registry does not list, `409 bundle.not_ready` while the
 winner's tree has not reached this device,
 `409 bundle.loser_not_ready` while a loser's tree has not (any-sync's
 settings delete needs the local head; retry),
-`409 object.derived_undeletable` for a derived install,
-`403 space.read_only` for a reader.
+`409 object.derived_undeletable` for a derived install.
 
 **Restore.** A device that logs in to an account serves nothing until
 the account's space list has synced (§ Auth), and then refuses bundle
