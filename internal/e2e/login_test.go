@@ -1,8 +1,10 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,24 +16,38 @@ import (
 )
 
 // waitForAuthorized follows GET /v1/auth?wait until an account is open,
-// as a client does. A login is not open until its tech space has synced
-// once, so a peer restored from a phrase is usable only past this wait.
+// as a client does; every request ends by d. A login is not open until
+// its tech space has synced once, so a peer restored from a phrase is
+// usable only past this wait.
 func waitForAuthorized(t *testing.T, base string, d time.Duration) api.AuthStatusResponse {
 	t.Helper()
-	end := time.Now().Add(d)
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
 	target := base + "/v1/auth"
+	var st api.AuthStatusResponse
 	for {
-		var st api.AuthStatusResponse
-		code := tryJSON(t, http.MethodGet, target, "", &st)
-		if time.Now().After(end) {
-			t.Fatalf("%s: the account did not open within %v; last status %d %+v login %+v", base, d, code, st, st.Login)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if code == http.StatusOK && st.Authorized {
+		resp, err := e2eClient.Do(req)
+		var raw []byte
+		if err == nil {
+			raw, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		if err != nil {
+			t.Fatalf("%s: the account did not open within %v: %v; last status %+v login %+v", base, d, err, st, st.Login)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: GET /v1/auth: %d %s", base, resp.StatusCode, raw)
+		}
+		st = api.AuthStatusResponse{}
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatalf("%s: GET /v1/auth: %v %s", base, err, raw)
+		}
+		if st.Authorized {
 			return st
-		}
-		if code != http.StatusOK {
-			time.Sleep(500 * time.Millisecond)
-			continue
 		}
 		target = base + "/v1/auth?wait=" + url.QueryEscape(st.Version)
 	}

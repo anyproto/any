@@ -37,7 +37,12 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 //	@Router			/auth [get]
 func (d *deps) authStatus(c echo.Context) error {
 	if c.QueryParams().Has("wait") {
-		d.authWatch.wait(c.Request().Context(), c.QueryParam("wait"))
+		ctx := c.Request().Context()
+		d.authWatch.wait(ctx, c.QueryParam("wait"))
+		if ctx.Err() != nil {
+			// The client is gone: skip the account listing nobody reads.
+			return nil
+		}
 	}
 	version, _, _ := d.authWatch.current()
 	// One gated read decides authorized and accountId, so a teardown

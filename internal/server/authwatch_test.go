@@ -88,24 +88,9 @@ func TestAuthWatch_Wait(t *testing.T) {
 	expectReturns(t, waitReturns(context.Background(), &w, v), "a wait after close")
 }
 
-// authWait sends GET /v1/auth?wait=version and decodes the reply.
-func authWait(t *testing.T, e http.Handler, version string) api.AuthStatusResponse {
-	t.Helper()
-	rec := doJSON(t, e, http.MethodGet, "/v1/auth?wait="+url.QueryEscape(version), "")
-	if rec.Code != http.StatusOK {
-		t.Errorf("GET /v1/auth?wait: %d %s", rec.Code, rec.Body.String())
-		return api.AuthStatusResponse{}
-	}
-	var st api.AuthStatusResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
-		t.Error(err)
-	}
-	return st
-}
-
 // A client that follows GET /v1/auth?wait sees a waiting login open as
-// soon as its first sync lands, and every answer before that carries a
-// new version: nothing wakes it while the reply stays the same.
+// soon as its first sync lands, and nothing wakes it while the reply
+// stays the same.
 func TestAuthWait_FollowsLogin(t *testing.T) {
 	phrase, account := otherMnemonic(t)
 	d, e := offlineDeps(t)
@@ -125,33 +110,29 @@ func TestAuthWait_FollowsLogin(t *testing.T) {
 	if login := postAuth(t, e, `{"mnemonic":`+strconv.Quote(phrase)+`}`); login.Login == nil {
 		t.Fatalf("login reply: %+v", login)
 	}
-	// Let the sampler settle: with nothing to sync from, the sample
-	// stops changing, and so does the version.
-	time.Sleep(2 * loginSampleInterval)
 	st := authStatusOf(t, e)
 	if st.Login == nil || st.Login.AccountId != account {
 		t.Fatalf("status of a waiting login: %+v", st)
 	}
-	time.Sleep(2 * loginSampleInterval)
-	if again := authStatusOf(t, e); again.Version != st.Version {
-		t.Fatalf("version moved from %q to %q with the reply unchanged: %+v", st.Version, again.Version, again.Login)
-	}
 
-	// Open the login while a wait is parked.
+	// Open the login three sampler ticks on, with waits parked. With
+	// nothing to sync from, only the first sample changes the reply, so
+	// at most one answer repeats it: the one a reply whose state ran
+	// ahead of its version gets.
 	go func() {
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(3 * loginSampleInterval)
 		close(synced)
 	}()
-	deadline := time.Now().Add(30 * time.Second)
+	unchanged := 0
 	for !st.Authorized {
-		if time.Now().After(deadline) {
-			t.Fatalf("the login never opened; last status %+v", st)
-		}
-		next := authWait(t, e, st.Version)
-		if next.Version == st.Version {
-			t.Fatalf("an answer before the cap kept version %q", st.Version)
+		next := answered(t, d, parkWait(e, st.Version), "the login")
+		if !next.Authorized && sameLoginState(next.Login, st.Login) {
+			unchanged++
 		}
 		st = next
+	}
+	if unchanged > 1 {
+		t.Fatalf("%d answers repeated the reply: the version moves without a change", unchanged)
 	}
 	if st.AccountId != account || st.Login != nil {
 		t.Fatalf("status once open: %+v", st)
@@ -196,13 +177,17 @@ func TestAuthWait_TeardownReleases(t *testing.T) {
 	if login := postAuth(t, e, `{"mnemonic":`+strconv.Quote(phrase)+`}`); login.Login == nil {
 		t.Fatalf("login reply: %+v", login)
 	}
-	time.Sleep(2 * loginSampleInterval)
 	st := authStatusOf(t, e)
 
 	got := parkWait(e, st.Version)
 	time.Sleep(100 * time.Millisecond)
 	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedDeauthorized)
-	if next := answered(t, d, got, "the teardown"); next.Authorized || next.Login != nil || next.Version == st.Version {
+	// A sample that lands before the teardown answers first; follow on.
+	next := answered(t, d, got, "the teardown")
+	for next.Login != nil {
+		next = answered(t, d, parkWait(e, next.Version), "the teardown")
+	}
+	if next.Authorized {
 		t.Fatalf("status after the teardown: %+v", next)
 	}
 }
@@ -215,7 +200,6 @@ func TestAuthWait_DiscardDropsAccount(t *testing.T) {
 	if login := postAuth(t, e, `{"mnemonic":`+strconv.Quote(phrase)+`}`); login.Login == nil {
 		t.Fatalf("login reply: %+v", login)
 	}
-	time.Sleep(2 * loginSampleInterval)
 	st := authStatusOf(t, e)
 	if len(st.Accounts) != 1 || st.Accounts[0].Id != account {
 		t.Fatalf("accounts of a waiting login: %+v", st.Accounts)

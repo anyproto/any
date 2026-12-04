@@ -55,8 +55,8 @@ async function runExample(example, scenario) {
       scenario.onLog?.({ level, args, cancel });
     }])),
     fetch: async (url, options = {}) => {
-      const path = new URL(url).pathname;
-      calls.push({ path, method: options.method ?? "GET" });
+      const { pathname: path, search } = new URL(url);
+      calls.push({ path, search, method: options.method ?? "GET" });
       if (path.endsWith("/auth")) {
         if (example.client && authCalls++ === 0) {
           return json(scenario.initialAuth ?? { authorized: true, accountId: example.account });
@@ -107,7 +107,7 @@ for (const example of examples) {
   test(`${example.name}: waits through unauthorized restart and uses a fresh snapshot`, { timeout: 2000 }, async () => {
     let checks = 0;
     const result = await runExample(example, {
-      auth: ({ account }) => ++checks === 2 ? { authorized: false } : { authorized: true, accountId: account },
+      auth: ({ account }) => ++checks === 2 ? { authorized: false, version: "v2" } : { authorized: true, accountId: account },
       subscribe: ({ attempt, stream, cancel }) => {
         if (attempt === 1) return stream(frame("snapshot", { records: [row("old", "Old")] }) +
           frame("closed", { reason: "server_shutdown" }));
@@ -118,6 +118,7 @@ for (const example of examples) {
     assert.equal(result.failure, undefined);
     assert.equal(checks, 3);
     assert.equal(result.subscriptionCalls, 2, "never subscribe while unauthorized");
+    assert.ok(result.calls.some(call => call.path.endsWith("/auth") && call.search === "?wait=v2"), "wait on the version, not a timer");
     const views = result.logs.filter(log => log.level === "log" &&
       (example.client ? log.args[0] === "Live:" : log.args[0].includes("messages in the current window")));
     assert.ok(views.some(log => example.client ? log.args[1].length === 0 : log.args[0].startsWith("0 messages")), "clear the old account's data");

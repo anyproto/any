@@ -99,7 +99,7 @@ An object deletion also arrives as a removal with an empty `versionId`. Apply ev
 | `drifted` | the engine could not keep the window equal to storage: its losses reached `driftBudgetPercent` of `limit`, a row could not be read, or the window could not be re-read after a rebuild of its rows |
 | `object_deleted` | the object behind a per-object stream (one object's dataset, one object's files) was deleted; the view is gone for good and a new POST for it is refused |
 
-Recovery is the same for all of them but `object_deleted`: **open a new POST and take the fresh snapshot**. There is no replay across reconnects and no resume cursor — the new snapshot already reflects current state, which is strictly cheaper than reconstructing it from a backlog. Before every attempt read `GET /v1/auth`: `authorized: false` means clear the view and wait (a restart, or a managed host between accounts — the example below waits for the original account to come back; a host cancels the watcher on a deliberate sign-out), a different `accountId` means clear the view and stop. Make the same check after a 401, a failed request or a stream that ends without `closed` — an account switch can swallow the terminal frame.
+Recovery is the same for all of them but `object_deleted`: **open a new POST and take the fresh snapshot**. There is no replay across reconnects and no resume cursor — the new snapshot already reflects current state, which is strictly cheaper than reconstructing it from a backlog. Before every attempt read `GET /v1/auth`: `authorized: false` means clear the view and wait on `GET /v1/auth?wait=<version>` (a restart, or a managed host between accounts — the example below waits for the original account to come back; a host cancels the watcher on a deliberate sign-out), a different `accountId` means clear the view and stop. Make the same check after a 401, a failed request or a stream that ends without `closed` — an account switch can swallow the terminal frame.
 
 `overflow` and `drifted` are split only so you can log and back off sensibly: a burst of `overflow` on a hot storage collection is the hint to raise `mailboxCapacity` (or to look at how slowly the consumer drains), a stream of `drifted` on a churny list paged past an offset is the hint to raise `driftBudgetPercent` or widen `limit`.
 
@@ -128,10 +128,12 @@ async function requireOK(res) {
 }
 
 async function expectedAccount(signal) {
-  const res = await fetch(`${API}/auth`, { signal });
-  const auth = await (await requireOK(res)).json();
-  if (!auth.authorized) {
-    throw Object.assign(new Error("Waiting for the original account to be authorized."), { status: 401 });
+  let auth = await (await requireOK(await fetch(`${API}/auth`, { signal }))).json();
+  if (!auth.authorized) { messages.clear(); windowChanged(); }
+  while (!auth.authorized) {
+    // Answers once the auth state changes, or after 25 s with the same state.
+    const wait = `${API}/auth?wait=${encodeURIComponent(auth.version)}`;
+    auth = await (await requireOK(await fetch(wait, { signal }))).json();
   }
   return auth.accountId === ACCOUNT;
 }

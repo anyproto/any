@@ -124,9 +124,11 @@ async function watch() {
   while (!signal.aborted) {
     try {
       // Check on every connection, including after EOF or a 401 without a closed frame.
-      const auth = await call("GET", "/auth", undefined, signal);
-      if (!auth.authorized) {
-        throw Object.assign(new Error("Waiting for the original account to be authorized."), { status: 401 });
+      let auth = await call("GET", "/auth", undefined, signal);
+      if (!auth.authorized) { view.clear(); render(); }
+      while (!auth.authorized) {
+        // Answers once the auth state changes, or after 25 s with the same state.
+        auth = await call("GET", `/auth?wait=${encodeURIComponent(auth.version)}`, undefined, signal);
       }
       if (auth.accountId !== account.accountId) {
         view.clear(); render();
@@ -162,7 +164,7 @@ async function watch() {
 
 The loop retries network failures, server 5xx, HTTP 429, EOF and terminal frames. `closed` carries a reason — `server_shutdown`, `sdk_closed`, `overflow` (you drained too slowly), `drifted` (the window could not be kept equal to storage), `deauthorized` (the account was signed out or switched; read `GET /v1/auth` first), `object_deleted` (a per-object stream's object is gone; drop the view and stop). Each other reason means the same thing for the stream: open a new POST and replace your window with the new `snapshot`. A stream that ends without `closed` means the same. There is no replay and nothing to reconcile.
 
-While `GET /auth` reports `authorized: false`, the loop clears the view and waits. This state can occur during a restart or while a managed host authorizes an account. It subscribes again only when the original account is authorized.
+While `GET /auth` reports `authorized: false`, the loop clears the view and waits on `GET /auth?wait=<version>`, which answers as soon as the auth state changes. This state can occur during a restart or while a managed host authorizes an account. It subscribes again only when the original account is authorized.
 
 A different account, cancellation, invalid JSON in a successful response or stream, or another client error stops the loop. Call `stopAnyDemo()` on deliberate sign-out: the auth status alone cannot distinguish sign-out from a temporary interruption. [Subscriptions](../realtime/subscribe.html) explains each close reason and removal reason.
 
