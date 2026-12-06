@@ -85,6 +85,15 @@ func TestObjectCreateFlags(t *testing.T) {
 			t.Errorf("--%s is %s, want %s", flag, got, want)
 		}
 	}
+	for _, path := range [][]string{{"collection", "create"}, {"collection", "update"}} {
+		cc, _, err := root.Find(path)
+		if err != nil {
+			t.Fatalf("find %v: %v", path, err)
+		}
+		if f := cc.Flags().Lookup("parent"); f == nil || f.Value.Type() != "string" {
+			t.Errorf("%v missing --parent string flag", path)
+		}
+	}
 }
 
 // TestNoWeightFlag — weight left the model; no command may still offer

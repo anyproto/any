@@ -1087,6 +1087,9 @@ const docTemplate = `{
                     "name": {
                         "type": "string"
                     },
+                    "parentId": {
+                        "type": "string"
+                    },
                     "xKey": {
                         "type": "string"
                     }
@@ -1110,6 +1113,9 @@ const docTemplate = `{
                     },
                     "name": {
                         "type": "string"
+                    },
+                    "parentId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -1130,6 +1136,9 @@ const docTemplate = `{
                         "type": "object"
                     },
                     "name": {
+                        "type": "string"
+                    },
+                    "parentId": {
                         "type": "string"
                     },
                     "xKey": {
@@ -9677,6 +9686,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
                     "409": {
                         "content": {
                             "application/json": {
@@ -9686,6 +9705,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Conflict"
+                    },
+                    "410": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Gone"
                     },
                     "500": {
                         "content": {
@@ -9938,6 +9967,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
                     },
                     "410": {
                         "content": {

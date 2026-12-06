@@ -369,11 +369,19 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		// A known collection id written as the type, or a known type id
 		// filed as a collection — the SDK's pre-flight refused it.
 		return writeError(c, http.StatusBadRequest, "membership.wrong_slot",
-			"a type goes in any.type, a collection in any.collections", details)
+			"a type goes in any.type, a collection in any.directCollections", details)
 	}
 	if errors.Is(err, space.ErrMetaType) {
 		return writeError(c, http.StatusBadRequest, "membership.meta_type",
 			"any, type, collection and spaceIndex are not an object's type", details)
+	}
+	if errors.Is(err, space.ErrCollectionCycle) {
+		return writeError(c, http.StatusConflict, "collection.cycle",
+			"collection parent creates a cycle", details)
+	}
+	if errors.Is(err, space.ErrCollectionDepth) {
+		return writeError(c, http.StatusBadRequest, "collection.depth_exceeded",
+			"collection parent exceeds max ancestor depth", details)
 	}
 	if errors.Is(err, space.ErrRecordDeleted) {
 		// A write addressed a tombstoned record: the id is burned for

@@ -71,6 +71,10 @@ func TestCollectionRoutes(t *testing.T) {
 			_, err := cl.CollectionsCreate(ctx, "sp", api.CollectionsCreateRequest{Name: name, XKey: "wiki"})
 			return err
 		}, call{http.MethodPost, "/v1/spaces/sp/collections", `{"name":"Wiki","xKey":"wiki"}`}},
+		{"create nested", func(cl *Client) error {
+			_, err := cl.CollectionsCreate(ctx, "sp", api.CollectionsCreateRequest{Name: name, XKey: "sub_wiki", ParentId: "p1"})
+			return err
+		}, call{http.MethodPost, "/v1/spaces/sp/collections", `{"name":"Wiki","xKey":"sub_wiki","parentId":"p1"}`}},
 		{"list", func(cl *Client) error {
 			_, err := cl.CollectionsList(ctx, "sp", false)
 			return err
@@ -86,6 +90,10 @@ func TestCollectionRoutes(t *testing.T) {
 		{"patch", func(cl *Client) error {
 			return cl.CollectionPatch(ctx, "sp", "wiki", api.CollectionPatchRequest{Name: &name})
 		}, call{http.MethodPatch, "/v1/spaces/sp/collections/wiki", `{"name":"Wiki"}`}},
+		{"patch clear parent", func(cl *Client) error {
+			empty := ""
+			return cl.CollectionPatch(ctx, "sp", "wiki", api.CollectionPatchRequest{ParentId: &empty})
+		}, call{http.MethodPatch, "/v1/spaces/sp/collections/wiki", `{"parentId":""}`}},
 		{"list properties", func(cl *Client) error {
 			_, err := cl.CollectionListProperties(ctx, "sp", "wiki")
 			return err

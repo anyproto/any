@@ -3939,7 +3939,7 @@ no `layout`: an object of type `page` renders by the client's default.
 | GET    | `/v1/spaces/:spaceId/collections`                             | `CollectionsAPI.List`  |
 | POST   | `/v1/spaces/:spaceId/collections`                             | `CollectionsAPI.Create` |
 | GET    | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Get`   |
-| PATCH  | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Patch` — name / description / icon / hidden / meta |
+| PATCH  | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Patch` — name / description / icon / parentId / hidden / meta |
 | DELETE | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Delete` — members keep its id |
 | GET    | `/v1/spaces/:spaceId/collections/:collectionId/properties`    | list the columns       |
 | POST   | `/v1/spaces/:spaceId/collections/:collectionId/properties`    | add a column           |
@@ -3954,7 +3954,7 @@ who is also a contact is one object with `type: profile` and
 layout and carrying both property groups.
 
 `POST …/collections` takes `{name?, description?, iconCid?, xKey,
-hidden?, meta?}` → `201 {"collectionId": "…"}`. **`xKey` is required**
+parentId?, hidden?, meta?}` → `201 {"collectionId": "…"}`. **`xKey` is required**
 and follows the type rules exactly: empty → `400 type.xkey_required`;
 already a handle in the space, on either surface → `409
 type.xkey_conflict` (`details: {xKey, existingCollectionId}`, or
@@ -3969,7 +3969,7 @@ catalog setup, which writes only the keys a collection lacks, does not
 seed a cleared key again.
 
 `GET …/collections` → `{"collections": […]}`, each entry
-`{id, name?, description?, iconCid?, xKey?, builtIn?, hidden?, meta?}`:
+`{id, name?, description?, iconCid?, xKey?, parentId?, builtIn?, hidden?, meta?}`:
 the synthetic meta `collection` (the shape of collection objects — not
 one objects are filed under, so a picker skips it), then every
 registered collection, then the space's user collections.
@@ -3979,9 +3979,9 @@ always. The meta row and registered collections report `builtIn: true`,
 registered ones with `xKey` equal to their id.
 
 **`PATCH …/collections/:collectionId`** takes `{name?, description?,
-iconCid?, hidden?, meta?}`, at least one (`400 request.missing_field`):
-absent keeps, an empty string clears a text field, `meta` patches per
-key. `204`; `400 collection.registered` on a built-in; `404
+iconCid?, parentId?, hidden?, meta?}`, at least one (`400 request.missing_field`):
+absent keeps, an empty string clears a text field (`"parentId": ""` clears the parent), `meta` patches per
+key. `204`; `400 collection.registered` on a built-in; `409 collection.cycle`; `400 collection.depth_exceeded`; `404
 collection.not_found`; `410 object.deleted`.
 
 An id that names a user type answers `400 collection.not_a_collection`

@@ -1080,6 +1080,9 @@
                     "name": {
                         "type": "string"
                     },
+                    "parentId": {
+                        "type": "string"
+                    },
                     "xKey": {
                         "type": "string"
                     }
@@ -1103,6 +1106,9 @@
                     },
                     "name": {
                         "type": "string"
+                    },
+                    "parentId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -1123,6 +1129,9 @@
                         "type": "object"
                     },
                     "name": {
+                        "type": "string"
+                    },
+                    "parentId": {
                         "type": "string"
                     },
                     "xKey": {
@@ -9670,6 +9679,16 @@
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
                     "409": {
                         "content": {
                             "application/json": {
@@ -9679,6 +9698,16 @@
                             }
                         },
                         "description": "Conflict"
+                    },
+                    "410": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Gone"
                     },
                     "500": {
                         "content": {
@@ -9931,6 +9960,16 @@
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
                     },
                     "410": {
                         "content": {

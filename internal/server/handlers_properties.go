@@ -327,13 +327,13 @@ func (d *deps) binBinding(ctx context.Context, sp space.Space, objectId string, 
 	var ops []space.Op
 	if attach {
 		ops = []space.Op{
-			{Type: space.OpAddToSet, Path: "any.collections", Value: bin.Id},
+			{Type: space.OpAddToSet, Path: "any.directCollections", Value: bin.Id},
 			{Type: space.OpSet, Path: bin.Id + "." + bin.PropMovedAt, Value: time.Now().UTC()},
 			{Type: space.OpSet, Path: bin.Id + "." + bin.PropMovedBy, Value: d.sdk.Account().Id()},
 		}
 	} else {
 		ops = []space.Op{
-			{Type: space.OpPull, Path: "any.collections", Value: bin.Id},
+			{Type: space.OpPull, Path: "any.directCollections", Value: bin.Id},
 			{Type: space.OpUnset, Path: bin.Id},
 		}
 	}
