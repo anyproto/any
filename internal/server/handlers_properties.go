@@ -67,6 +67,7 @@ func (d *deps) propertiesGet(c echo.Context) error {
 //	@Param		body		body		api.PropertiesSetRequest	true	"Patch map"
 //	@Success	200			{object}	api.ModifyResult
 //	@Failure	400			{object}	api.ErrorEnvelope
+//	@Failure	404			{object}	api.ErrorEnvelope
 //	@Failure	409			{object}	api.ErrorEnvelope
 //	@Failure	410			{object}	api.ErrorEnvelope
 //	@Failure	500			{object}	api.ErrorEnvelope

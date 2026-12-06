@@ -180,14 +180,14 @@ Panics are converted to `500 internal` with a generic message.
 | `type.reserved_carrier` | 400 | object create, `POST …/type/:typeId` or an `any.type` op names a type only its own root may carry — one declaring a reserved module (`details.typeId`) |
 | `collection.not_found` | 404 | unknown collectionId (400 inside a bundle ensure) |
 | `collection.not_a_collection` | 400 | a `…/collections` route, or `POST …/properties/:objectId/collections/:collectionId`, names a user **type** (`details.typeId`). A registered type id (`page`, `dataview`) answers `404 collection.not_found` |
-| `collection.registered` | 400 | PATCH the metadata of a registered built-in collection (`miniapp`, `bin`, `template`), or DELETE it or the meta row `collection` |
-| `collection.cycle` | 409 | `parentId` on collection create or PATCH introduces a cycle in the collection hierarchy |
-| `collection.depth_exceeded` | 400 | `parentId` on collection create or PATCH exceeds the 64-ancestor depth cap |
+| `collection.registered` | 400 | PATCH the metadata of a registered built-in collection (`miniapp`, `bin`, `template`), DELETE it or the meta row `collection`, or pass one as `parentId` |
+| `collection.cycle` | 409 | `collection.parentId` (on collection create, PATCH, properties set, or modify) introduces a cycle in the collection hierarchy |
+| `collection.depth_exceeded` | 400 | `collection.parentId` (on collection create, PATCH, properties set, or modify) exceeds the 64-ancestor depth cap |
 | `template.type_mismatch` | 400 | `POST …/objects` with `from` and a `type` that is not the source's (`details.from`, `details.type`) — a copy keeps the source's type; omit `type` |
 | `template.record_refused` | 409 | `POST …/objects` with `from`: a record of the source no longer passes its dataset's create rules, or a handler rejects it at apply (`details.from`); the half copy is deleted — repair the source |
 | `membership.wrong_slot` | 400 | a raw `…/modify` write put a known collection id in `any.type` or a known type id in `any.directCollections` |
 | `membership.type_required` | 400 | a raw write cleared `any.type`; every object has exactly one type |
-| `membership.meta_type` | 400 | a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as `any.type`, or as `parentId` on collection create/PATCH; also `POST …/objects` whose `from` names a definition's own row |
+| `membership.meta_type` | 400 | a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as `any.type`, or as `collection.parentId` (on collection create, PATCH, properties set, or modify); also `POST …/objects` whose `from` names a definition's own row |
 | `property.not_found` | 400 | a value write names a property the owner — the object's type or one of its collections — does not declare |
 | `property.kind_mismatch` | 400 | write violated the immutable kind |
 | `property.xkey_conflict` | 409 | another property of the same type or collection holds this `xKey` (`details.xKey`, `details.existingPropId`) |

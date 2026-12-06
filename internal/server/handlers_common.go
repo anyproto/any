@@ -383,6 +383,20 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusBadRequest, "collection.depth_exceeded",
 			"collection parent exceeds max ancestor depth", details)
 	}
+	if errors.Is(err, space.ErrTypeRegistered) {
+		return writeError(c, http.StatusBadRequest, "collection.registered",
+			"built-in and registered collections cannot be modified or used as a parent collection", details)
+	}
+	if errors.Is(err, space.ErrNotACollection) {
+		return writeError(c, http.StatusBadRequest, "collection.not_a_collection",
+			"the id names a type — use the …/types routes", details)
+	}
+	if errors.Is(err, space.ErrNotFound) {
+		if details["collectionId"] != nil || details["typeId"] == metaCollectionId || details["dataset"] == objectsDataset {
+			return writeError(c, http.StatusNotFound, "collection.not_found", "collection not found", details)
+		}
+		return writeError(c, http.StatusNotFound, "sdk.not_found", "definition not found", details)
+	}
 	if errors.Is(err, space.ErrRecordDeleted) {
 		// A write addressed a tombstoned record: the id is burned for
 		// good (docs/24-data-views.md), so the rejection is permanent.

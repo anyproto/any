@@ -161,6 +161,48 @@ func TestServer_NestedCollections(t *testing.T) {
 		`{"name":"Bad","xKey":"bad_meta","parentId":"collection"}`)
 	assertStatusCode(t, rec, http.StatusBadRequest, "membership.meta_type")
 
+	// Built-in registered collections (bin, template, miniapp) are refused as parentId across all write routes.
+	for _, builtInParent := range []string{bin.Id, "template", "miniapp"} {
+		rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/collections",
+			fmt.Sprintf(`{"name":"Bad","xKey":"bad_%s","parentId":%q}`, builtInParent, builtInParent))
+		assertStatusCode(t, rec, http.StatusBadRequest, "collection.registered")
+
+		rec = doJSON(t, e, http.MethodPatch, "/v1/spaces/"+sp.Id+"/collections/"+child,
+			fmt.Sprintf(`{"parentId":%q}`, builtInParent))
+		assertStatusCode(t, rec, http.StatusBadRequest, "collection.registered")
+
+		rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+child+"/set/collection",
+			fmt.Sprintf(`{"patch":{"parentId":%q}}`, builtInParent))
+		assertStatusCode(t, rec, http.StatusBadRequest, "collection.registered")
+
+		rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/modify",
+			fmt.Sprintf(`{"objectId":%q,"dataset":"objects","records":[{"id":%q,"ops":[{"type":"$set","path":"collection.parentId","value":%q}]}]}`,
+				child, child, builtInParent))
+		assertStatusCode(t, rec, http.StatusBadRequest, "collection.registered")
+	}
+
+	// Generic property/modify routes enforce cycle, type, meta, and missing parent validation on collection.parentId too.
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+grand+"/set/collection",
+		fmt.Sprintf(`{"patch":{"parentId":%q}}`, child))
+	assertStatusCode(t, rec, http.StatusConflict, "collection.cycle")
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/modify",
+		fmt.Sprintf(`{"objectId":%q,"dataset":"objects","records":[{"id":%q,"ops":[{"type":"$set","path":"collection.parentId","value":%q}]}]}`,
+			grand, grand, child))
+	assertStatusCode(t, rec, http.StatusConflict, "collection.cycle")
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+child+"/set/collection",
+		fmt.Sprintf(`{"patch":{"parentId":%q}}`, taskType.TypeId))
+	assertStatusCode(t, rec, http.StatusBadRequest, "collection.not_a_collection")
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+child+"/set/collection",
+		`{"patch":{"parentId":"collection"}}`)
+	assertStatusCode(t, rec, http.StatusBadRequest, "membership.meta_type")
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+child+"/set/collection",
+		`{"patch":{"parentId":"no_such_collection"}}`)
+	assertStatusCode(t, rec, http.StatusNotFound, "collection.not_found")
+
 	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/collections",
 		`{"name":"Bad","xKey":"bad_nil","parentId":"null"}`)
 	if rec.Code != http.StatusBadRequest {

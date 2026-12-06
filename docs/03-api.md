@@ -3981,8 +3981,8 @@ registered ones with `xKey` equal to their id.
 **`PATCH …/collections/:collectionId`** takes `{name?, description?,
 iconCid?, parentId?, hidden?, meta?}`, at least one (`400 request.missing_field`):
 absent keeps, an empty string clears a text field (`"parentId": ""` clears the parent), `meta` patches per
-key. `204`; `400 collection.registered` on a built-in; `409 collection.cycle`; `400 collection.depth_exceeded`; `404
-collection.not_found`; `410 object.deleted`.
+key. `204`; `400 collection.registered` on a built-in (or when `parentId` names a built-in/registered collection); `409 collection.cycle`; `400 collection.depth_exceeded`; `404
+collection.not_found`; `410 object.deleted`. The same `collection.parentId` rules apply on `POST …/collections`, `POST …/properties/:objectId/set/collection`, and `POST …/modify`.
 
 An id that names a user type answers `400 collection.not_a_collection`
 on every route here — set it with

@@ -155,6 +155,11 @@ func (d *deps) collectionCreate(c echo.Context) error {
 			if resp, done := collectionLookupError(c, err, sp.Id(), req.ParentId); done {
 				return resp
 			}
+			if errors.Is(err, space.ErrTypeRegistered) {
+				return writeError(c, http.StatusBadRequest, "collection.registered",
+					"built-in and registered collections cannot be a parent collection",
+					map[string]any{"spaceId": sp.Id(), "collectionId": req.ParentId})
+			}
 			return sdkOpError(c, err, map[string]any{"spaceId": sp.Id(), "collectionId": req.ParentId})
 		}
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
@@ -232,8 +237,13 @@ func (d *deps) collectionPatch(c echo.Context) error {
 			return resp
 		}
 		if errors.Is(err, space.ErrTypeRegistered) {
+			if info, gerr := sp.Collections().Get(c.Request().Context(), id); gerr == nil && info.BuiltIn {
+				return writeError(c, http.StatusBadRequest, "collection.registered",
+					"collection is a registered built-in; its metadata is statically declared", map[string]any{"collectionId": id})
+			}
 			return writeError(c, http.StatusBadRequest, "collection.registered",
-				"collection is a registered built-in; its metadata is statically declared", map[string]any{"collectionId": id})
+				"built-in and registered collections cannot be a parent collection",
+				map[string]any{"spaceId": sp.Id(), "collectionId": lookupId})
 		}
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id(), "collectionId": lookupId})
 	}
