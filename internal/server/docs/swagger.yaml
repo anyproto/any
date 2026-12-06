@@ -2483,9 +2483,10 @@ components:
           additionalProperties:
             type: integer
           description: |-
-            UpgradeMarks lists unsatisfied protocol ("*") or dataset FormatVersion
-            marks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize
-            schema-gated changes currently waiting in _detached for this object.
+            UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+            local version recorded in _meta.uv when a higher-version change was
+            encountered (not an object count). ParkedCount and OldestParkedAt
+            summarize schema-gated changes waiting in _detached for this object.
           type: object
       type: object
     api.ObjectGetResponse:
@@ -3269,6 +3270,10 @@ components:
         upgradeMarks:
           additionalProperties:
             type: integer
+          description: |-
+            UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+            local version recorded across marked objects when a higher-version
+            change was encountered (not an object count).
           type: object
       type: object
     api.SpaceInfo:

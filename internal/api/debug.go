@@ -15,11 +15,14 @@ type SpaceDebugResponse struct {
 // SpaceHealthInfo mirrors space.SpaceHealth: unsatisfied protocol/format
 // upgrade marks and schema-parked changes across the space.
 type SpaceHealthInfo struct {
-	UpgradeMarkedObjects int            `json:"upgradeMarkedObjects"`
-	UpgradeMarks         map[string]int `json:"upgradeMarks,omitempty"`
-	ParkedChanges        int            `json:"parkedChanges"`
-	ParkedObjects        int            `json:"parkedObjects"`
-	OldestParkedAt       *time.Time     `json:"oldestParkedAt,omitempty"`
+	UpgradeMarkedObjects int `json:"upgradeMarkedObjects"`
+	// UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+	// local version recorded across marked objects when a higher-version
+	// change was encountered (not an object count).
+	UpgradeMarks   map[string]int `json:"upgradeMarks,omitempty"`
+	ParkedChanges  int            `json:"parkedChanges"`
+	ParkedObjects  int            `json:"parkedObjects"`
+	OldestParkedAt *time.Time     `json:"oldestParkedAt,omitempty"`
 }
 
 // PeerSyncStats mirrors space.PeerSyncStats. New + Changed are
@@ -78,9 +81,10 @@ type ObjectDebugResponse struct {
 	// not a cross-peer primitive.
 	MaxAddSeq uint64 `json:"maxAddSeq"`
 
-	// UpgradeMarks lists unsatisfied protocol ("*") or dataset FormatVersion
-	// marks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize
-	// schema-gated changes currently waiting in _detached for this object.
+	// UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+	// local version recorded in _meta.uv when a higher-version change was
+	// encountered (not an object count). ParkedCount and OldestParkedAt
+	// summarize schema-gated changes waiting in _detached for this object.
 	UpgradeMarks   map[string]int `json:"upgradeMarks,omitempty"`
 	ParkedCount    int            `json:"parkedCount,omitempty"`
 	OldestParkedAt *time.Time     `json:"oldestParkedAt,omitempty"`

@@ -2952,7 +2952,7 @@ const docTemplate = `{
                         "additionalProperties": {
                             "type": "integer"
                         },
-                        "description": "UpgradeMarks lists unsatisfied protocol (\"*\") or dataset FormatVersion\nmarks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize\nschema-gated changes currently waiting in _detached for this object.",
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded in _meta.uv when a higher-version change was\nencountered (not an object count). ParkedCount and OldestParkedAt\nsummarize schema-gated changes waiting in _detached for this object.",
                         "type": "object"
                     }
                 },
@@ -3920,6 +3920,7 @@ const docTemplate = `{
                         "additionalProperties": {
                             "type": "integer"
                         },
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded across marked objects when a higher-version\nchange was encountered (not an object count).",
                         "type": "object"
                     }
                 },
