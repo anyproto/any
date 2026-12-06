@@ -7,8 +7,19 @@ import "time"
 // until at least one diff round has completed against a responsible
 // peer.
 type SpaceDebugResponse struct {
-	SpaceId string          `json:"spaceId"`
-	Peers   []PeerSyncStats `json:"peers"`
+	SpaceId string           `json:"spaceId"`
+	Peers   []PeerSyncStats  `json:"peers"`
+	Health  *SpaceHealthInfo `json:"health,omitempty"`
+}
+
+// SpaceHealthInfo mirrors space.SpaceHealth: unsatisfied protocol/format
+// upgrade marks and schema-parked changes across the space.
+type SpaceHealthInfo struct {
+	UpgradeMarkedObjects int            `json:"upgradeMarkedObjects"`
+	UpgradeMarks         map[string]int `json:"upgradeMarks,omitempty"`
+	ParkedChanges        int            `json:"parkedChanges"`
+	ParkedObjects        int            `json:"parkedObjects"`
+	OldestParkedAt       *time.Time     `json:"oldestParkedAt,omitempty"`
 }
 
 // PeerSyncStats mirrors space.PeerSyncStats. New + Changed are
@@ -66,6 +77,13 @@ type ObjectDebugResponse struct {
 	// sanity check that the controller is keeping up with the tree;
 	// not a cross-peer primitive.
 	MaxAddSeq uint64 `json:"maxAddSeq"`
+
+	// UpgradeMarks lists unsatisfied protocol ("*") or dataset FormatVersion
+	// marks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize
+	// schema-gated changes currently waiting in _detached for this object.
+	UpgradeMarks   map[string]int `json:"upgradeMarks,omitempty"`
+	ParkedCount    int            `json:"parkedCount,omitempty"`
+	OldestParkedAt *time.Time     `json:"oldestParkedAt,omitempty"`
 }
 
 // P2PStatusResponse is the wire shape of SDK.P2PStatus() — the

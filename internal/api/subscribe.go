@@ -85,9 +85,10 @@ const (
 // returns. Carried as its own type so future extensions (e.g. cursor)
 // can land here without entangling Snapshot's HTTP shape.
 type QuerySubscribeSnapshot struct {
-	Records []json.RawMessage `json:"records"`
-	Total   *int              `json:"total,omitempty"`
-	HasNext *bool             `json:"hasNext,omitempty"`
+	Records    []json.RawMessage `json:"records"`
+	Total      *int              `json:"total,omitempty"`
+	HasNext    *bool             `json:"hasNext,omitempty"`
+	StoreEpoch string            `json:"storeEpoch,omitempty"`
 }
 
 // QuerySubscribeEvent is one batch of windowed transitions delivered
@@ -102,21 +103,23 @@ type QuerySubscribeSnapshot struct {
 //     record left your result set but still exists, so a fresh
 //     Snapshot would return it.
 //
-// VersionId is the per-change DAG order of the underlying CRDT apply.
-// Useful for fence-and-replay semantics ("I've processed up to X —
-// discard ≤ X"). VersionIds are locally-scoped (each peer assigns its
-// own); don't compare across peers. It is empty on a re-read of the
-// window from storage and on an object deletion: those records carry
-// no ops and are applied whatever the fence.
+// VersionId is the per-change DAG order of the underlying CRDT apply
+// (peer-local; empty on storage window refills and object deletions).
+// Do not drop whole events by VersionId <= lastSeen: concurrent peers
+// and out-of-order replays legitimately land older VersionIds after
+// newer ones; reconcile optimistic writes per field via `_ver`, and
+// reset any cached mirror if StoreEpoch changes across a store wipe.
 //
 // Total is intentionally absent — the windowed engine does not
 // maintain a live counter. Callers who need a refreshed count call
 // Snapshot again.
 type QuerySubscribeEvent struct {
-	VersionId string                 `json:"versionId"`
-	Added     []QuerySubscribeRecord `json:"added,omitempty"`
-	Updated   []QuerySubscribeRecord `json:"updated,omitempty"`
-	Removed   []RemovedRecord        `json:"removed,omitempty"`
+	VersionId  string                 `json:"versionId"`
+	ApplySeq   uint64                 `json:"applySeq,omitempty"`
+	StoreEpoch string                 `json:"storeEpoch,omitempty"`
+	Added      []QuerySubscribeRecord `json:"added,omitempty"`
+	Updated    []QuerySubscribeRecord `json:"updated,omitempty"`
+	Removed    []RemovedRecord        `json:"removed,omitempty"`
 }
 
 // RemovedRecord is one id that left the visible window, tagged with the

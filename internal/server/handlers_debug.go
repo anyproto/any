@@ -25,7 +25,17 @@ func (d *deps) debugSpace(c echo.Context) error {
 		return errResp
 	}
 	snap := sp.Debug().Space()
-	return c.JSON(http.StatusOK, spaceDebugToAPI(snap))
+	out := spaceDebugToAPI(snap)
+	if h, err := sp.Health(c.Request().Context()); err == nil {
+		out.Health = &api.SpaceHealthInfo{
+			UpgradeMarkedObjects: h.UpgradeMarkedObjects,
+			UpgradeMarks:         h.UpgradeMarks,
+			ParkedChanges:        h.ParkedChanges,
+			ParkedObjects:        h.ParkedObjects,
+			OldestParkedAt:       nonZeroTime(h.OldestParkedAt),
+		}
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // @Summary	Debug object tree info (diagnostic, unstable)
@@ -148,5 +158,8 @@ func objectDebugToAPI(o space.ObjectDebug) api.ObjectDebugResponse {
 		Snapshots:       o.Snapshots,
 		LatestVersionId: o.LatestVersionId,
 		MaxAddSeq:       o.MaxAddSeq,
+		UpgradeMarks:    o.UpgradeMarks,
+		ParkedCount:     o.ParkedCount,
+		OldestParkedAt:  nonZeroTime(o.OldestParkedAt),
 	}
 }

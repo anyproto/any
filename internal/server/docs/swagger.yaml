@@ -2459,6 +2459,10 @@ components:
           type: integer
         objectId:
           type: string
+        oldestParkedAt:
+          type: string
+        parkedCount:
+          type: integer
         pending:
           items:
             type: string
@@ -2475,6 +2479,14 @@ components:
           type: string
         treeLen:
           type: integer
+        upgradeMarks:
+          additionalProperties:
+            type: integer
+          description: |-
+            UpgradeMarks lists unsatisfied protocol ("*") or dataset FormatVersion
+            marks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize
+            schema-gated changes currently waiting in _detached for this object.
+          type: object
       type: object
     api.ObjectGetResponse:
       properties:
@@ -2910,6 +2922,8 @@ components:
             type: object
           type: array
           uniqueItems: false
+        storeEpoch:
+          type: string
         total:
           type: integer
       type: object
@@ -3232,6 +3246,8 @@ components:
       type: object
     api.SpaceDebugResponse:
       properties:
+        health:
+          $ref: '#/components/schemas/api.SpaceHealthInfo'
         peers:
           items:
             $ref: '#/components/schemas/api.PeerSyncStats'
@@ -3239,6 +3255,21 @@ components:
           uniqueItems: false
         spaceId:
           type: string
+      type: object
+    api.SpaceHealthInfo:
+      properties:
+        oldestParkedAt:
+          type: string
+        parkedChanges:
+          type: integer
+        parkedObjects:
+          type: integer
+        upgradeMarkedObjects:
+          type: integer
+        upgradeMarks:
+          additionalProperties:
+            type: integer
+          type: object
       type: object
     api.SpaceInfo:
       properties:

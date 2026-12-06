@@ -2925,6 +2925,12 @@ const docTemplate = `{
                     "objectId": {
                         "type": "string"
                     },
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedCount": {
+                        "type": "integer"
+                    },
                     "pending": {
                         "items": {
                             "type": "string"
@@ -2941,6 +2947,13 @@ const docTemplate = `{
                     },
                     "treeLen": {
                         "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "UpgradeMarks lists unsatisfied protocol (\"*\") or dataset FormatVersion\nmarks recorded in _meta.uv. ParkedCount and OldestParkedAt summarize\nschema-gated changes currently waiting in _detached for this object.",
+                        "type": "object"
                     }
                 },
                 "type": "object"
@@ -3520,6 +3533,9 @@ const docTemplate = `{
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "storeEpoch": {
+                        "type": "string"
+                    },
                     "total": {
                         "type": "integer"
                     }
@@ -3870,6 +3886,9 @@ const docTemplate = `{
             },
             "api.SpaceDebugResponse": {
                 "properties": {
+                    "health": {
+                        "$ref": "#/components/schemas/api.SpaceHealthInfo"
+                    },
                     "peers": {
                         "items": {
                             "$ref": "#/components/schemas/api.PeerSyncStats"
@@ -3879,6 +3898,29 @@ const docTemplate = `{
                     },
                     "spaceId": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.SpaceHealthInfo": {
+                "properties": {
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedChanges": {
+                        "type": "integer"
+                    },
+                    "parkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "type": "object"
                     }
                 },
                 "type": "object"
