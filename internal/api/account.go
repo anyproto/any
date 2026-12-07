@@ -76,16 +76,16 @@ type AccountLimitsResponse struct {
 	SharedSpaces *AccountSharedSpacesLimits `json:"sharedSpaces,omitempty"`
 }
 
-// AccountStorageLimits is the account's file-storage pool: non-1:1
+// AccountStorageLimits is the account's file-storage pool: non-1-1
 // spaces charge every durable file to the space owner regardless of
-// uploader, while 1:1 spaces charge each member's uploads to their own
+// uploader, while 1-1 spaces charge each member's uploads to their own
 // pool.
 type AccountStorageLimits struct {
 	// LimitBytes is the pool's cap; 0 when the network grants none.
 	LimitBytes uint64 `json:"limitBytes"`
 	// UsageBytes is the bytes of durable files charged to this account's
 	// pool (all durable files in spaces it owns, plus its own uploads in
-	// 1:1 spaces).
+	// 1-1 spaces).
 	UsageBytes uint64 `json:"usageBytes"`
 	// FetchedAt is when the network gave this answer.
 	FetchedAt time.Time `json:"fetchedAt"`

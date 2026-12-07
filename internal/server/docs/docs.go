@@ -268,7 +268,7 @@ const docTemplate = `{
                         "type": "integer"
                     },
                     "usageBytes": {
-                        "description": "UsageBytes is the bytes of durable files charged to this account's\npool (all durable files in spaces it owns, plus its own uploads in\n1:1 spaces).",
+                        "description": "UsageBytes is the bytes of durable files charged to this account's\npool (all durable files in spaces it owns, plus its own uploads in\n1-1 spaces).",
                         "type": "integer"
                     }
                 },

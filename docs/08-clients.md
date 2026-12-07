@@ -660,9 +660,11 @@ backed up in the space); a persistent queue uploads in the background.
 Treat the 201 as done and don't block the UI on `durable`. For a
 "not backed up" badge, hold `GET …/files/stats` and refresh it on
 `GET …/files/subscribe` events (state `inflight`/`limited` →
-`durable`). `limited` means the network refused for quota — offer a
-retry (`POST …/files/:fileId/retry`) after the user frees space;
-`GET /v1/account/limits` reads the account's storage pool.
+`durable`). `limited` means the network refused for quota on the charged
+storage pool — the space owner's pool on non-1-1 spaces, or each
+uploader's own pool on 1-1 spaces — offer a retry
+(`POST …/files/:fileId/retry`) once the charged pool has room again
+(`GET /v1/account/limits` reads this account's pool).
 
 **Receiving a file another member sent.** There is no push
 notification channel to build — the file IS space data. Subscribe to

@@ -77,7 +77,7 @@ Names and mime for rendering come from `GET …/files/:fileId`; the payload rows
 
 ## Retry
 
-`POST /v1/spaces/:spaceId/files/:fileId/retry` makes pending background work due now (→ 204). It is the right response to `limited`: once the user has freed network storage ([the account's pool](../auth/profile.html#reading-the-accounts-limits)), offer a retry instead of waiting for the slow cadence. `any file retry $SP $FILE`.
+`POST /v1/spaces/:spaceId/files/:fileId/retry` makes pending background work due now (→ 204). It is the right response to `limited`: once the charged pool has room again ([the account's pool](../auth/profile.html#reading-the-accounts-limits) on spaces this account owns or 1-1 spaces, or the space owner's pool on shared spaces owned by another member), offer a retry instead of waiting for the slow cadence. `any file retry $SP $FILE`.
 
 ## What attach latency includes
 
