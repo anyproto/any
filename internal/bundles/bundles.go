@@ -64,10 +64,9 @@ type Install struct {
 	// RootProperties seeds the root's property values, keyed
 	// owner → propId → value.
 	RootProperties map[string]map[string]any
-	// Layout and Hidden seed the root definition's metadata on
-	// install; adopt never patches them. Hidden is explicit. They need
-	// a declaration — the SDK refuses them alone; Layout is refused
-	// with Collection.
+	// Layout seeds the root definition's layout metadata on install;
+	// adopt never patches it. Needs a declaration — the SDK refuses it
+	// alone and refuses it with Collection.
 	Layout map[string]any
 	// Id is the registry record id — permanent and versioned.
 	Id string
@@ -107,7 +106,10 @@ type Install struct {
 	// 1-1's, where nobody is the owner) that is the point; for
 	// anything a user may remove it is the wrong trade.
 	Derived bool
-	Hidden  bool
+	// Hidden seeds the root definition's listing visibility on install
+	// (explicit; adopt never patches it). Needs a declaration — the SDK
+	// refuses it alone.
+	Hidden bool
 	// Collection makes the declaration a collection instead of a type.
 	Collection bool
 	// SystemInstall marks the server's own catalog install: it lifts the

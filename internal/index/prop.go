@@ -84,11 +84,11 @@ type indexedProp struct {
 	typeId string
 	propId string
 	name   string
-	scope  string // "" = not text-indexed (a link-only property)
+	scope  string             // "" = not text-indexed (a link-only property)
+	kind   space.PropertyKind // String, Array or Number — others never index
 	// linkMode is the descriptor's link marker (LinkMode); "" = the
 	// value carries no references.
 	linkMode string
-	kind     space.PropertyKind // String, Array or Number — others never index
 }
 
 type propCatalog struct {

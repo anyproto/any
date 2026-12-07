@@ -100,21 +100,21 @@ type AuthRequest struct {
 
 // AuthResponse is the POST /v1/auth reply.
 type AuthResponse struct {
-	// Login is set when the account is not open yet: the call logged in
-	// to an existing account, and the server waits for its first sync
-	// (see LoginState). Absent means the account is open for requests.
-	Login     *LoginState `json:"login,omitempty"`
-	AccountId string      `json:"accountId"`
+	AccountId string `json:"accountId"`
+	// Created is true when this account had no local state before this
+	// call (fresh generation or first restore on this device).
+	Created bool `json:"created"`
 	// Mnemonic is returned exactly once: when the server generated a
 	// fresh account (no mnemonic/accountId in the request). The caller
 	// must surface it to the user for backup.
 	Mnemonic string `json:"mnemonic,omitempty"`
-	// Created is true when this account had no local state before this
-	// call (fresh generation or first restore on this device).
-	Created bool `json:"created"`
 	// AlreadyAuthorized reports that the request named the account the
 	// server already runs: nothing was booted. With a mnemonic this
 	// confirms the phrase derives to the running account; with an
 	// accountId it confirms only that the id matches.
 	AlreadyAuthorized bool `json:"alreadyAuthorized,omitempty"`
+	// Login is set when the account is not open yet: the call logged in
+	// to an existing account, and the server waits for its first sync
+	// (see LoginState). Absent means the account is open for requests.
+	Login *LoginState `json:"login,omitempty"`
 }

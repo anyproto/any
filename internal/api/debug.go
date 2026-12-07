@@ -197,19 +197,19 @@ type GlobalP2PStatus struct {
 // configured; devices then know each other only through the records of
 // the spaces they share.
 type AccountDiscoveryStatus struct {
-	LastResolved  *time.Time `json:"lastResolved,omitempty"`
-	LastPublished *time.Time `json:"lastPublished,omitempty"`
-	// LastError is the last failed cycle; empty after a good one.
-	LastError string `json:"lastError,omitempty"`
+	Enabled bool `json:"enabled"`
 	// Relays are the configured pkarr relays, as hosts.
 	Relays []string `json:"relays"`
 	// Devices is how many sibling devices the record names.
 	Devices int `json:"devices"`
+	// OwnEntry — the record names this device with its current relay.
+	OwnEntry      bool       `json:"ownEntry"`
+	LastResolved  *time.Time `json:"lastResolved,omitempty"`
+	LastPublished *time.Time `json:"lastPublished,omitempty"`
+	// LastError is the last failed cycle; empty after a good one.
+	LastError string `json:"lastError,omitempty"`
 	// ClockAheadMs is how far the relays' record was dated past this
 	// device's clock — a sibling whose clock runs ahead. Zero when it
 	// was not.
 	ClockAheadMs int64 `json:"clockAheadMs,omitempty"`
-	Enabled      bool  `json:"enabled"`
-	// OwnEntry — the record names this device with its current relay.
-	OwnEntry bool `json:"ownEntry"`
 }

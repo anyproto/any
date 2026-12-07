@@ -52,9 +52,9 @@ func (e OverlapError) Error() string {
 
 // span is one resolved replacement region in the original content.
 type span struct {
-	newText string
 	start   int
 	end     int
+	newText string
 	edit    int
 }
 

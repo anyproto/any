@@ -79,6 +79,7 @@ type schemaDataset struct {
 	// whose descriptor carries references. A dataset with link fields
 	// and no search mapping is streamed for its edges only.
 	linkFields map[string]string
+
 	name       string
 	typeId     string
 	titleField string

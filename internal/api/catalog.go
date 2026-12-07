@@ -32,6 +32,12 @@ type CatalogBundle struct {
 	Id          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Derived installs the bundle on the root derived from its id —
+	// never forks, never deletable. The general chat only.
+	Derived bool `json:"derived,omitempty"`
+	// Hidden keeps the root's definition out of pickers; needs `type`,
+	// `collection` or `parts`.
+	Hidden bool `json:"hidden,omitempty"`
 	// RootType is the root's type when the bundle declares nothing (a
 	// bare app root): a registered type id, `page` for a plain
 	// document. Required then, refused next to a declaration.
@@ -54,12 +60,6 @@ type CatalogBundle struct {
 	// never the ones it names. A superseded bundle may share its xKey
 	// with the bundle that supersedes it — the two never meet in a space.
 	Supersedes []string `json:"supersedes,omitempty"`
-	// Derived installs the bundle on the root derived from its id —
-	// never forks, never deletable. The general chat only.
-	Derived bool `json:"derived,omitempty"`
-	// Hidden keeps the root's definition out of pickers; needs `type`,
-	// `collection` or `parts`.
-	Hidden bool `json:"hidden,omitempty"`
 	// Superseded marks a bundle another one of the usecase supersedes:
 	// kept where a space already has it, never what a new space
 	// receives. Derived from the other bundles' `supersedes` — the
