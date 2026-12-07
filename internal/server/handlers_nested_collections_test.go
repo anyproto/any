@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/labstack/echo/v4"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/bin"
@@ -246,5 +250,64 @@ func TestServer_NestedCollections(t *testing.T) {
 	}
 	if lastRecCode != http.StatusBadRequest {
 		t.Fatal("expected collection.depth_exceeded at >64 ancestors")
+	}
+}
+
+func TestSDKOpError_NotFoundPrecedence(t *testing.T) {
+	e := echo.New()
+	cases := []struct {
+		name     string
+		err      error
+		details  map[string]any
+		wantCode string
+	}{
+		{
+			name:     "object_not_found_wrapping_not_found",
+			err:      fmt.Errorf("%w: CreateObjectOpts.From missing: %w", space.ErrObjectNotFound, space.ErrNotFound),
+			details:  map[string]any{"spaceId": "sp1"},
+			wantCode: "object.not_found",
+		},
+		{
+			name:     "object_not_found_wrapping_not_found_with_objects_dataset",
+			err:      fmt.Errorf("%w: CreateObjectOpts.From missing: %w", space.ErrObjectNotFound, space.ErrNotFound),
+			details:  map[string]any{"dataset": objectsDataset},
+			wantCode: "object.not_found",
+		},
+		{
+			name:     "collection_not_found_by_type_id",
+			err:      fmt.Errorf("parent: %w", space.ErrNotFound),
+			details:  map[string]any{"typeId": metaCollectionId},
+			wantCode: "collection.not_found",
+		},
+		{
+			name:     "collection_not_found_by_objects_dataset",
+			err:      fmt.Errorf("parent: %w", space.ErrNotFound),
+			details:  map[string]any{"dataset": objectsDataset},
+			wantCode: "collection.not_found",
+		},
+		{
+			name:     "collection_not_found_by_collection_id",
+			err:      fmt.Errorf("parent: %w", space.ErrNotFound),
+			details:  map[string]any{"collectionId": "col1"},
+			wantCode: "collection.not_found",
+		},
+		{
+			name:     "sdk_not_found_fallback",
+			err:      fmt.Errorf("definition: %w", space.ErrNotFound),
+			details:  map[string]any{"typeId": "page"},
+			wantCode: "sdk.not_found",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/spaces/sp1/objects", nil)
+			rec := httptest.NewRecorder()
+			c := e.NewContext(req, rec)
+			if err := sdkOpError(c, tc.err, tc.details); err != nil {
+				t.Fatalf("sdkOpError: %v", err)
+			}
+			assertStatusCode(t, rec, http.StatusNotFound, tc.wantCode)
+		})
 	}
 }

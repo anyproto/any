@@ -391,12 +391,6 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusBadRequest, "collection.not_a_collection",
 			"the id names a type — use the …/types routes", details)
 	}
-	if errors.Is(err, space.ErrNotFound) {
-		if details["collectionId"] != nil || details["typeId"] == metaCollectionId || details["dataset"] == objectsDataset {
-			return writeError(c, http.StatusNotFound, "collection.not_found", "collection not found", details)
-		}
-		return writeError(c, http.StatusNotFound, "sdk.not_found", "definition not found", details)
-	}
 	if errors.Is(err, space.ErrRecordDeleted) {
 		// A write addressed a tombstoned record: the id is burned for
 		// good (docs/24-data-views.md), so the rejection is permanent.
@@ -470,6 +464,12 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	}
 	if resp, done := unknownDatasetError(c, err, details); done {
 		return resp
+	}
+	if errors.Is(err, space.ErrNotFound) {
+		if details["collectionId"] != nil || details["typeId"] == metaCollectionId || details["dataset"] == objectsDataset {
+			return writeError(c, http.StatusNotFound, "collection.not_found", "collection not found", details)
+		}
+		return writeError(c, http.StatusNotFound, "sdk.not_found", "definition not found", details)
 	}
 	// Filters are parsed at the request boundary (checkFilter), but a
 	// ParseError can still ride an SDK op for filters assembled past it
