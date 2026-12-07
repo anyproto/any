@@ -1,9 +1,9 @@
 package markdown
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -52,9 +52,9 @@ func (e OverlapError) Error() string {
 
 // span is one resolved replacement region in the original content.
 type span struct {
+	newText string
 	start   int
 	end     int
-	newText string
 	edit    int
 }
 
@@ -104,11 +104,8 @@ func resolveEdits(content string, edits []Edit) ([]span, error) {
 			all = append(all, span{start: start, end: end, newText: newText, edit: i})
 		}
 	}
-	sort.Slice(all, func(a, b int) bool {
-		if all[a].start != all[b].start {
-			return all[a].start < all[b].start
-		}
-		return all[a].end < all[b].end
+	slices.SortFunc(all, func(a, b span) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end))
 	})
 	for j := 1; j < len(all); j++ {
 		if all[j-1].end > all[j].start {

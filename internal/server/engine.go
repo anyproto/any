@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -625,12 +626,7 @@ func deviceRegistered(eng *engine) (bool, error) {
 		return false, err
 	}
 	self := eng.sdk.PeerId()
-	for _, dev := range devices {
-		if dev.PeerId == self {
-			return true, nil
-		}
-	}
-	return false, nil
+	return slices.ContainsFunc(devices, func(dev space.Device) bool { return dev.PeerId == self }), nil
 }
 
 // discardLogin ends a login that waits for its first sync and removes

@@ -2,12 +2,13 @@ package indexer
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -324,7 +325,7 @@ func cosineTopK(qn []float32, docs []vecDoc, n int) []string {
 		}
 		scored[i] = sc{d.id, dot}
 	}
-	sort.Slice(scored, func(i, j int) bool { return scored[i].s > scored[j].s })
+	slices.SortFunc(scored, func(a, b sc) int { return cmp.Compare(b.s, a.s) })
 	m := min(n, len(scored))
 	out := make([]string, m)
 	for i := 0; i < m; i++ {

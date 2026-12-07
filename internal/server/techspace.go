@@ -3,7 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -191,7 +191,7 @@ func policyDatasets(policy map[string][]string, unstripped bool) []string {
 		}
 		out = append(out, name)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -226,11 +226,9 @@ func queryTouchesFields(root *fastjson.Value, fields []string) bool {
 			}
 			switch key := string(k); key {
 			case "$and", "$or", "$nor":
-				for _, e := range sub.GetArray() {
-					if scanFilter(e) {
-						found = true
-						return
-					}
+				if slices.ContainsFunc(sub.GetArray(), scanFilter) {
+					found = true
+					return
 				}
 			default:
 				found = !strings.HasPrefix(key, "$") && hit(key)
@@ -241,10 +239,10 @@ func queryTouchesFields(root *fastjson.Value, fields []string) bool {
 	if scanFilter(root.Get("filter")) {
 		return true
 	}
-	for _, e := range root.GetArray("sort") {
-		if e.Type() == fastjson.TypeString && hit(string(e.GetStringBytes())) {
-			return true
-		}
+	if slices.ContainsFunc(root.GetArray("sort"), func(e *fastjson.Value) bool {
+		return e.Type() == fastjson.TypeString && hit(string(e.GetStringBytes()))
+	}) {
+		return true
 	}
 	// A projection's keys are field paths too. Naming a withheld field
 	// there would be stripped anyway; refusing keeps one answer for

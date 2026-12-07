@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -218,8 +219,6 @@ func aggOpError(c echo.Context, err error, details map[string]any) error {
 		return sdkOpError(c, err, details)
 	}
 	d := map[string]any{"limit": limit}
-	for k, v := range details {
-		d[k] = v
-	}
+	maps.Copy(d, details)
 	return writeError(c, http.StatusBadRequest, "aggregate.limit_exceeded", sanitizeSDKMessage(err), d)
 }

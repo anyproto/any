@@ -61,17 +61,6 @@ type BundleEnsureRequest struct {
 	// with the membership; an owner that is neither rootType nor the
 	// root's own declaration is added to rootCollections.
 	RootProperties map[string]map[string]any `json:"rootProperties,omitempty"`
-	// Derived installs the bundle on the root derived from its id
-	// rather than a created one. Every device computes that id
-	// offline, so the install never forks and never waits for the
-	// registry to converge — which is the only way both sides of a
-	// 1-1 (where nobody is the owner) can install while apart.
-	//
-	// Permanent in both directions: a derived root cannot be deleted,
-	// so the bundle can never be uninstalled, and an existing install
-	// on a created root is adopted rather than migrated. Ask for it
-	// for a space's chat; not for anything a user may remove.
-	Derived bool `json:"derived,omitempty"`
 	// Parts declares the root's parts with their datasets (same shape
 	// as POST …/types/:typeId/parts); the root becomes a type
 	// definition, typeId = rootId, and — a definition implements
@@ -112,6 +101,17 @@ type BundleEnsureRequest struct {
 	// listed.
 	Layout json.RawMessage `json:"layout,omitempty"`
 	Hidden bool            `json:"hidden,omitempty"`
+	// Derived installs the bundle on the root derived from its id
+	// rather than a created one. Every device computes that id
+	// offline, so the install never forks and never waits for the
+	// registry to converge — which is the only way both sides of a
+	// 1-1 (where nobody is the owner) can install while apart.
+	//
+	// Permanent in both directions: a derived root cannot be deleted,
+	// so the bundle can never be uninstalled, and an existing install
+	// on a created root is adopted rather than migrated. Ask for it
+	// for a space's chat; not for anything a user may remove.
+	Derived bool `json:"derived,omitempty"`
 	// Collection makes the declaration a COLLECTION instead of a type:
 	// the root carries `__collection__` in any.type, properties are its
 	// columns, and objects are filed under it through any.collections.

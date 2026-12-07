@@ -7,7 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -201,7 +201,7 @@ func TestLocal_NeuralEnginePackage(t *testing.T) {
 			}
 			lengths = append(lengths, n)
 		}
-		sort.Ints(lengths)
+		slices.Sort(lengths)
 	}
 	var tokens []int
 	l.mu.Lock()

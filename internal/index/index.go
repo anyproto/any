@@ -58,7 +58,6 @@ type IndexEntry struct {
 	Title    string // optional BM25F-boosted field (heading / signature / summary);
 	// its terms should also appear in Data — Title only adds ranking weight,
 	// and the content hash (embed-skip) is over Data alone.
-	ApplySeq uint64 // peer-local, per-space monotonic apply counter
 	// Links are the edges found in the record(s) this entry covers —
 	// the link sink's input (docs/13-index.md § Links). Each carries
 	// its own source place: a coalesced editor window reports the
@@ -66,7 +65,8 @@ type IndexEntry struct {
 	// chunker's entry replaces its record's edges (nil = the record
 	// links nothing); a reconciling chunker's set replaces the
 	// collection's edges. Not part of the content hash.
-	Links []LinkEntry
+	Links    []LinkEntry
+	ApplySeq uint64 // peer-local, per-space monotonic apply counter
 }
 
 // Reconciler is an optional chunker capability for datasets whose index

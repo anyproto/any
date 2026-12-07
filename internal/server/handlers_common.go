@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -512,9 +513,7 @@ func crdtVersionDetails(err error, details map[string]any) map[string]any {
 		return details
 	}
 	out := make(map[string]any, len(details)+2)
-	for k, v := range details {
-		out[k] = v
-	}
+	maps.Copy(out, details)
 	out["stored"] = newer.Stored
 	out["supported"] = newer.Supported
 	return out

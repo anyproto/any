@@ -15,7 +15,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -179,7 +178,7 @@ func newPackageServer(t *testing.T, bodies map[string]string, wrong ...string) (
 	for p := range bodies {
 		paths = append(paths, p)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	for _, p := range paths {
 		sum := sha256.Sum256([]byte(bodies[p]))
 		for _, w := range wrong {
@@ -242,13 +241,13 @@ func TestPackageDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(got)
+	slices.Sort(got)
 	want := []string{"Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin", "Manifest.json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("package holds %v, want %v", got, want)
 	}
 	asked := srv.asked()
-	sort.Strings(asked)
+	slices.Sort(asked)
 	if want := []string{"Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"}; !reflect.DeepEqual(asked, want) {
 		t.Fatalf("fetched %v, want %v", asked, want)
 	}
@@ -1142,7 +1141,7 @@ func TestEmbeddingGemma2Package(t *testing.T) {
 			t.Errorf("%s has no sha256", f.path)
 		}
 	}
-	if !sort.IntsAreSorted(pkg.lengths) || len(pkg.lengths) == 0 {
+	if !slices.IsSorted(pkg.lengths) || len(pkg.lengths) == 0 {
 		t.Fatalf("lengths %v are not ascending", pkg.lengths)
 	}
 	if longest := pkg.lengths[len(pkg.lengths)-1]; longest != localDefaultCtx {

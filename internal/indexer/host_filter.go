@@ -63,20 +63,20 @@ type hostSet struct {
 	// ids is the complete set once exact; list keeps it in resolve
 	// order and res is the residual built from it once — nil past
 	// filterResidualMax.
-	ids   map[string]struct{}
+	ids map[string]struct{}
+	res query.Filter
+	// known caches lazy verdicts while the set is not exact.
+	known map[string]bool
 	list  []string
-	res   query.Filter
-	exact bool
 	// triedMax is the largest bound a resolve came back short of; a
 	// materialize within it is known to fail and is skipped.
 	triedMax int
+	exact    bool
 	// small is set when the probe found the complete set within
 	// filterIdsMax: few enough docs that probing them one by one is
 	// always cheaper than the ANN's beam — and the only way the beam
 	// reaches them (hint).
 	small bool
-	// known caches lazy verdicts while the set is not exact.
-	known map[string]bool
 }
 
 // newHostSet probes the filter once: a set of at most filterIdsMax ids

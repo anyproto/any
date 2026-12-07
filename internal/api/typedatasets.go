@@ -310,30 +310,30 @@ type DatasetDefResponse struct {
 	Collection string `json:"collection"`
 	Module     string `json:"module"`
 	// PartId is the owning part's id.
-	PartId      string `json:"partId"`
-	DisplayName string `json:"displayName,omitempty"`
-	Description string `json:"description,omitempty"`
-	Dynamic     bool   `json:"dynamic,omitempty"`
-	IdRule      string `json:"idRule"`
-	IdPattern   string `json:"idPattern,omitempty"`
-	IdMaxLen    int    `json:"idMaxLen,omitempty"`
-	DeleteBy    string `json:"deleteBy"`
-	SkipHistory bool   `json:"skipHistory,omitempty"`
-	// Shared marks a records dataset whose records from every object
-	// live in one collection per space (POST …/datasets/query).
-	Shared bool                 `json:"shared,omitempty"`
-	Search *DatasetSearchFields `json:"search,omitempty"`
-	Fields []DatasetFieldDef    `json:"fields"`
+	PartId        string               `json:"partId"`
+	DisplayName   string               `json:"displayName,omitempty"`
+	Description   string               `json:"description,omitempty"`
+	IdRule        string               `json:"idRule"`
+	IdPattern     string               `json:"idPattern,omitempty"`
+	DeleteBy      string               `json:"deleteBy"`
+	InvalidReason string               `json:"invalidReason,omitempty"`
+	Search        *DatasetSearchFields `json:"search,omitempty"`
+	Fields        []DatasetFieldDef    `json:"fields"`
 	// Indexes are the declared indexes in creation order, invalid ones
 	// included.
-	Indexes []DatasetIndexDef `json:"indexes,omitempty"`
+	Indexes     []DatasetIndexDef `json:"indexes,omitempty"`
+	IdMaxLen    int               `json:"idMaxLen,omitempty"`
+	Dynamic     bool              `json:"dynamic,omitempty"`
+	SkipHistory bool              `json:"skipHistory,omitempty"`
+	// Shared marks a records dataset whose records from every object
+	// live in one collection per space (POST …/datasets/query).
+	Shared bool `json:"shared,omitempty"`
 	// Invalid marks a definition whose folded declaration fails
 	// validation (invalidReason says why) — a records fold missing a
 	// creator stamp behind an author rule, an unknown module, a
 	// collection rule violation. Invalid definitions never register or
 	// accept data but stay listed so they can be repaired or removed.
-	Invalid       bool   `json:"invalid,omitempty"`
-	InvalidReason string `json:"invalidReason,omitempty"`
+	Invalid bool `json:"invalid,omitempty"`
 }
 
 // DatasetFieldDef mirrors space.DatasetFieldDef.

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -207,7 +207,7 @@ func TestANECalls(t *testing.T) {
 		for call := range open {
 			got = append(got, call)
 		}
-		sort.Strings(got)
+		slices.Sort(got)
 		if !reflect.DeepEqual(got, step.want) {
 			t.Fatalf("after %q: open %v, want %v", step.status, got, step.want)
 		}

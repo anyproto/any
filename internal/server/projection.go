@@ -59,8 +59,8 @@ type projection struct {
 // per lookup.
 type projNode struct {
 	key      string
-	mark     int8 // projMarkNone / projMarkInclude / projMarkExclude
 	children []projNode
+	mark     int8 // projMarkNone / projMarkInclude / projMarkExclude
 	// incBelow / excBelow summarise the subtree (mark included), and
 	// incChild whether any CHILD carries an inclusion — the test for
 	// "a deeper mark narrows this node". Resolved once by seal() so the

@@ -92,19 +92,12 @@ type SearchHit struct {
 	ObjectId string `json:"objectId"`
 	Dataset  string `json:"dataset"`
 	RecordId string `json:"recordId"`
-	// Chunk is the 0-based chunk of the record this hit shows: long
-	// records are indexed as several docs, and the hit is the record's
-	// best-ranked one. One hit per record — no client-side dedupe.
-	Chunk int `json:"chunk,omitempty"`
 	// Data is the hit's indexed text, windowed to MaxData runes around
 	// the first matching term. DataOffset is the window's rune offset
 	// into the chunk's full indexed text and DataTotal that text's rune
 	// length — Data is the whole text iff DataOffset == 0 and
 	// len([]rune(Data)) == DataTotal.
-	Data       string  `json:"data"`
-	DataOffset int     `json:"dataOffset,omitempty"`
-	DataTotal  int     `json:"dataTotal"`
-	Score      float64 `json:"score"`
+	Data string `json:"data"`
 	// Match marks a title hit — the object's name matched the typed
 	// words — with its tier (SearchMatch*). Title hits lead the reply in
 	// tier order and never carry Passages; a content hit has no Match.
@@ -115,13 +108,20 @@ type SearchHit struct {
 	// the request did not ask (SearchRequest.Passages) and when the
 	// record has no other matching chunk in the search window.
 	Passages []SearchPassage `json:"passages,omitempty"`
+	// Chunk is the 0-based chunk of the record this hit shows: long
+	// records are indexed as several docs, and the hit is the record's
+	// best-ranked one. One hit per record — no client-side dedupe.
+	Chunk      int     `json:"chunk,omitempty"`
+	DataOffset int     `json:"dataOffset,omitempty"`
+	DataTotal  int     `json:"dataTotal"`
+	Score      float64 `json:"score"`
 }
 
 // SearchPassage is one further matching chunk of a hit's record, with
 // the same Data window fields as the hit.
 type SearchPassage struct {
-	Chunk      int     `json:"chunk,omitempty"`
 	Data       string  `json:"data"`
+	Chunk      int     `json:"chunk,omitempty"`
 	DataOffset int     `json:"dataOffset,omitempty"`
 	DataTotal  int     `json:"dataTotal"`
 	Score      float64 `json:"score"`

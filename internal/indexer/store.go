@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,20 +169,20 @@ type Hit struct {
 	ObjectId string
 	Dataset  string
 	RecordId string
-	Chunk    int // 0-based chunk of the record this doc holds (chunk.go)
 	Data     string
-	Score    float64
 	// Match is the title pass's tier (api.SearchMatch*); empty for a
 	// content hit.
 	Match string
+	Chunk int // 0-based chunk of the record this doc holds (chunk.go)
+	Score float64
 }
 
 // DocUpsert pairs an entry with its (optional) embedding. A nil Vector
 // while the store has a vector index stores the doc as pending.
 type DocUpsert struct {
+	Vector []float32
 	Entry  index.IndexEntry
 	Chunk  int // which chunk of the record Entry.Data holds (expandEntry)
-	Vector []float32
 }
 
 // OpenStore opens (or creates) the index DB at path. dim is the
@@ -1250,9 +1251,7 @@ func (s *Store) DocHashesByRecords(ctx context.Context, spaceId string, bases []
 		if err != nil {
 			return nil, err
 		}
-		for id, h := range got {
-			out[id] = h
-		}
+		maps.Copy(out, got)
 	}
 	return out, nil
 }
