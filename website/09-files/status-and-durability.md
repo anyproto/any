@@ -15,7 +15,7 @@ Durability is about the *network* copy. Availability — whether the bytes can b
 |-------|---------|
 | `durable` | a verified network-custody receipt (`networkSign`) is recorded on the row — or the file is inline |
 | `inflight` | registered in the CRDT; backup queued, running, or being driven by another device |
-| `limited` | the network refused backup for a space or account storage limit (`GET /v1/account/limits` reads the account's pool); retried on a slow cadence and on `POST …/retry` |
+| `limited` | the network refused backup because the charged storage pool reached its limit — the space owner's pool on non-1-1 spaces, or the uploader's own pool on 1-1 spaces (`GET /v1/account/limits` reads this account's pool); retried on a slow cadence and on `POST …/retry` |
 
 Inline files (under 4096 bytes) are born `durable`. Larger files start `inflight` and flip to `durable` on a persistent background queue that starts the upload as soon as attach returns, retries with backoff and survives restarts. The one exception is content already backed up in the space: an attach that deduplicates against an already-durable file is born `durable`.
 

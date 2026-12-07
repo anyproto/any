@@ -126,7 +126,7 @@ any account limits
 }
 ```
 
-`storage` is one pool for the whole account: the file nodes charge every file to the account that uploaded it, in whichever space it lives. `usageBytes` is the bytes of files whose backup is durable.
+`storage` is one pool for the whole account: on shared, personal, and other non-1-1 spaces the file nodes charge every durable file to the **space owner** regardless of which member uploaded it (uploading as a participant in someone else's space does not consume your pool, and transferring ownership moves the space's counted usage to the new owner), while on 1-1 spaces each member's uploads draw from their own pool. `usageBytes` is the bytes of durable files charged to this account's pool.
 
 `sharedSpaces.limit` is how many shared spaces the account may own. The coordinator refuses to make another space shareable beyond it, and the share answers `409 acl.limit_reached`.
 
