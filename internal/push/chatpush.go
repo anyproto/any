@@ -58,13 +58,11 @@ type Payload struct {
 
 // NewMessagePayload carries the renderable message preview.
 type NewMessagePayload struct {
-	ChatId     string `json:"chatId"`
-	MsgId      string `json:"msgId"`
-	SpaceName  string `json:"spaceName"`
-	ChatName   string `json:"chatName"`
-	SenderName string `json:"senderName"`
-	// AgentName is an any extension set on agent messages; omitted on
-	// plain messages so heart's wire JSON stays byte-identical.
+	ChatId         string        `json:"chatId"`
+	MsgId          string        `json:"msgId"`
+	SpaceName      string        `json:"spaceName"`
+	ChatName       string        `json:"chatName"`
+	SenderName     string        `json:"senderName"`
 	AgentName      string        `json:"agentName,omitempty"`
 	Text           string        `json:"text"`
 	HasAttachments bool          `json:"hasAttachments"`
