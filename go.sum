@@ -8,10 +8,10 @@ github.com/anyproto/any-store v1.0.3 h1:lAlwJ2Gc/LXiA9zXVqGYAgo7h7CgjTvcVpe9FjJs
 github.com/anyproto/any-store v1.0.3/go.mod h1:8cqb52gjZSaYnlybugqpSqSG1RQygY96D2vWMbSJsLo=
 github.com/anyproto/any-store/v2 v2.6.1 h1:nYWolFFhMhnDVZOCp0PEbkq+Qk4FpZoDDQ6kshqJTrY=
 github.com/anyproto/any-store/v2 v2.6.1/go.mod h1:uW/zPL7osK9sAyFCq3sLYj6yfBqfAfBRt6ELQNfbODs=
-github.com/anyproto/any-sync v0.13.12-0.20261208170403-9e4c472f5234 h1:kUFWgpljFQV8ntaaZeDucb+OA/7gN11aa7aT5dhNTJc=
-github.com/anyproto/any-sync v0.13.12-0.20261208170403-9e4c472f5234/go.mod h1:8f9pF6agR4RIrQo/jmf4FRMrl0sHc5vO6cB2CXbsSJw=
-github.com/anyproto/any-sync-sdk v0.8.6-0.20261208171106-b5f6960db1f4 h1:ZT++NrmR+MJ4eEP4RozKq9oz4FkhpYFiZH5/nST6Jzs=
-github.com/anyproto/any-sync-sdk v0.8.6-0.20261208171106-b5f6960db1f4/go.mod h1:y8ZNF6dbFBq/5ELgGgS/J3Qdk3Q1nZL69a38EPofVOY=
+github.com/anyproto/any-sync v0.13.12-0.20261208180958-3c3f477824c5 h1:bMK5Bv8R0uq56+qcDhy1N9zPpLE+Z8YPVVTuof+qmlE=
+github.com/anyproto/any-sync v0.13.12-0.20261208180958-3c3f477824c5/go.mod h1:8f9pF6agR4RIrQo/jmf4FRMrl0sHc5vO6cB2CXbsSJw=
+github.com/anyproto/any-sync-sdk v0.8.6-0.20261208181101-5b001dc0dbb5 h1:opL81iuGejUmHAnbUCXyCUgj2wQ98TOEpjZ5Srvf+aA=
+github.com/anyproto/any-sync-sdk v0.8.6-0.20261208181101-5b001dc0dbb5/go.mod h1:O8C+CMtb7hI3m5iZxHG2mTTKZA3MOtBvAvFwGCe7zMM=
 github.com/anyproto/anytype-push-server/pushclient v0.0.0-20261014142855-af71aa8b1662 h1:vYPQ6KBcmaWAxpEp1yQMeF3ubGuSCOBYg0ApBF0A+bs=
 github.com/anyproto/anytype-push-server/pushclient v0.0.0-20261014142855-af71aa8b1662/go.mod h1:sbkh8tdeNncWTPFpsuDBAZM4vJStBhtabromgVeokRU=
 github.com/anyproto/go-bip39 v1.0.0 h1:T6/7WowKYDeyuX/QyXtt98ZX0XXaoOh17M/LFF2M5yk=
