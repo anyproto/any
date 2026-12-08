@@ -383,6 +383,10 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusBadRequest, "collection.depth_exceeded",
 			"collection parent exceeds max ancestor depth", details)
 	}
+	if errors.Is(err, space.ErrTooManyCollections) {
+		return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+			"object exceeds max direct collections", details)
+	}
 	if errors.Is(err, space.ErrTypeRegistered) {
 		return writeError(c, http.StatusBadRequest, "collection.registered",
 			"built-in and registered collections cannot be modified or used as a parent collection", details)
@@ -591,6 +595,9 @@ func sdkValidationError(c echo.Context, err error, details map[string]any) error
 		case handler.ReasonReservedCarrier:
 			// The server's own wording: the SDK's names the write path.
 			return writeError(c, http.StatusBadRequest, "type.reserved_carrier", reservedCarrierMessage, details)
+		case handler.ReasonTooManyCollections:
+			return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+				"object exceeds max direct collections", details)
 		}
 	}
 	return writeError(c, http.StatusBadRequest, code, err.Error(), details)

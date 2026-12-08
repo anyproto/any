@@ -10,6 +10,7 @@ import (
 
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/bin"
@@ -310,4 +311,51 @@ func TestSDKOpError_NotFoundPrecedence(t *testing.T) {
 			assertStatusCode(t, rec, http.StatusNotFound, tc.wantCode)
 		})
 	}
+}
+
+func TestServer_DirectCollectionLimit(t *testing.T) {
+	d, teardown := newTestDeps(t)
+	defer teardown()
+	e := buildEcho(d)
+	sp := createSpaceInfo(t, e, "DirectCollectionLimit")
+
+	cols := make([]string, 65)
+	for i := range cols {
+		cols[i] = mustCreateCollection(t, e, sp.Id, fmt.Sprintf(`{"name":"C%02d","xKey":"col_%02d"}`, i, i))
+	}
+	cols64JSON, err := json.Marshal(cols[:64])
+	require.NoError(t, err)
+	cols65JSON, err := json.Marshal(cols)
+	require.NoError(t, err)
+
+	// Object create with 65 collections answers 400 collection.limit_exceeded.
+	rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects",
+		fmt.Sprintf(`{"type":"page","collections":%s}`, cols65JSON))
+	assertStatusCode(t, rec, http.StatusBadRequest, "collection.limit_exceeded")
+
+	// Object create with 64 collections answers 201.
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects",
+		fmt.Sprintf(`{"type":"page","collections":%s}`, cols64JSON))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var created api.ObjectsCreateResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+
+	// Idempotent re-attach of an already-attached collection passes; 65th attach and raw modify fail.
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+created.ObjectId+"/collections/"+cols[0], "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+created.ObjectId+"/collections/"+cols[64], "")
+	assertStatusCode(t, rec, http.StatusBadRequest, "collection.limit_exceeded")
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/modify", fmt.Sprintf(
+		`{"objectId":%q,"dataset":"objects","records":[{"id":%q,"ops":[{"type":"$set","path":"any.directCollections","value":%s}]}]}`,
+		created.ObjectId, created.ObjectId, cols65JSON))
+	assertStatusCode(t, rec, http.StatusBadRequest, "collection.limit_exceeded")
+
+	// Detach brings count back to 63, after which attaching cols[64] succeeds.
+	rec = doJSON(t, e, http.MethodDelete, "/v1/spaces/"+sp.Id+"/properties/"+created.ObjectId+"/collections/"+cols[0], "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/properties/"+created.ObjectId+"/collections/"+cols[64], "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }

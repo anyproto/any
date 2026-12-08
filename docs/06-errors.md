@@ -167,6 +167,7 @@ collection.not_a_collection      # 400 — a …/collections route (including `c
 collection.registered            # 400 — PATCH the metadata of a registered built-in collection (miniapp, bin, template), DELETE it or the meta row `collection`, or set one as `parentId` on a collection: it is statically declared (a column write on one is type.registered)
 collection.cycle                 # 409 — `collection.parentId` (on collection create, PATCH, properties set, or modify) introduces a cycle in the collection hierarchy
 collection.depth_exceeded        # 400 — `collection.parentId` (on collection create, PATCH, properties set, or modify) exceeds the 64-ancestor depth cap
+collection.limit_exceeded        # 400 — an object membership write (object create, attach collection, bundle rootCollections, or modify on `any.directCollections`) exceeds the 64-direct-collection cap
 template.type_mismatch           # 400 — POST …/objects with `from` and a `type` that is not the source's type (details.from, details.type): a copy keeps the source's type; omit `type`
 template.record_refused          # 409 — POST …/objects with `from`: a record of the source no longer passes its dataset's create rules (a required field unset since), or a handler rejects it at apply (details.from); the half copy is deleted — repair the source
 property.not_found               # 400 — a value write names a property the owner — the object's type or one of its collections — does not declare
