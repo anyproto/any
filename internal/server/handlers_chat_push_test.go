@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/chat"
 	"github.com/anyproto/any/internal/config"
@@ -168,12 +171,8 @@ func wantNoAgentNameKey(t *testing.T, payload []byte) {
 	var raw struct {
 		NewMessage map[string]any `json:"newMessage"`
 	}
-	if err := json.Unmarshal(payload, &raw); err != nil {
-		t.Fatalf("decode raw payload: %v\nraw=%s", err, payload)
-	}
-	if _, present := raw.NewMessage["agentName"]; present {
-		t.Errorf("plain message JSON must omit agentName: %s", payload)
-	}
+	require.NoError(t, json.Unmarshal(payload, &raw), "raw=%s", payload)
+	assert.NotContains(t, raw.NewMessage, "agentName", "raw=%s", payload)
 }
 
 // TestServer_ChatPushHooks_AgentOwnDevices: an agent's terminal message
@@ -224,88 +223,83 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 	//    empty (never falls back to agentName).
 	send(`{"text":"before profile","agent":{"name":"bao","done":false}}`)
 	job := waitPushJob(t, jobs)
-	if job.ownDevices || job.silent {
-		t.Fatalf("unset-profile streaming job = %+v, want plain loud broadcast", job)
-	}
+	require.False(t, job.ownDevices)
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if nm := decode(job).NewMessagePayload; nm.SenderName != "" || nm.AgentName != "bao" {
-		t.Errorf("unset-profile agent payload = {senderName:%q agentName:%q}, want {\"\" bao}", nm.SenderName, nm.AgentName)
-	}
+	nm := decode(job).NewMessagePayload
+	assert.Equal(t, "", nm.SenderName)
+	assert.Equal(t, "bao", nm.AgentName)
 	wantNoPushJob(t, jobs, 3*delay)
 
-	if rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Alice"}`); rec.Code != http.StatusNoContent {
-		t.Fatalf("set account metadata: %d %s", rec.Code, rec.Body.String())
-	}
+	rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Alice"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
 	// 0b. Plain message with profile set: senderName carries profile,
 	//     agentName is omitted from wire JSON.
 	send(`{"text":"plain from Alice"}`)
 	job = waitPushJob(t, jobs)
-	if job.ownDevices || job.silent {
-		t.Fatalf("plain job = %+v, want plain loud broadcast", job)
-	}
+	require.False(t, job.ownDevices)
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "" {
-		t.Errorf("plain payload = {senderName:%q agentName:%q}, want {Alice \"\"}", nm.SenderName, nm.AgentName)
-	}
+	nm = decode(job).NewMessagePayload
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "", nm.AgentName)
 	wantNoAgentNameKey(t, job.payload)
 
 	// 1. Streaming bubble: broadcast only, nothing for own devices.
 	send(`{"text":"working on it","agent":{"name":"bao","done":false}}`)
 	job = waitPushJob(t, jobs)
-	if job.ownDevices || job.silent {
-		t.Fatalf("streaming bubble job = %+v, want plain loud broadcast", job)
-	}
+	require.False(t, job.ownDevices)
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "bao" {
-		t.Errorf("streaming bubble payload = {senderName:%q agentName:%q}, want {Alice bao}", nm.SenderName, nm.AgentName)
-	}
+	nm = decode(job).NewMessagePayload
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "bao", nm.AgentName)
 	wantNoPushJob(t, jobs, 3*delay)
 
 	// 2. Terminal message: broadcast now, own-devices leg after the delay.
 	doneId := send(`{"text":"here it is","agent":{"name":"bao","done":true}}`)
 	job = waitPushJob(t, jobs)
-	if job.ownDevices {
-		t.Fatalf("broadcast must precede the own-devices leg: %+v", job)
-	}
+	require.False(t, job.ownDevices, "broadcast must precede the own-devices leg")
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if nm := decode(job).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
-		t.Errorf("broadcast payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
-	}
+	nm = decode(job).NewMessagePayload
+	assert.Equal(t, doneId, nm.MsgId)
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "bao", nm.AgentName)
 	own := waitPushJob(t, jobs)
-	if !own.ownDevices || own.silent || own.groupId != chatSha || own.spaceId != spaceId {
-		t.Fatalf("own-devices job = %+v", own)
-	}
+	require.True(t, own.ownDevices)
+	require.False(t, own.silent)
+	require.Equal(t, chatSha, own.groupId)
+	require.Equal(t, spaceId, own.spaceId)
 	wantPushTopics(t, own, self, "chats/"+chatSha+"/"+self)
-	if nm := decode(own).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
-		t.Errorf("own-devices payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
-	}
+	nm = decode(own).NewMessagePayload
+	assert.Equal(t, doneId, nm.MsgId)
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "bao", nm.AgentName)
 
 	// 2b. Edit that adds a mention to an agent message keeps both names.
 	editBody := fmt.Sprintf(`{"text":"here it is [you](any://m/%s/%s)"}`, spaceId, self)
-	if rec := doJSON(t, e, http.MethodPatch, base+"/chat/messages/"+doneId, editBody); rec.Code != http.StatusOK {
-		t.Fatalf("edit agent msg: %d %s", rec.Code, rec.Body.String())
-	}
+	rec = doJSON(t, e, http.MethodPatch, base+"/chat/messages/"+doneId, editBody)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	job = waitPushJob(t, jobs)
-	if job.ownDevices || job.silent {
-		t.Fatalf("agent edit job = %+v, want loud mention-only job", job)
-	}
+	require.False(t, job.ownDevices)
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats/"+chatSha+"/"+self, self)
-	if nm := decode(job).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
-		t.Errorf("agent edit payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
-	}
+	nm = decode(job).NewMessagePayload
+	assert.Equal(t, doneId, nm.MsgId)
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "bao", nm.AgentName)
 
 	// 3. Service nudge (agent name `trigger:*`, done:true): broadcast
 	//    only — the agent's reply that follows is the one worth a buzz.
 	send(`{"text":"[trigger: progress] Job 'index-notes' in space 'bao' is DONE. Report this briefly to the user.","agent":{"name":"trigger:index-notes","done":true}}`)
 	job = waitPushJob(t, jobs)
-	if job.ownDevices || job.silent {
-		t.Fatalf("nudge job = %+v, want plain loud broadcast", job)
-	}
+	require.False(t, job.ownDevices)
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "trigger:index-notes" {
-		t.Errorf("nudge payload = {senderName:%q agentName:%q}, want {Alice trigger:index-notes}", nm.SenderName, nm.AgentName)
-	}
+	nm = decode(job).NewMessagePayload
+	assert.Equal(t, "Alice", nm.SenderName)
+	assert.Equal(t, "trigger:index-notes", nm.AgentName)
 	wantNoPushJob(t, jobs, 3*delay)
 
 	// 4. Read within the delay: the own-devices leg is dropped. The
@@ -423,12 +417,8 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	if nm.HasAttachments || len(nm.Attachments) != 0 {
 		t.Errorf("attachments should be empty: %+v", nm)
 	}
-	if nm.SenderName != "" {
-		t.Errorf("plain message senderName = %q, want empty (no profile set)", nm.SenderName)
-	}
-	if nm.AgentName != "" {
-		t.Errorf("plain message agentName = %q, want empty", nm.AgentName)
-	}
+	assert.Equal(t, "", nm.SenderName)
+	assert.Equal(t, "", nm.AgentName)
 	wantNoAgentNameKey(t, job.payload)
 	self := plain.Creator
 
@@ -459,13 +449,9 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	if err := json.Unmarshal(job.payload, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.NewMessagePayload.MsgId != plain.Id {
-		t.Errorf("edit payload msgId = %q, want %q", payload.NewMessagePayload.MsgId, plain.Id)
-	}
-	if payload.NewMessagePayload.SenderName != "" || payload.NewMessagePayload.AgentName != "" {
-		t.Errorf("edit payload names = {senderName:%q agentName:%q}, want both empty",
-			payload.NewMessagePayload.SenderName, payload.NewMessagePayload.AgentName)
-	}
+	assert.Equal(t, plain.Id, payload.NewMessagePayload.MsgId)
+	assert.Equal(t, "", payload.NewMessagePayload.SenderName)
+	assert.Equal(t, "", payload.NewMessagePayload.AgentName)
 	wantNoAgentNameKey(t, job.payload)
 
 	// 4. Edit that KEEPS the existing mention → no newly-added
