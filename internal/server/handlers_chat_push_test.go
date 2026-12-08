@@ -172,6 +172,7 @@ func wantNoAgentNameKey(t *testing.T, payload []byte) {
 		NewMessage map[string]any `json:"newMessage"`
 	}
 	require.NoError(t, json.Unmarshal(payload, &raw), "raw=%s", payload)
+	require.NotNil(t, raw.NewMessage, "raw=%s", payload)
 	assert.NotContains(t, raw.NewMessage, "agentName", "raw=%s", payload)
 }
 
@@ -261,6 +262,7 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 	doneId := send(`{"text":"here it is","agent":{"name":"bao","done":true}}`)
 	job = waitPushJob(t, jobs)
 	require.False(t, job.ownDevices, "broadcast must precede the own-devices leg")
+	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
 	nm = decode(job).NewMessagePayload
 	assert.Equal(t, doneId, nm.MsgId)
@@ -446,12 +448,12 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	if job.groupId != chatSha {
 		t.Errorf("edit groupId = %s, want %s", job.groupId, chatSha)
 	}
-	if err := json.Unmarshal(job.payload, &payload); err != nil {
-		t.Fatal(err)
-	}
-	assert.Equal(t, plain.Id, payload.NewMessagePayload.MsgId)
-	assert.Equal(t, "", payload.NewMessagePayload.SenderName)
-	assert.Equal(t, "", payload.NewMessagePayload.AgentName)
+	var editPayload push.Payload
+	require.NoError(t, json.Unmarshal(job.payload, &editPayload))
+	require.NotNil(t, editPayload.NewMessagePayload)
+	assert.Equal(t, plain.Id, editPayload.NewMessagePayload.MsgId)
+	assert.Equal(t, "", editPayload.NewMessagePayload.SenderName)
+	assert.Equal(t, "", editPayload.NewMessagePayload.AgentName)
 	wantNoAgentNameKey(t, job.payload)
 
 	// 4. Edit that KEEPS the existing mention → no newly-added
