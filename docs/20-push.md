@@ -74,6 +74,7 @@ The pre-encryption JSON (`internal/push/chatpush.go`, pinned by
     "spaceName":      "Project",
     "chatName":       "general",
     "senderName":     "alice",
+    "agentName":      "bao",
     "text":           "…(truncated to 1024 runes)",
     "hasAttachments": true,
     "attachments":    [{"layout": 0}] } }
@@ -90,8 +91,9 @@ The pre-encryption JSON (`internal/push/chatpush.go`, pinned by
   `any`'s chat attachments have no layout notion. A message without
   attachments sends `"hasAttachments": false, "attachments": null`.
 - `spaceName` (space info), `chatName` (the chat object's `any.name`)
-  and `senderName` (the agent's `name` on an agent message, otherwise
-  the account profile) are empty strings when unset.
+  and `senderName` (the account profile) are empty strings when unset.
+  `agentName` carries `agent.name` on an agent message and is omitted
+  otherwise.
 - Read notifications are **silent** (data-only, no payload): the server
   targets only the caller's own-identity topic, waking the account's
   other devices to refresh badges.

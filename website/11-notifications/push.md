@@ -46,12 +46,12 @@ The pre-encryption payload:
 { "spaceId": "spc_…", "spaceUxType": 0, "spaceType": 0, "senderId": "A…", "type": 1,
   "newMessage": {
     "chatId": "obj_…", "msgId": "msg_…",
-    "spaceName": "Project", "chatName": "general", "senderName": "alice",
+    "spaceName": "Project", "chatName": "general", "senderName": "alice", "agentName": "bao",
     "text": "…(truncated to 1024 runes)",
     "hasAttachments": false, "attachments": [] } }
 ```
 
-`type: 1` (new chat message) is the only loud payload. The vocabulary, payload and crypto are byte-compatible with the Anytype apps' push, so an any-backed mobile shell and an Anytype client notify each other through the same push deployment.
+`type: 1` (new chat message) is the only loud payload. `agentName` carries `agent.name` on an agent message and is omitted otherwise. The vocabulary, payload and crypto are byte-compatible with the Anytype apps' push, so an any-backed mobile shell and an Anytype client notify each other through the same push deployment.
 
 ## Who gets notified: `notifyMode`
 

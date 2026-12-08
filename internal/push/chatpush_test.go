@@ -90,6 +90,35 @@ func TestChatPayload_HeartWireFormat_Minimal(t *testing.T) {
 	}
 }
 
+// TestChatPayload_AgentWireFormat pins the optional agentName field on
+// agent messages (plain messages omit it, verified above).
+func TestChatPayload_AgentWireFormat(t *testing.T) {
+	p := Payload{
+		SpaceId:  "sp1",
+		SenderId: "acc1",
+		Type:     ChatMessage,
+		NewMessagePayload: &NewMessagePayload{
+			ChatId:     "chat1",
+			MsgId:      "m1",
+			SpaceName:  "Space",
+			ChatName:   "General",
+			SenderName: "Alice",
+			AgentName:  "bao",
+			Text:       "hi",
+		},
+	}
+	got, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"spaceId":"sp1","spaceUxType":0,"spaceType":0,"senderId":"acc1","type":1,` +
+		`"newMessage":{"chatId":"chat1","msgId":"m1","spaceName":"Space","chatName":"General",` +
+		`"senderName":"Alice","agentName":"bao","text":"hi","hasAttachments":false,"attachments":null}}`
+	if string(got) != want {
+		t.Errorf("agent payload JSON drifted:\n got: %s\nwant: %s", got, want)
+	}
+}
+
 // TestChatTopics pins the topic construction against a known sha256
 // vector (sha256("abc")) — byte-identical with heart's
 // strings.Join({"chats", sha256hex(chatId), identity}, "/").

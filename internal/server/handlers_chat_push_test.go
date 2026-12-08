@@ -167,8 +167,8 @@ func wantPushTopics(t *testing.T, j pushJob, want ...string) {
 // gets, besides the immediate broadcast, a deferred loud push to the
 // owner's own devices on identity-scoped topics — dropped when the
 // message is read within the delay. Streaming bubbles and service
-// nudges get the broadcast only. Agent messages carry the agent's
-// name as sender.
+// nudges get the broadcast only. Agent messages carry both the account
+// profile name in senderName and the agent's name in agentName.
 func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 	d, teardown := newTestDepsCfg(t, func(cfg *config.Config) {
 		cfg.Push = config.Push{PeerId: "12D3KooWTestPushNode", Addrs: []string{"127.0.0.1:1"}}
@@ -181,6 +181,10 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		jobs <- pushJob{spaceId, topics, payload, groupId, silent, ownDevices}
 	})
 	e := buildEcho(d)
+
+	if rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Alice"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("set account metadata: %d %s", rec.Code, rec.Body.String())
+	}
 
 	spaceId, objectId := setupChatFixture(t, e)
 	base := "/v1/spaces/" + spaceId + "/objects/" + objectId
@@ -214,8 +218,8 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		t.Fatalf("streaming bubble job = %+v, want plain loud broadcast", job)
 	}
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
-	if p := decode(job); p.NewMessagePayload.SenderName != "bao" {
-		t.Errorf("senderName = %q, want the agent's name", p.NewMessagePayload.SenderName)
+	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "bao" {
+		t.Errorf("streaming bubble payload = {senderName:%q agentName:%q}, want {Alice bao}", nm.SenderName, nm.AgentName)
 	}
 	wantNoPushJob(t, jobs, 3*delay)
 
@@ -226,13 +230,27 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		t.Fatalf("broadcast must precede the own-devices leg: %+v", job)
 	}
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
+	if nm := decode(job).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
+		t.Errorf("broadcast payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
+	}
 	own := waitPushJob(t, jobs)
 	if !own.ownDevices || own.silent || own.groupId != chatSha || own.spaceId != spaceId {
 		t.Fatalf("own-devices job = %+v", own)
 	}
 	wantPushTopics(t, own, self, "chats/"+chatSha+"/"+self)
-	if p := decode(own); p.NewMessagePayload.MsgId != doneId || p.NewMessagePayload.SenderName != "bao" {
-		t.Errorf("own-devices payload = %+v", p.NewMessagePayload)
+	if nm := decode(own).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
+		t.Errorf("own-devices payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
+	}
+
+	// 2b. Edit that adds a mention to an agent message keeps both names.
+	editBody := fmt.Sprintf(`{"text":"here it is [you](any://m/%s/%s)"}`, spaceId, self)
+	if rec := doJSON(t, e, http.MethodPatch, base+"/chat/messages/"+doneId, editBody); rec.Code != http.StatusOK {
+		t.Fatalf("edit agent msg: %d %s", rec.Code, rec.Body.String())
+	}
+	job = waitPushJob(t, jobs)
+	wantPushTopics(t, job, "chats/"+chatSha+"/"+self, self)
+	if nm := decode(job).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
+		t.Errorf("agent edit payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
 	}
 
 	// 3. Service nudge (agent name `trigger:*`, done:true): broadcast
@@ -243,6 +261,9 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		t.Fatalf("nudge job = %+v, want plain loud broadcast", job)
 	}
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
+	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "trigger:index-notes" {
+		t.Errorf("nudge payload = {senderName:%q agentName:%q}, want {Alice trigger:index-notes}", nm.SenderName, nm.AgentName)
+	}
 	wantNoPushJob(t, jobs, 3*delay)
 
 	// 4. Read within the delay: the own-devices leg is dropped. The
@@ -359,6 +380,18 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	}
 	if nm.HasAttachments || len(nm.Attachments) != 0 {
 		t.Errorf("attachments should be empty: %+v", nm)
+	}
+	if nm.AgentName != "" {
+		t.Errorf("plain message agentName = %q, want empty", nm.AgentName)
+	}
+	var raw struct {
+		NewMessage map[string]any `json:"newMessage"`
+	}
+	if err := json.Unmarshal(job.payload, &raw); err != nil {
+		t.Fatalf("decode raw payload: %v\nraw=%s", err, job.payload)
+	}
+	if _, present := raw.NewMessage["agentName"]; present {
+		t.Errorf("plain message JSON must omit agentName: %s", job.payload)
 	}
 	self := plain.Creator
 
