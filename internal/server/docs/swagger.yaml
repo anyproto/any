@@ -196,8 +196,9 @@ components:
           type: integer
         usageBytes:
           description: |-
-            UsageBytes is the bytes of durable files the account uploaded,
-            across its spaces.
+            UsageBytes is the bytes of durable files charged to this account's
+            pool (all durable files in spaces it owns, plus its own uploads in
+            1-1 spaces).
           type: integer
       type: object
     api.AddDatasetFieldResponse:

@@ -591,9 +591,9 @@ network grants the account:
 
 ```jsonc
 {
-  "storage": {                      // the file-storage pool, shared by all the account's spaces
+  "storage": {                      // the account's file-storage pool
     "limitBytes": 1073741824,       // the cap; 0 = the network grants no storage
-    "usageBytes": 52428800,         // bytes of durable files this account uploaded, in every space
+    "usageBytes": 52428800,         // durable bytes in spaces this account owns + its own uploads in 1-1 spaces
     "fetchedAt":  "2026-08-20T17:06:40Z"
   },
   "sharedSpaces": {
@@ -617,10 +617,16 @@ network, reads `{}`. `storage` is also omitted on a network that has no
 file nodes or keeps no account pool. An unreachable network is never an
 error: the route answers `200` offline.
 
-The network accounts the pool on its own schedule: a new grant or a
-finished backup shows some minutes later. A file the pool has no room
-for stays `limited` (docs/17-files.md § Durability states) until the
-pool grows or files are deleted.
+On shared, personal, and other non-1-1 spaces, every durable file is
+charged to the **space owner's** pool regardless of which member uploaded
+it (files uploaded as a participant in spaces owned by others do not draw
+from this account's pool), and transferring ownership moves the space's
+counted file usage to the new owner; on 1-1 spaces, each member's uploads
+draw from their own pool. The network accounts the pool on its own
+schedule: a new grant, finished backup, or ownership transfer shows some
+minutes later. A file the charged pool has no room for stays `limited`
+(docs/17-files.md § Durability states) until the pool grows or files are
+deleted.
 
 **Deletion.** `POST /v1/account/deletion` (`Account.RequestDeletion`)
 asks the network to delete the account, and
