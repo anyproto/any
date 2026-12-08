@@ -51,7 +51,7 @@ The pre-encryption payload:
     "hasAttachments": false, "attachments": [] } }
 ```
 
-`type: 1` (new chat message) is the only loud payload. `agentName` carries `agent.name` on an agent message and is omitted otherwise. The vocabulary, payload and crypto are byte-compatible with the Anytype apps' push, so an any-backed mobile shell and an Anytype client notify each other through the same push deployment.
+`type: 1` (new chat message) is the only loud payload. `senderName` comes from the account profile (empty when unset); `agentName` carries `agent.name` on an agent message and is omitted otherwise. The vocabulary, payload and crypto are byte-compatible with the Anytype apps' push, so an any-backed mobile shell and an Anytype client notify each other through the same push deployment.
 
 ## Who gets notified: `notifyMode`
 

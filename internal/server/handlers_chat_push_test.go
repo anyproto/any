@@ -163,6 +163,19 @@ func wantPushTopics(t *testing.T, j pushJob, want ...string) {
 	}
 }
 
+func wantNoAgentNameKey(t *testing.T, payload []byte) {
+	t.Helper()
+	var raw struct {
+		NewMessage map[string]any `json:"newMessage"`
+	}
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		t.Fatalf("decode raw payload: %v\nraw=%s", err, payload)
+	}
+	if _, present := raw.NewMessage["agentName"]; present {
+		t.Errorf("plain message JSON must omit agentName: %s", payload)
+	}
+}
+
 // TestServer_ChatPushHooks_AgentOwnDevices: an agent's terminal message
 // gets, besides the immediate broadcast, a deferred loud push to the
 // owner's own devices on identity-scoped topics — dropped when the
@@ -181,10 +194,6 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		jobs <- pushJob{spaceId, topics, payload, groupId, silent, ownDevices}
 	})
 	e := buildEcho(d)
-
-	if rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Alice"}`); rec.Code != http.StatusNoContent {
-		t.Fatalf("set account metadata: %d %s", rec.Code, rec.Body.String())
-	}
 
 	spaceId, objectId := setupChatFixture(t, e)
 	base := "/v1/spaces/" + spaceId + "/objects/" + objectId
@@ -211,9 +220,39 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		return p
 	}
 
+	// 0. Unset account profile on an agent message: senderName stays
+	//    empty (never falls back to agentName).
+	send(`{"text":"before profile","agent":{"name":"bao","done":false}}`)
+	job := waitPushJob(t, jobs)
+	if job.ownDevices || job.silent {
+		t.Fatalf("unset-profile streaming job = %+v, want plain loud broadcast", job)
+	}
+	wantPushTopics(t, job, "chats", "chats/"+chatSha)
+	if nm := decode(job).NewMessagePayload; nm.SenderName != "" || nm.AgentName != "bao" {
+		t.Errorf("unset-profile agent payload = {senderName:%q agentName:%q}, want {\"\" bao}", nm.SenderName, nm.AgentName)
+	}
+	wantNoPushJob(t, jobs, 3*delay)
+
+	if rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Alice"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("set account metadata: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 0b. Plain message with profile set: senderName carries profile,
+	//     agentName is omitted from wire JSON.
+	send(`{"text":"plain from Alice"}`)
+	job = waitPushJob(t, jobs)
+	if job.ownDevices || job.silent {
+		t.Fatalf("plain job = %+v, want plain loud broadcast", job)
+	}
+	wantPushTopics(t, job, "chats", "chats/"+chatSha)
+	if nm := decode(job).NewMessagePayload; nm.SenderName != "Alice" || nm.AgentName != "" {
+		t.Errorf("plain payload = {senderName:%q agentName:%q}, want {Alice \"\"}", nm.SenderName, nm.AgentName)
+	}
+	wantNoAgentNameKey(t, job.payload)
+
 	// 1. Streaming bubble: broadcast only, nothing for own devices.
 	send(`{"text":"working on it","agent":{"name":"bao","done":false}}`)
-	job := waitPushJob(t, jobs)
+	job = waitPushJob(t, jobs)
 	if job.ownDevices || job.silent {
 		t.Fatalf("streaming bubble job = %+v, want plain loud broadcast", job)
 	}
@@ -248,6 +287,9 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 		t.Fatalf("edit agent msg: %d %s", rec.Code, rec.Body.String())
 	}
 	job = waitPushJob(t, jobs)
+	if job.ownDevices || job.silent {
+		t.Fatalf("agent edit job = %+v, want loud mention-only job", job)
+	}
 	wantPushTopics(t, job, "chats/"+chatSha+"/"+self, self)
 	if nm := decode(job).NewMessagePayload; nm.MsgId != doneId || nm.SenderName != "Alice" || nm.AgentName != "bao" {
 		t.Errorf("agent edit payload = %+v, want msgId=%s senderName=Alice agentName=bao", nm, doneId)
@@ -381,18 +423,13 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	if nm.HasAttachments || len(nm.Attachments) != 0 {
 		t.Errorf("attachments should be empty: %+v", nm)
 	}
+	if nm.SenderName != "" {
+		t.Errorf("plain message senderName = %q, want empty (no profile set)", nm.SenderName)
+	}
 	if nm.AgentName != "" {
 		t.Errorf("plain message agentName = %q, want empty", nm.AgentName)
 	}
-	var raw struct {
-		NewMessage map[string]any `json:"newMessage"`
-	}
-	if err := json.Unmarshal(job.payload, &raw); err != nil {
-		t.Fatalf("decode raw payload: %v\nraw=%s", err, job.payload)
-	}
-	if _, present := raw.NewMessage["agentName"]; present {
-		t.Errorf("plain message JSON must omit agentName: %s", job.payload)
-	}
+	wantNoAgentNameKey(t, job.payload)
 	self := plain.Creator
 
 	// 2. Send with a mention → the full topic superset: broadcast pair
@@ -425,6 +462,11 @@ func TestServer_ChatPushHooks(t *testing.T) {
 	if payload.NewMessagePayload.MsgId != plain.Id {
 		t.Errorf("edit payload msgId = %q, want %q", payload.NewMessagePayload.MsgId, plain.Id)
 	}
+	if payload.NewMessagePayload.SenderName != "" || payload.NewMessagePayload.AgentName != "" {
+		t.Errorf("edit payload names = {senderName:%q agentName:%q}, want both empty",
+			payload.NewMessagePayload.SenderName, payload.NewMessagePayload.AgentName)
+	}
+	wantNoAgentNameKey(t, job.payload)
 
 	// 4. Edit that KEEPS the existing mention → no newly-added
 	//    mentions, no push at all.

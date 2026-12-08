@@ -163,8 +163,8 @@ when the row itself is gone.
    ciphertext, no AAD (any-sync `crypto.AESKey` format —
    `open(key, nonce=ct[:12], data=ct[12:])`).
 4. Parse the payload JSON (§ Payload wire shape) — `spaceId`, `chatId`,
-   `senderName`, `text` are all inside the plaintext; route the
-   notification tap from those.
+   `senderName`, `agentName`, `text` are all inside the plaintext; route
+   the notification tap from those.
 
 Security note: `encKey` is a **one-way SLIP-21 derivation from the
 read key** — holding it decrypts push payloads only, never space data.
