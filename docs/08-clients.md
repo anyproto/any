@@ -791,8 +791,8 @@ The receiver loop is three rules:
 3. **On push**: look up the message's `keyId` → cache miss ⇒ show a
    generic "New message" and move on; hit ⇒ AES-256-GCM decrypt
    (12-byte nonce prefixed to the ciphertext, no AAD) and render from
-   the payload JSON (`spaceId` / `chatId` / `senderName` / `text` are
-   all in the plaintext).
+   the payload JSON (`spaceId` / `chatId` / `senderName` / `agentName` /
+   `text` are all in the plaintext).
 
 Full contract — payload shape, key derivations, heart compatibility,
 the security bound on a leaked `encKey` — in `20-push.md`
