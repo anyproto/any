@@ -15,7 +15,8 @@ order: 10
 |----------|----------|
 | `any-<version>-darwin-arm64.tar.gz` | macOS 13 or later, Apple Silicon |
 | `any-<version>-darwin-x86_64.tar.gz` | macOS 13 or later, Intel |
-| `any-<version>-linux-x86_64.tar.gz` | Linux |
+| `any-<version>-linux-arm64.tar.gz` | Linux, arm64 |
+| `any-<version>-linux-x86_64.tar.gz` | Linux, x86_64 |
 | `any-<version>-windows-x86_64.tar.gz` | Windows |
 
 Each tarball contains:
