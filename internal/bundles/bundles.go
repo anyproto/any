@@ -377,7 +377,11 @@ func (r *Resolver) ensure(ctx, createCtx context.Context, sp space.Space, inst I
 				return true
 			}
 			have := map[string]bool{}
-			for _, v := range row.GetArray("any", "collections") {
+			direct := row.GetArray("any", "directCollections")
+			if direct == nil {
+				direct = row.GetArray("any", "collections")
+			}
+			for _, v := range direct {
 				have[string(v.GetStringBytes())] = true
 			}
 			for _, want := range inst.RootCollections {

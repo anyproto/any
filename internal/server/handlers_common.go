@@ -369,11 +369,31 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		// A known collection id written as the type, or a known type id
 		// filed as a collection — the SDK's pre-flight refused it.
 		return writeError(c, http.StatusBadRequest, "membership.wrong_slot",
-			"a type goes in any.type, a collection in any.collections", details)
+			"a type goes in any.type, a collection in any.directCollections", details)
 	}
 	if errors.Is(err, space.ErrMetaType) {
 		return writeError(c, http.StatusBadRequest, "membership.meta_type",
 			"any, type, collection and spaceIndex are not an object's type", details)
+	}
+	if errors.Is(err, space.ErrCollectionCycle) {
+		return writeError(c, http.StatusConflict, "collection.cycle",
+			"collection parent creates a cycle", details)
+	}
+	if errors.Is(err, space.ErrCollectionDepth) {
+		return writeError(c, http.StatusBadRequest, "collection.depth_exceeded",
+			"collection parent exceeds max ancestor depth", details)
+	}
+	if errors.Is(err, space.ErrTooManyCollections) {
+		return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+			"object exceeds max direct collections", details)
+	}
+	if errors.Is(err, space.ErrTypeRegistered) {
+		return writeError(c, http.StatusBadRequest, "collection.registered",
+			"built-in and registered collections cannot be modified or used as a parent collection", details)
+	}
+	if errors.Is(err, space.ErrNotACollection) {
+		return writeError(c, http.StatusBadRequest, "collection.not_a_collection",
+			"the id names a type — use the …/types routes", details)
 	}
 	if errors.Is(err, space.ErrRecordDeleted) {
 		// A write addressed a tombstoned record: the id is burned for
@@ -448,6 +468,12 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	}
 	if resp, done := unknownDatasetError(c, err, details); done {
 		return resp
+	}
+	if errors.Is(err, space.ErrNotFound) {
+		if details["collectionId"] != nil || details["typeId"] == metaCollectionId || details["dataset"] == objectsDataset {
+			return writeError(c, http.StatusNotFound, "collection.not_found", "collection not found", details)
+		}
+		return writeError(c, http.StatusNotFound, "sdk.not_found", "definition not found", details)
 	}
 	// Filters are parsed at the request boundary (checkFilter), but a
 	// ParseError can still ride an SDK op for filters assembled past it
@@ -569,6 +595,9 @@ func sdkValidationError(c echo.Context, err error, details map[string]any) error
 		case handler.ReasonReservedCarrier:
 			// The server's own wording: the SDK's names the write path.
 			return writeError(c, http.StatusBadRequest, "type.reserved_carrier", reservedCarrierMessage, details)
+		case handler.ReasonTooManyCollections:
+			return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+				"object exceeds max direct collections", details)
 		}
 	}
 	return writeError(c, http.StatusBadRequest, code, err.Error(), details)

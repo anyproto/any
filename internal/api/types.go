@@ -144,6 +144,7 @@ type CollectionsCreateRequest struct {
 	Description string         `json:"description,omitempty"`
 	IconCID     string         `json:"iconCid,omitempty"`
 	XKey        string         `json:"xKey,omitempty"`
+	ParentId    string         `json:"parentId,omitempty"`
 	Hidden      bool           `json:"hidden,omitempty"`
 	Meta        map[string]any `json:"meta,omitempty"`
 }
@@ -156,6 +157,7 @@ type CollectionPatchRequest struct {
 	Name        *string        `json:"name,omitempty"`
 	Description *string        `json:"description,omitempty"`
 	IconCID     *string        `json:"iconCid,omitempty"`
+	ParentId    *string        `json:"parentId,omitempty"`
 	Hidden      *bool          `json:"hidden,omitempty"`
 	Meta        map[string]any `json:"meta,omitempty"`
 }
@@ -174,6 +176,7 @@ type CollectionInfo struct {
 	Description string         `json:"description,omitempty"`
 	IconCID     string         `json:"iconCid,omitempty"`
 	XKey        string         `json:"xKey,omitempty"`
+	ParentId    string         `json:"parentId,omitempty"`
 	BuiltIn     bool           `json:"builtIn,omitempty"`
 	Hidden      bool           `json:"hidden,omitempty"`
 	Meta        map[string]any `json:"meta,omitempty"`

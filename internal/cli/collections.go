@@ -55,16 +55,16 @@ func newCollectionDeleteCmd() *cobra.Command {
 
 func newCollectionCreateCmd() *cobra.Command {
 	var (
-		name, desc, iconCID, xkey string
-		hidden                    bool
-		metaRaw                   []string
+		name, desc, iconCID, xkey, parentId string
+		hidden                              bool
+		metaRaw                             []string
 	)
 	cmd := &cobra.Command{
 		Use:   "create <spaceId>",
 		Short: "create a user-defined collection",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := api.CollectionsCreateRequest{Name: name, Description: desc, IconCID: iconCID, XKey: xkey, Hidden: hidden}
+			req := api.CollectionsCreateRequest{Name: name, Description: desc, IconCID: iconCID, XKey: xkey, ParentId: parentId, Hidden: hidden}
 			meta, err := parseMetaFlags(metaRaw)
 			if err != nil {
 				return err
@@ -82,6 +82,7 @@ func newCollectionCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&desc, "description", "", "description")
 	cmd.Flags().StringVar(&iconCID, "icon-cid", "", "icon CID")
 	cmd.Flags().StringVar(&xkey, "xkey", "", "stable programmatic key (required, unique per space across types and collections)")
+	cmd.Flags().StringVar(&parentId, "parent", "", "optional parent collection ID for nested collections")
 	cmd.Flags().BoolVar(&hidden, "hidden", false, "keep the collection out of default listings and pickers")
 	cmd.Flags().StringArrayVar(&metaRaw, "meta", nil, "consumer flag key=value (repeatable; value parsed as JSON scalar, else a string)")
 	return cmd
@@ -127,18 +128,19 @@ func newCollectionGetCmd() *cobra.Command {
 // distinguishes "flag absent" (keep) from "flag set to empty" (clear).
 func newCollectionUpdateCmd() *cobra.Command {
 	var (
-		name, desc, iconCID string
-		hidden              bool
-		metaRaw             []string
+		name, desc, iconCID, parentId string
+		hidden                        bool
+		metaRaw                       []string
 	)
 	cmd := &cobra.Command{
 		Use:   "update <spaceId> <collectionId>",
-		Short: "PATCH a collection's name, description, icon or listing flags",
+		Short: "PATCH a collection's name, description, icon, parent or listing flags",
 		Long: `Absent flags keep the current value; an empty string clears a text
-field. A collection has no layout and no parts.
+field (including --parent ""). A collection has no layout and no parts.
 
 Examples:
   any collection update S C --name Wiki
+  any collection update S C --parent P
   any collection update S C --hidden=false --meta pinned=true`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -152,6 +154,9 @@ Examples:
 			if cmd.Flags().Changed("icon") {
 				req.IconCID = &iconCID
 			}
+			if cmd.Flags().Changed("parent") {
+				req.ParentId = &parentId
+			}
 			if cmd.Flags().Changed("hidden") {
 				req.Hidden = &hidden
 			}
@@ -163,8 +168,8 @@ Examples:
 				req.Meta = meta // nil value = unset
 			}
 			if req.Name == nil && req.Description == nil && req.IconCID == nil &&
-				req.Hidden == nil && len(req.Meta) == 0 {
-				return fmt.Errorf("nothing to update: pass at least one of --name, --description, --icon, --hidden, --meta")
+				req.ParentId == nil && req.Hidden == nil && len(req.Meta) == 0 {
+				return fmt.Errorf("nothing to update: pass at least one of --name, --description, --icon, --parent, --hidden, --meta")
 			}
 			cl := newClient(flags.Timeout)
 			return cl.CollectionPatch(cmd.Context(), args[0], args[1], req)
@@ -173,6 +178,7 @@ Examples:
 	cmd.Flags().StringVar(&name, "name", "", "display name")
 	cmd.Flags().StringVar(&desc, "description", "", "description")
 	cmd.Flags().StringVar(&iconCID, "icon", "", "icon CID")
+	cmd.Flags().StringVar(&parentId, "parent", "", "parent collection ID (empty string clears)")
 	cmd.Flags().BoolVar(&hidden, "hidden", false, "hide (--hidden) or unhide (--hidden=false) the collection")
 	cmd.Flags().StringArrayVar(&metaRaw, "meta", nil, "consumer flag key=value (repeatable; key= unsets)")
 	return cmd

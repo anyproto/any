@@ -249,9 +249,9 @@ any type property option set $SP $T $P high --name High --color red --pos a0    
 any collection list   <spaceId> [--include-hidden]
 any collection get    <spaceId> <collectionId>
 any collection create <spaceId> --name N --xkey K [--description D] [--icon-cid CID]
-                      [--hidden] [--meta k=v]...
+                      [--parent PARENT_ID] [--hidden] [--meta k=v]...
 any collection update <spaceId> <collectionId> [--name N] [--description D] [--icon CID]
-                      [--hidden[=false]] [--meta k=v]...
+                      [--parent PARENT_ID] [--hidden[=false]] [--meta k=v]...
 any collection delete <spaceId> <collectionId> --yes             # members keep its id
 
 any collection property list   <spaceId> <collectionId>            # alias: any collection prop
@@ -261,7 +261,7 @@ any collection property patch  <spaceId> <collectionId> <propId> --set '<json>' 
 any collection property remove <spaceId> <collectionId> <propId>
 ```
 
-A collection is what an object is filed under; a type is what it is. A collection takes a name, description, icon, `--xkey`, `--hidden`, `--meta` and property definitions — no parts, no layout. The property verbs are the type ones on a collection owner, same flags and same `{set, unset}` patch rules; the choice-option sugar is on the type group only, so patch the descriptor path directly here.
+A collection is what an object is filed under; a type is what it is. A collection takes a name, description, icon, `--xkey`, `--parent`, `--hidden`, `--meta` and property definitions — no parts, no layout. The property verbs are the type ones on a collection owner, same flags and same `{set, unset}` patch rules; the choice-option sugar is on the type group only, so patch the descriptor path directly here.
 
 `--xkey` is required on create, unique across the space's types and collections together, and never a handle the usecase catalog declares (`409 type.xkey_conflict`). `collection list` omits hidden collections (the built-in `miniapp` / `bin` / `template`, and any you marked hidden) without `--include-hidden`; `collection get` resolves them always. A registered built-in refuses a metadata write (`400 collection.registered`).
 

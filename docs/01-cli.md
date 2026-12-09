@@ -531,9 +531,9 @@ reading an object's raw row (`GET …/properties/:objectId`,
 any collection list   <spaceId> [--include-hidden]
 any collection get    <spaceId> <collectionId>
 any collection create <spaceId> --name "..." --xkey ... [--description "..."] [--icon-cid ...]
-                      [--hidden] [--meta k=v ...]
+                      [--parent ...] [--hidden] [--meta k=v ...]
 any collection update <spaceId> <collectionId> [--name ...] [--description ...] [--icon ...]
-                      [--hidden[=false]] [--meta k=v|k= ...]
+                      [--parent ...] [--hidden[=false]] [--meta k=v|k= ...]
 any collection delete <spaceId> <collectionId> --yes   # members keep its id
 
 any collection property list   <spaceId> <collectionId>
@@ -545,8 +545,8 @@ any collection property remove <spaceId> <collectionId> <propId>
 ```
 
 A collection is what an object is filed under; a type is what it is. A
-collection carries a name, description, icon, `--xkey`, `--hidden`,
-`--meta` and property definitions — no parts, no layout. The property
+collection carries a name, description, icon, `--xkey`, `--parent`,
+`--hidden`, `--meta` and property definitions — no parts, no layout. The property
 verbs are the type ones on a collection owner, same flags and same
 `{set, unset}` patch rules.
 
