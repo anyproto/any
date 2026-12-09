@@ -1529,13 +1529,9 @@ func TestEmbedderCmdEnv(t *testing.T) {
 
 	cpuCmd, err := embedderCmd(localSpec{modelPath: "/m.gguf", nCtx: 2048, batchDocs: 1, gpuLayers: 0})
 	require.NoError(t, err)
-	var matches []string
-	for _, kv := range cpuCmd.Env {
-		if k, _, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "GGML_VK_VISIBLE_DEVICES") {
-			matches = append(matches, kv)
-		}
-	}
-	assert.Equal(t, []string{"GGML_VK_VISIBLE_DEVICES="}, matches)
+	env := cpuCmd.Environ()
+	assert.Contains(t, env, "GGML_VK_VISIBLE_DEVICES=")
+	assert.NotContains(t, env, "GGML_VK_VISIBLE_DEVICES=0")
 }
 
 // Metal logs dozens of "<capability> = true" lines under the same

@@ -283,7 +283,7 @@ func embedderCmd(s localSpec) (*exec.Cmd, error) {
 	if s.gpuLayers == 0 {
 		// llama_model_load still initializes visible Vulkan devices even with
 		// n_gpu_layers=0, which fails on under-spec GPUs; hide them in CPU mode.
-		cmd.Env = setEnv(os.Environ(), "GGML_VK_VISIBLE_DEVICES", "")
+		cmd.Env = append(os.Environ(), "GGML_VK_VISIBLE_DEVICES=")
 	}
 	applyLowPriority(cmd, s.niceness) // Windows sets it here; Unix nices in the child
 	return cmd, nil
@@ -998,7 +998,9 @@ func (w *workerEmbedder) startChild(spec localSpec) (*embedChild, error) {
 }
 
 // demoteGPUOnStart falls back to CPU for the rest of this process when a child
-// fails or times out before ready while GPU offload was active.
+// fails or times out before ready while GPU offload was active. A start failure
+// carries no device info, so any non-shutdown cause counts (the same coarse
+// trade failChild makes).
 func (w *workerEmbedder) demoteGPUOnStart(spec localSpec, cause error, stderr string) {
 	if w.closing.Load() || spec.gpuLayers == 0 {
 		return
@@ -1708,12 +1710,4 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func setEnv(env []string, key, val string) []string {
-	out := slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
-		k, _, ok := strings.Cut(entry, "=")
-		return ok && strings.EqualFold(k, key)
-	})
-	return append(out, key+"="+val)
 }

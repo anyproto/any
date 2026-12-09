@@ -38,7 +38,7 @@ export PATH="$HOME/.local/bin:$PATH"      # put this in your shell profile too
 any version
 ```
 
-On macOS substitute your tarball's name; on Windows add the extracted directory to `PATH`.
+On Linux arm64 or macOS substitute your tarball's name; on Windows add the extracted directory to `PATH`.
 
 ## From source
 

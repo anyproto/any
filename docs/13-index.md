@@ -941,18 +941,19 @@ with `contextSize`). `index.local.gpuLayers: 0` forces CPU-only
 inference: it turns llama.cpp's op offload off (since `n_gpu_layers`
 only places the weights and a registered GPU would otherwise still run
 the matmuls) and hides Vulkan devices (`GGML_VK_VISIBLE_DEVICES=""`) so
-model load does not initialize an unusable Vulkan device. Measured on a GTX 1080 (478 editor windows, ~330 tokens
-each, `batchDocs: 16`): CPU ≈ 2.0 docs/s at ~14 cores vs Vulkan ≈ 8.5 docs/s with the CPU
-idle. An integrated GPU can be slower than the CPU (§ Tuning).
+model load does not initialize an unusable Vulkan device. Measured on a
+GTX 1080 (478 editor windows, ~330 tokens each, `batchDocs: 16`):
+CPU ≈ 2.0 docs/s at ~14 cores vs Vulkan ≈ 8.5 docs/s with the CPU idle.
+An integrated GPU can be slower than the CPU (§ Tuning).
 
-**A GPU that fails to load or dies mid-run does not take the server down.**
-It kills or fails the child, and the server demotes itself to CPU for the
-rest of the process: every later spawn passes `--gpu-layers 0` (and hides
-Vulkan devices), one WARN names the reason and quotes the child's stderr,
-and the affected docs re-embed on CPU from the `pending` queue. The demotion
-is in-memory — the next start tries the GPU again. On a machine whose GPU
-reliably hangs or fails under embedding load (an integrated GPU that also
-drives the display, or an under-spec Vulkan GPU), set `index.local.gpuLayers: 0`.
+**A GPU child that fails to start or dies mid-run does not take the server
+down.** The server demotes itself to CPU for the rest of the process: every
+later spawn passes `--gpu-layers 0` (and hides Vulkan devices), one WARN
+names the reason and quotes the child's stderr, and the affected docs
+re-embed on CPU from the `pending` queue. The demotion is in-memory — the
+next start tries the GPU again. On a machine whose GPU reliably hangs or
+fails under embedding load (an integrated GPU that also drives the display,
+or an under-spec Vulkan GPU), set `index.local.gpuLayers: 0`.
 
 CUDA and ROCm builds are not bundled; point `index.local.libDir` at a
 custom llama.cpp build to use them.
