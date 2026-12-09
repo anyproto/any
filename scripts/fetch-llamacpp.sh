@@ -2,7 +2,7 @@
 # Fetch prebuilt llama.cpp shared libraries for a target platform.
 #
 # Usage: scripts/fetch-llamacpp.sh <llama.cpp release tag> <dest dir> [platform]
-#   platform ∈ macos-arm64 | macos-x64 | ubuntu-vulkan-x64 | win-vulkan-x64
+#   platform ∈ macos-arm64 | macos-x64 | ubuntu-vulkan-arm64 | ubuntu-vulkan-x64 | win-vulkan-x64
 #   default: host-detected (so `make llamacpp` keeps working with no 3rd arg).
 #
 # GPU: the default archives are GPU-capable with automatic CPU fallback.
@@ -29,6 +29,7 @@ if [ -z "$PLAT" ]; then
     case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) PLAT="macos-arm64" ;;
     Darwin-x86_64) PLAT="macos-x64" ;;
+    Linux-aarch64 | Linux-arm64) PLAT="ubuntu-vulkan-arm64" ;;
     Linux-x86_64) PLAT="ubuntu-vulkan-x64" ;;
     *)
         echo "fetch-llamacpp: cannot host-detect $(uname -s)-$(uname -m); pass an explicit platform" >&2

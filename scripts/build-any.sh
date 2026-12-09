@@ -2,7 +2,7 @@
 # Build one any payload for a target platform.
 #
 # Usage: scripts/build-any.sh <platform> <outdir>
-#   platform ∈ darwin-arm64 | darwin-x64 | linux-x86_64 | windows-x86_64 | host
+#   platform ∈ darwin-arm64 | darwin-x64 | linux-arm64 | linux-x86_64 | windows-x86_64 | host
 #   (the any backend is CGO-free, so every target cross-builds
 #    from any host; only the prebuilt llama.cpp libs are platform-specific.)
 #
@@ -21,6 +21,7 @@ if [ "$PLATFORM" = host ]; then
     case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) PLATFORM=darwin-arm64 ;;
     Darwin-x86_64) PLATFORM=darwin-x64 ;;
+    Linux-aarch64 | Linux-arm64) PLATFORM=linux-arm64 ;;
     Linux-x86_64) PLATFORM=linux-x86_64 ;;
     *)
         echo "build-any: cannot detect host; pass an explicit platform" >&2
@@ -35,6 +36,7 @@ fi
 case "$PLATFORM" in
 darwin-arm64) GOOS=darwin GOARCH=arm64 LLAMA=macos-arm64 EXE="" OS=darwin ARCH=arm64 ;;
 darwin-x64) GOOS=darwin GOARCH=amd64 LLAMA=macos-x64 EXE="" OS=darwin ARCH=x86_64 ;;
+linux-arm64) GOOS=linux GOARCH=arm64 LLAMA=ubuntu-vulkan-arm64 EXE="" OS=linux ARCH=arm64 ;;
 linux-x86_64) GOOS=linux GOARCH=amd64 LLAMA=ubuntu-vulkan-x64 EXE="" OS=linux ARCH=x86_64 ;;
 windows-x86_64) GOOS=windows GOARCH=amd64 LLAMA=win-vulkan-x64 EXE=".exe" OS=windows ARCH=x86_64 ;;
 *)

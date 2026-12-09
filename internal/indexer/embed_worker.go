@@ -280,6 +280,11 @@ func embedderCmd(s localSpec) (*exec.Cmd, error) {
 		args = append(args, "--coreml", s.coremlDir)
 	}
 	cmd := exec.Command(exe, args...)
+	if s.gpuLayers == 0 {
+		// llama_model_load still initializes visible Vulkan devices even with
+		// n_gpu_layers=0, which fails on under-spec GPUs; hide them in CPU mode.
+		cmd.Env = append(os.Environ(), "GGML_VK_VISIBLE_DEVICES=")
+	}
 	applyLowPriority(cmd, s.niceness) // Windows sets it here; Unix nices in the child
 	return cmd, nil
 }
@@ -961,8 +966,11 @@ func (w *workerEmbedder) startChild(spec localSpec) (*embedChild, error) {
 			// stop() joins the stderr pump, so the tail is complete.
 			waitErr := c.stop(false)
 			w.live.Store(nil)
-			return nil, fmt.Errorf("embedder child failed to start: %s", firstNonEmpty(
-				errText(m.err), handshakeText(ok, m.hdr), c.stderr.String(), errText(waitErr), "no output"))
+			stderr := c.stderr.String()
+			err := fmt.Errorf("embedder child failed to start: %s", firstNonEmpty(
+				errText(m.err), handshakeText(ok, m.hdr), stderr, errText(waitErr), "no output"))
+			w.demoteGPUOnStart(spec, err, stderr)
+			return nil, err
 		}
 		c.dim = m.hdr.Dim
 		c.llama = llamaBackend(spec, m.hdr.Hardware)
@@ -975,8 +983,11 @@ func (w *workerEmbedder) startChild(spec localSpec) (*embedChild, error) {
 		c.detached.Store(true)
 		waitErr := c.stop(false)
 		w.live.Store(nil)
-		return nil, fmt.Errorf("embedder child did not become ready in %s: %s", w.startTimeout,
-			firstNonEmpty(c.stderr.String(), errText(waitErr), "no output"))
+		stderr := c.stderr.String()
+		err := fmt.Errorf("embedder child did not become ready in %s: %s", w.startTimeout,
+			firstNonEmpty(stderr, errText(waitErr), "no output"))
+		w.demoteGPUOnStart(spec, err, stderr)
+		return nil, err
 	}
 	hw := w.Hardware()
 	w.lg.Info("local embedder child started",
@@ -984,6 +995,27 @@ func (w *workerEmbedder) startChild(spec localSpec) (*embedChild, error) {
 		zap.String("hardware", hw.String()))
 	w.lg.Debug("local embedder system info", zap.String("systemInfo", hw.SystemInfo))
 	return c, nil
+}
+
+// demoteGPUOnStart falls back to CPU for the rest of this process when a child
+// fails or times out before ready while GPU offload was active. A start failure
+// carries no device info, so any non-shutdown cause counts (the same coarse
+// trade failChild makes).
+func (w *workerEmbedder) demoteGPUOnStart(spec localSpec, cause error, stderr string) {
+	if w.closing.Load() || spec.gpuLayers == 0 {
+		return
+	}
+	w.mu.Lock()
+	already := w.gpuDisabled
+	if !already {
+		w.gpuDisabled = true
+	}
+	w.mu.Unlock()
+	if already {
+		return
+	}
+	w.lg.Warn("local embedder child failed to start with llama.cpp GPU offload active; llama.cpp stays on CPU for the rest of this run",
+		zap.Error(cause), zap.String("childStderr", stderr))
 }
 
 // How a child the worker lets go of as failed was found.

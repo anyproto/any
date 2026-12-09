@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/anyproto/any-sync/app/logger"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -769,6 +771,66 @@ func TestWorkerEmbedder_CrashWithGPUOffKeepsSpec(t *testing.T) {
 	}
 }
 
+func TestWorkerEmbedder_StartFailureDemotesToCPU(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	h := &helperSpawner{modes: []string{"exit", "ok"}}
+	w := newTestWorker(t, h, -1)
+	w.lg = logger.CtxLogger{Logger: zap.New(core)}
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.True(t, gpuDisabled(w))
+	require.Len(t, logs.All(), 1)
+	assert.Contains(t, logs.All()[0].ContextMap()["childStderr"], "cannot load model")
+
+	clearBackoff(w)
+	_, err = w.EmbedDocs(context.Background(), []string{"again"})
+	require.NoError(t, err)
+	require.Equal(t, 2, h.spawns())
+	assert.Equal(t, -1, h.spec(0).gpuLayers)
+	assert.Equal(t, 0, h.spec(1).gpuLayers)
+}
+
+func TestWorkerEmbedder_StartFailureWithGPUOffKeepsSpec(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	h := &helperSpawner{modes: []string{"exit", "ok"}}
+	w := newTestWorker(t, h, 0)
+	w.lg = logger.CtxLogger{Logger: zap.New(core)}
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.False(t, gpuDisabled(w))
+	assert.Empty(t, logs.All())
+}
+
+func TestWorkerEmbedder_StartTimeoutDemotesToCPU(t *testing.T) {
+	h := &helperSpawner{modes: []string{"slowstart", "ok"}, env: delayEnv(time.Second)}
+	w := newTestWorker(t, h, -1)
+	w.startTimeout = 100 * time.Millisecond
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.True(t, gpuDisabled(w))
+
+	clearBackoff(w)
+	w.startTimeout = 5 * time.Second
+	_, err = w.EmbedDocs(context.Background(), []string{"again"})
+	require.NoError(t, err)
+	require.Equal(t, 2, h.spawns())
+	assert.Equal(t, 0, h.spec(1).gpuLayers)
+}
+
+func TestWorkerEmbedder_CloseDuringSpawnWithGPUDoesNotDemote(t *testing.T) {
+	h := &helperSpawner{modes: []string{"slowstart"}, env: delayEnv(5 * time.Second)}
+	w := newTestWorker(t, h, -1)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := w.EmbedDocs(ctx, []string{"x"})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	closeWithin(t, w)
+	assert.False(t, gpuDisabled(w))
+}
+
 // An abort inside llama.cpp prints its message and a native backtrace,
 // and the Go runtime adds a dump that ends in registers. The death report
 // quotes the message and what was printed above it.
@@ -1456,6 +1518,20 @@ func TestEmbedderCmdArgs(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestEmbedderCmdEnv(t *testing.T) {
+	t.Setenv("GGML_VK_VISIBLE_DEVICES", "0")
+
+	gpuCmd, err := embedderCmd(localSpec{modelPath: "/m.gguf", nCtx: 2048, batchDocs: 1, gpuLayers: -1})
+	require.NoError(t, err)
+	assert.Nil(t, gpuCmd.Env)
+
+	cpuCmd, err := embedderCmd(localSpec{modelPath: "/m.gguf", nCtx: 2048, batchDocs: 1, gpuLayers: 0})
+	require.NoError(t, err)
+	env := cpuCmd.Environ()
+	assert.Contains(t, env, "GGML_VK_VISIBLE_DEVICES=")
+	assert.NotContains(t, env, "GGML_VK_VISIBLE_DEVICES=0")
 }
 
 // Metal logs dozens of "<capability> = true" lines under the same
