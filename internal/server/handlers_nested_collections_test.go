@@ -230,10 +230,11 @@ func TestServer_NestedCollections(t *testing.T) {
 		t.Fatalf("after restore any.collections = %v, want %s gone and %s kept", cols, bin.Id, grand)
 	}
 
-	// Depth cap refuses >64 ancestors with 400 collection.depth_exceeded.
+	// Depth cap refuses >16 ancestors with 400 collection.depth_exceeded.
 	prev := ""
 	var lastRecCode int
-	for i := range 70 {
+	var refusedAt int
+	for i := range 20 {
 		body := fmt.Sprintf(`{"name":"D%d","xKey":"depth_%d"`, i, i)
 		if prev != "" {
 			body += fmt.Sprintf(`,"parentId":%q`, prev)
@@ -243,14 +244,15 @@ func TestServer_NestedCollections(t *testing.T) {
 		if r.Code != http.StatusCreated {
 			assertStatusCode(t, r, http.StatusBadRequest, "collection.depth_exceeded")
 			lastRecCode = r.Code
+			refusedAt = i
 			break
 		}
 		var out api.CollectionsCreateResponse
 		_ = json.Unmarshal(r.Body.Bytes(), &out)
 		prev = out.CollectionId
 	}
-	if lastRecCode != http.StatusBadRequest {
-		t.Fatal("expected collection.depth_exceeded at >64 ancestors")
+	if lastRecCode != http.StatusBadRequest || refusedAt != 17 {
+		t.Fatalf("expected collection.depth_exceeded at >16 ancestors (i=17), got status=%d at i=%d", lastRecCode, refusedAt)
 	}
 }
 
