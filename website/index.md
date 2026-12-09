@@ -7,9 +7,9 @@ description: Documentation for any — the reactive, local-first, end-to-end enc
 # Any
 
 
-**any is a local-first backend for collaborative apps.** A single binary combines a reactive document database with a runtime for sandboxed Python programs, scheduled jobs, and agents.
+**any** is an open-source, local-first database and runtime for AI agents and collaborative apps. Its reactive document store works alongside anyrt, a sandboxed runtime for Python programs, scheduled jobs, and autonomous workflows.
 
-Documents live on your devices, so people and agents can keep working on them offline. Apps can run Mongo-style queries and subscribe to changes. Sync is end-to-end encrypted, and devices can use [iroh](https://www.iroh.computer) for peer-to-peer connections over the internet. When devices reconnect, any uses CRDTs to merge concurrent edits automatically.
+Everything lives on your devices, so people and agents read, edit, and run code offline with Mongo-style queries and live subscriptions. Sync is end-to-end encrypted, and devices can use [iroh](https://www.iroh.computer/) for peer-to-peer connections over the internet. When devices reconnect, any uses CRDTs to merge concurrent edits automatically.
 
 **Developer preview.** APIs may change; MIT licensed. [Preview status](understanding/preview.html).
 
