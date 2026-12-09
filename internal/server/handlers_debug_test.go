@@ -132,6 +132,11 @@ func TestServer_DebugFlow(t *testing.T) {
 	if sd.Peers == nil {
 		t.Error("peers must be [] not null")
 	}
+	if sd.Health == nil {
+		t.Error("health must be populated on space debug")
+	} else if sd.Health.UpgradeMarkedObjects != 0 || sd.Health.ParkedChanges != 0 {
+		t.Errorf("unexpected non-zero health counts on clean space: %+v", sd.Health)
+	}
 	for _, p := range sd.Peers {
 		if p.PeerId == "" {
 			t.Error("peer row missing peerId")

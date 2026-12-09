@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -404,9 +405,7 @@ func bundlePropertiesFromBody(c echo.Context, body []byte) ([]space.PropertyDraf
 		seen[reqs[i].XKey] = struct{}{}
 		draft, code, reason, more := propertyDraftFromAPI(reqs[i])
 		if code != "" {
-			for k, v := range more {
-				details[k] = v
-			}
+			maps.Copy(details, more)
 			return nil, writeError(c, http.StatusBadRequest, code,
 				fmt.Sprintf("properties[%d]: %s", i, reason), details), true
 		}

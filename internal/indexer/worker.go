@@ -1374,14 +1374,7 @@ func declaredVectors(vecs [][]float32, deferred int) (missing int, err error) {
 // the embedder deferred. vecs may be a prefix of the batch (a failed
 // one); the result's vectors pair with the head of its ids.
 func embeddedDocs(ids, texts, titles []string, vecs [][]float32) ([]string, []string, []string, [][]float32) {
-	deferred := false
-	for _, v := range vecs {
-		if len(v) == 0 {
-			deferred = true
-			break
-		}
-	}
-	if !deferred {
+	if !slices.ContainsFunc(vecs, func(v []float32) bool { return len(v) == 0 }) {
 		return ids, texts, titles, vecs
 	}
 	var (

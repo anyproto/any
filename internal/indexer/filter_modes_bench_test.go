@@ -29,6 +29,7 @@ package indexer
 // ANY_FILTER_BENCH_OUT (report dir, default <tmp>/any-filter-bench).
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -37,7 +38,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -773,7 +774,7 @@ func fbMeasure(tb testing.TB, runs int, fn func() (fbRun, error)) fbStat {
 		ds = append(ds, d)
 		last = r
 	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
+	slices.Sort(ds)
 	p95 := ds[min(int(math.Ceil(0.95*float64(len(ds))))-1, len(ds)-1)]
 	return fbStat{p50: ds[len(ds)/2], p95: p95, run: last}
 }
@@ -1373,7 +1374,7 @@ func fbRealFacts(tb testing.TB, ctx context.Context, f *fbFixture) []*fbTable {
 	for k := range docs {
 		keys = append(keys, k)
 	}
-	sort.Slice(keys, func(i, j int) bool { return docs[keys[i]].docs > docs[keys[j]].docs })
+	slices.SortFunc(keys, func(a, b string) int { return cmp.Compare(docs[b].docs, docs[a].docs) })
 	for _, k := range keys {
 		d := docs[k]
 		corpus.add(d.dataset, d.scope, strconv.Itoa(d.docs), strconv.Itoa(d.pending), strconv.Itoa(embedded[k].docs))
@@ -1907,7 +1908,7 @@ func fbEmbedQueries(tb testing.TB, ctx context.Context, f *fbFixture, runs int) 
 			}
 			ds = append(ds, time.Since(t))
 		}
-		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
+		slices.Sort(ds)
 		p95 := ds[min(int(math.Ceil(0.95*float64(len(ds))))-1, len(ds)-1)]
 		tbl.add(q.name, strconv.Itoa(len(q.text)), ms(first), ms(ds[len(ds)/2]), ms(p95), strconv.Itoa(len(vec)))
 	}

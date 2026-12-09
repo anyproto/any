@@ -59,8 +59,8 @@ type projection struct {
 // per lookup.
 type projNode struct {
 	key      string
-	mark     int8 // projMarkNone / projMarkInclude / projMarkExclude
 	children []projNode
+	mark     int8 // projMarkNone / projMarkInclude / projMarkExclude
 	// incBelow / excBelow summarise the subtree (mark included), and
 	// incChild whether any CHILD carries an inclusion — the test for
 	// "a deeper mark narrows this node". Resolved once by seal() so the
@@ -93,6 +93,10 @@ const (
 // reserves it (crdt.validatePath) — so there is no ambiguity with a
 // projection path.
 const verDefaultKey = "*"
+
+// verSetHeadKey marks an LWW-Element-Set `_ver` node (`{".": ver, "<hash>": ver, ...}`).
+// `.` is never a valid user path segment, so its presence identifies an atomic set leaf.
+const verSetHeadKey = "."
 
 // idField is present on every record and never projectable away.
 const idField = "id"
@@ -483,7 +487,23 @@ func (p *projection) excluded(key string) bool {
 // survives — see projectVer for why that matters.
 func carveVer(ver *fastjson.Value, root *projNode) {
 	if root.excBelow {
-		carveNode(ver, root)
+		carveVerNode(ver, root)
+	}
+}
+
+func carveVerNode(v *fastjson.Value, n *projNode) {
+	if v == nil || v.Type() != fastjson.TypeObject || v.Get(verSetHeadKey) != nil {
+		return
+	}
+	for i := range n.children {
+		c := &n.children[i]
+		if c.mark == projMarkExclude {
+			v.Del(c.key)
+			continue
+		}
+		if len(c.children) > 0 {
+			carveVerNode(v.Get(c.key), c)
+		}
 	}
 }
 
@@ -508,9 +528,9 @@ func carveVer(ver *fastjson.Value, root *projNode) {
 // than the max, and a client reconciling optimistic state per field
 // would then discard a local edit that is genuinely newer.
 func projectVer(ver *anyenc.Value, n *projNode, a *fastjson.Arena, root bool) *fastjson.Value {
-	if ver.Type() != anyenc.TypeObject {
-		// Collapsed at this level — one string covers everything below,
-		// including whatever was projected.
+	if ver.Type() != anyenc.TypeObject || ver.Get(verSetHeadKey) != nil {
+		// Collapsed string or LWW-Element-Set `_ver` leaf — covers everything at
+		// and below this field as one unit.
 		return ver.FastJson(a)
 	}
 	out := a.NewObject()

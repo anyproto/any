@@ -61,12 +61,25 @@ var (
 
 // Install is one bundle to register, as the caller declared it.
 type Install struct {
+	// RootProperties seeds the root's property values, keyed
+	// owner → propId → value.
+	RootProperties map[string]map[string]any
+	// Layout seeds the root definition's layout metadata on install;
+	// adopt never patches it. Needs a declaration — the SDK refuses it
+	// alone and refuses it with Collection.
+	Layout map[string]any
 	// Id is the registry record id — permanent and versioned.
 	Id string
 	// Name is the display name. The SDK stamps it as `any.name` on a
 	// freshly created root, which is also what puts the root's tree in
 	// the head-sync diff.
 	Name string
+	// XKey is the root definition's handle (`type.xkey` /
+	// `collection.xkey`) — what a client resolves it by and what other
+	// declarations' relation targets name. An XKey alone declares a
+	// marker (no columns, no parts). Written on install; adopt never
+	// patches it.
+	XKey string
 	// RootType is the root's one type (`any.type`) — refused next to a
 	// declaration, whose root carries its marker there. RootCollections
 	// are the collections the root is filed under at birth (a `miniapp`
@@ -74,9 +87,15 @@ type Install struct {
 	// is added on adopt.
 	RootType        string
 	RootCollections []string
-	// RootProperties seeds the root's property values, keyed
-	// owner → propId → value.
-	RootProperties map[string]map[string]any
+	// Parts are declared on the root at install (derived or created);
+	// the root is then a type definition (typeId = rootId) — objects of
+	// that type take its datasets, and so does the root itself (a
+	// definition implements itself). Refused with Collection.
+	Parts []space.PartDraft
+	// Properties are declared on the root at install with ids derived
+	// from (root, xKey), so concurrent installs mint one column per
+	// handle. Every draft carries an XKey.
+	Properties []space.PropertyDraft
 	// Derived installs the bundle on the root DERIVED from its id
 	// instead of a created one: the same root id on every device,
 	// computed offline, so concurrent installs cannot fork.
@@ -87,26 +106,9 @@ type Install struct {
 	// 1-1's, where nobody is the owner) that is the point; for
 	// anything a user may remove it is the wrong trade.
 	Derived bool
-	// XKey is the root definition's handle (`type.xkey` /
-	// `collection.xkey`) — what a client resolves it by and what other
-	// declarations' relation targets name. An XKey alone declares a
-	// marker (no columns, no parts). Written on install; adopt never
-	// patches it.
-	XKey string
-	// Parts are declared on the root at install (derived or created);
-	// the root is then a type definition (typeId = rootId) — objects of
-	// that type take its datasets, and so does the root itself (a
-	// definition implements itself). Refused with Collection.
-	Parts []space.PartDraft
-	// Properties are declared on the root at install with ids derived
-	// from (root, xKey), so concurrent installs mint one column per
-	// handle. Every draft carries an XKey.
-	Properties []space.PropertyDraft
-	// Layout and Hidden seed the root definition's metadata on
-	// install; adopt never patches them. Hidden is explicit. They need
-	// a declaration — the SDK refuses them alone; Layout is refused
-	// with Collection.
-	Layout map[string]any
+	// Hidden seeds the root definition's listing visibility on install
+	// (explicit; adopt never patches it). Needs a declaration — the SDK
+	// refuses it alone.
 	Hidden bool
 	// Collection makes the declaration a collection instead of a type.
 	Collection bool

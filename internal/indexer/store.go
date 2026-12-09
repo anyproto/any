@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1250,9 +1251,7 @@ func (s *Store) DocHashesByRecords(ctx context.Context, spaceId string, bases []
 		if err != nil {
 			return nil, err
 		}
-		for id, h := range got {
-			out[id] = h
-		}
+		maps.Copy(out, got)
 	}
 	return out, nil
 }

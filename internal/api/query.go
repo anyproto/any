@@ -20,7 +20,8 @@ import "encoding/json"
 // same flag and omitted otherwise (when unknown the SDK forces it
 // false, which would falsely read as "no more pages").
 type QueryResponse struct {
-	Records []json.RawMessage `json:"records"`
-	Total   *int              `json:"total,omitempty"`
-	HasNext *bool             `json:"hasNext,omitempty"`
+	Records    []json.RawMessage `json:"records"`
+	Total      *int              `json:"total,omitempty"`
+	HasNext    *bool             `json:"hasNext,omitempty"`
+	StoreEpoch string            `json:"storeEpoch,omitempty"`
 }

@@ -75,19 +75,20 @@ type schemaCatalog struct {
 // textFields holds the mapped text keys in declaration order (the
 // `text` leaf is a bare field key or an array of keys).
 type schemaDataset struct {
+	// linkFields: field → link marker mode (LinkMode) for every field
+	// whose descriptor carries references. A dataset with link fields
+	// and no search mapping is streamed for its edges only.
+	linkFields map[string]string
+
 	name       string
 	typeId     string
 	titleField string
-	textFields []string
 	scope      string
+	textFields []string
 	// searchable: an x-search mapping is declared (text docs are
-	// produced); linkFields: field → link marker mode (LinkMode) for
-	// every field whose descriptor carries references. A dataset with
-	// link fields and no search mapping is streamed for its edges only.
+	// produced); shared: records are read under `<objectId>/<recordId>`.
 	searchable bool
-	linkFields map[string]string
-	// shared: records are read under `<objectId>/<recordId>`.
-	shared bool
+	shared     bool
 }
 
 // NewSchemaChunker constructs the chunker. staticDatasets are the

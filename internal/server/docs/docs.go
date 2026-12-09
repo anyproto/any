@@ -2925,6 +2925,12 @@ const docTemplate = `{
                     "objectId": {
                         "type": "string"
                     },
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedCount": {
+                        "type": "integer"
+                    },
                     "pending": {
                         "items": {
                             "type": "string"
@@ -2941,6 +2947,13 @@ const docTemplate = `{
                     },
                     "treeLen": {
                         "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded in _meta.uv when a higher-version change was\nencountered (not an object count). ParkedCount and OldestParkedAt\nsummarize schema-gated changes waiting in _detached for this object.",
+                        "type": "object"
                     }
                 },
                 "type": "object"
@@ -3520,6 +3533,9 @@ const docTemplate = `{
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "storeEpoch": {
+                        "type": "string"
+                    },
                     "total": {
                         "type": "integer"
                     }
@@ -3870,6 +3886,9 @@ const docTemplate = `{
             },
             "api.SpaceDebugResponse": {
                 "properties": {
+                    "health": {
+                        "$ref": "#/components/schemas/api.SpaceHealthInfo"
+                    },
                     "peers": {
                         "items": {
                             "$ref": "#/components/schemas/api.PeerSyncStats"
@@ -3879,6 +3898,30 @@ const docTemplate = `{
                     },
                     "spaceId": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.SpaceHealthInfo": {
+                "properties": {
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedChanges": {
+                        "type": "integer"
+                    },
+                    "parkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded across marked objects when a higher-version\nchange was encountered (not an object count).",
+                        "type": "object"
                     }
                 },
                 "type": "object"

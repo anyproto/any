@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -205,10 +206,7 @@ func pickFunctions(pkg *coreMLPackage, functions []string) ([]int, error) {
 	asked := map[int]bool{}
 	for _, name := range functions {
 		length, err := strconv.Atoi(strings.TrimPrefix(name, "s"))
-		known := false
-		for _, l := range pkg.lengths {
-			known = known || l == length
-		}
+		known := slices.Contains(pkg.lengths, length)
 		if err != nil || !strings.HasPrefix(name, "s") || !known {
 			return nil, fmt.Errorf("the package has no function %q", name)
 		}

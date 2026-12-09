@@ -217,12 +217,9 @@ func mentionsSelf(rec *anyenc.Value, ctx *handler.ChangeCtx) bool {
 	if rec == nil || ctx.SelfIdentity == "" {
 		return false
 	}
-	for _, v := range rec.GetArray(FieldMentions) {
-		if string(v.GetStringBytes()) == ctx.SelfIdentity {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(rec.GetArray(FieldMentions), func(v *anyenc.Value) bool {
+		return string(v.GetStringBytes()) == ctx.SelfIdentity
+	})
 }
 
 // audienceAuthor is the audience filter "this replica's account wrote

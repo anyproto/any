@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.uber.org/zap"
 
@@ -70,12 +71,7 @@ func resolveDerivedSpaces(ctx context.Context, sdk *anysyncsdk.SDK) ([]resolvedD
 // a sticky tombstone wedging the well-known id). Infallible: the ids
 // were resolved at engine boot.
 func (d *deps) isDerivedSpaceId(spaceId string) bool {
-	for _, r := range d.derived {
-		if r.SpaceId == spaceId {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(d.derived, func(r resolvedDerivedSpace) bool { return r.SpaceId == spaceId })
 }
 
 // derivedSpaceForUse returns the registry entry whose space serves
