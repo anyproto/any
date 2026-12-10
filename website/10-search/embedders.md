@@ -32,28 +32,22 @@ Switching from `none` to an embedder later is not a rebuild: on the next start e
 
 ## `local` — llama.cpp in a child process
 
-The default model is **EmbeddingGemma 2 (Q8_0)**: 768-dimensional, mean pooling, L2-normalized vectors; queries and documents carry the model's task prompts, and a document's prompt names the object it belongs to. The GGUF (310 MB, sha256-pinned) downloads into `<data-dir>/models/` on first boot — resumable, with progress in the server log and as the `index.model_download` [process](../notifications/processes.html) — and never blocks boot. Until it lands the embedder reports unavailable and full-text keeps answering. Servers of different accounts under one data dir share the file: one downloads it under an OS lock on `models/<model>.gguf.lock`, the others wait for it, and if that server dies another takes the download over where it stopped. A transfer that sends nothing for 2 minutes is cut and retried, so a stalled connection never blocks the others. A source that twice serves a whole file failing the checksum is not fetched again until the next start; the `index.model_download` process ends failed.
+The default model is **EmbeddingGemma 2 (Q8_0)**: 768-dimensional, mean pooling, L2-normalized vectors; queries and documents carry the model's task prompts, and a document's prompt names the object it belongs to. The GGUF (310 MB, sha256-pinned) downloads into `<data-dir>/models/` on first boot — resumable, with progress in the server log and as the `index.model_download` [process](../realtime/processes.html) — and never blocks boot. Until it lands the embedder reports unavailable and full-text keeps answering. Servers of different accounts under one data dir share the file: one downloads it under an OS lock on `models/<model>.gguf.lock`, the others wait for it, and if that server dies another takes the download over where it stopped. A transfer that sends nothing for 2 minutes is cut and retried, so a stalled connection never blocks the others. A source that twice serves a whole file failing the checksum is not fetched again until the next start; the `index.model_download` process ends failed.
 
 Decoding never runs inside the server. On the first embed call, or, on a Mac with the Neural Engine, when documents are waiting at boot, the server re-executes its own binary as a hidden `any run embedder` child and talks to it over stdin/stdout; one child serves every space. The bindings are pure Go (no CGO); the child loads the prebuilt llama.cpp shared libraries at runtime from `index.local.libDir`, default `llamacpp/` next to the binary. `make build` fetches them; the release tarballs ship them. Nothing is loaded into memory until the child starts (the model file is mmapped, plus a ~200 MB context, once it has). A child that serves nothing for 5 minutes is stopped, which returns all of its memory; on a Mac with the Neural Engine it is kept while a batch of documents is being worked through, even one that waits for a function to load; the next call starts it again, about a second when the model is still in the page cache.
 
 The child exists so a llama.cpp fault costs a round of embedding, not the server: a GPU device loss or an internal assertion kills only the child, the batch's documents stay `pending`, and the next round respawns it (with backoff). A frame that outlives `requestTimeout` counts as the same fault — a wedged GPU stops answering rather than failing. A search query takes the child ahead of queued document batches, so a busy re-index delays it by at most the decode in flight, and the child runs at lower scheduling priority (`niceness`) so a full re-index yields to interactive work.
 
+Key `index.local.*` options (see [Configuration reference](../reference/config.html#search-index-index) for the complete schema including `dim`, `threads`, `requestTimeout`, `niceness`, and prompt overrides):
+
 | Key | Default | Purpose |
 |---|---|---|
-| `local.model` | "" | pinned model: `embeddinggemma-2` (default) or `qwen3-embedding-0.6b` (1024-dimensional, last-token pooling; the default when `auto` has an API key). Changing it rebuilds the index, and so does adding or removing the API key under `auto` while this key and `local.modelPath` are unset |
-| `local.modelPath` | "" | an existing GGUF; set it and no download is attempted (air-gapped). Set `local.model` too when the file is a pinned model |
-| `local.modelUrl` / `modelSha256` | "" | another download source for the model `local.model` names, and a checksum that replaces the pinned one |
-| `local.libDir` | `<exe-dir>/llamacpp` | where the shared libraries live |
-| `local.contextSize` | 2048 | truncation bound in tokens, shared by the texts of one decode |
-| `local.queryPrefix` / `docPrefix` | "" | "" = the pinned model's query / document prompt; `{title}` in `docPrefix` is replaced by the object's name for its editor text and by `none` for every other document; renaming the object then re-embeds that text |
-| `local.pooling` | "" | `last`, `mean` or `cls`; "" = the pinned model's |
-| `local.dim` | 0 | Matryoshka truncation; 0 = the model's dimension |
-| `local.threads` | 0 | the child's CPU budget; 0 = CPU count − 1 |
-| `local.gpuLayers` | absent | absent = offload all when a GPU backend is usable; 0 = force CPU |
-| `local.batchDocs` | 1 | documents packed per decode; each then gets `contextSize / batchDocs` tokens, so a wider batch embeds less of each text |
-| `local.requestTimeout` | `3m` | bound on one request to the child before it is killed and respawned |
-| `local.niceness` | 10 | the child's scheduling priority below the server; 0 = same as the server |
-| `local.neuralEngine` | `auto` | `auto` runs EmbeddingGemma 2 on the Apple Neural Engine where it can; `on` refuses to boot where it cannot; `off` embeds on llama.cpp alone |
+| `local.model` | `""` | pinned model (`embeddinggemma-2` or `qwen3-embedding-0.6b` when `auto` has an API key); changing it rebuilds the index |
+| `local.modelPath` | `""` | air-gapped GGUF path; skips automatic downloads |
+| `local.libDir` | `<exe-dir>/llamacpp` | location of the llama.cpp shared libraries |
+| `local.gpuLayers` | absent | absent offloads all layers on Metal/Vulkan; `0` forces CPU |
+| `local.neuralEngine` | `auto` | `auto` uses Apple Neural Engine on macOS 15+ Apple Silicon for `embeddinggemma-2`; `on` requires it; `off` uses llama.cpp alone |
+| `local.contextSize` / `batchDocs` | `2048` / `1` | token budget shared across `batchDocs` documents per decode |
 
 **GPU offload** is automatic: the bundles carry Metal (macOS arm64) and Vulkan (Linux, Windows — NVIDIA/AMD/Intel) backends alongside the CPU variants, and a backend whose driver is missing simply does not register. Full offload of the default model takes ~2 GB of VRAM; set `gpuLayers: 0` if the embedder should not have it. CUDA/ROCm builds are not bundled — point `libDir` at your own llama.cpp build to use them.
 

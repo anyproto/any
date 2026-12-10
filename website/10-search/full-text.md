@@ -125,7 +125,7 @@ Three engine dials are exposed under `index.search.*`; all default to 0, meaning
 | `bm25K1` | term-frequency saturation | 1.2 |
 | `titleWeight` | BM25F boost for the title field (runtime datasets with an `x-search.title`) | 1.0 |
 
-All three are part of the index definition fixed when a space's index is created — `bm25B`, `bm25K1`, and `titleWeight` both as the title field's presence and as its value — so any change takes a rebuild (remove the index directory); the engine refuses to open an index under a different definition. The measured sweep found no non-zero value that helped on the reference corpus, so the knobs stay neutral; see [Evaluation](evaluation.html).
+All three are part of the index definition fixed when a space's index is created — `bm25B`, `bm25K1`, and `titleWeight` both as the title field's presence and as its value — so any change takes a rebuild (remove the index directory); the engine refuses to open an index under a different definition. The measured sweep found no non-zero value that helped on the reference corpus, so the knobs stay neutral; see [Evaluation](hybrid.html#tuning-and-defaults).
 
 ## Reading the scores
 
@@ -139,6 +139,6 @@ BM25 scores are comparable only within one block of one response — the title b
 | 400 | `search.bad_mode` | `mode` is not `hybrid`, `fts`, `vector` or `title` |
 | 400 | `search.bad_scope` | a scope slug is malformed |
 | 400 | `request.invalid_field` | `scopes` or `passages` with `mode: "title"` |
-| 503 | `index.not_ready` | the space's full-text index is being rewritten in place after an update, or not created yet — retry; `index.fts_upgrade.<spaceId>` on the [process view](../notifications/processes.html) shows the rewrite |
+| 503 | `index.not_ready` | the space's full-text index is being rewritten in place after an update, or not created yet — retry; `index.fts_upgrade.<spaceId>` on the [process view](../realtime/processes.html) shows the rewrite |
 
 See [Hybrid ranking](hybrid.html) for how this leg is fused with the vector leg, and [How indexing works](indexing.html) for what makes it into the index in the first place.

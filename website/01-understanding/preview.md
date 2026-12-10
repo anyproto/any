@@ -17,7 +17,7 @@ Third-party dependencies and models retain their respective licenses. For exampl
 
 ## What runs on your device
 
-The `any` binary is the server and the CLI: `any run` owns the any-store database, the search index and the sync engine; every other `any <cmd>` that works on its data is an HTTP client of it. The companion `anyrt` runtime executes programs, agent sessions and triggers in a wasm cage against that server. Standalone, they are two processes; a host app can embed both ([Install](../quickstart/install.html), [anyrt](../quickstart/anyrt.html), [Embedding anyrt](../agents/embedding-anyrt.html)).
+The `any` binary is the server and the CLI: `any run` owns the any-store database, the search index and the sync engine; every other `any <cmd>` that works on its data is an HTTP client of it. The companion `anyrt` runtime executes programs, agent sessions and triggers in a wasm cage against that server. Standalone, they are two processes; a host app can embed both ([Install](../quickstart/install.html), [anyrt](../quickstart/anyrt.html), [Embedding anyrt](../agents/embedding-and-testing.html)).
 
 The server binds to loopback. Its API serves the account loaded into that process and has no per-caller authentication; it is designed for software running on the same device. [Security model →](../operations/security-model.html)
 

@@ -1,7 +1,7 @@
 ---
 title: Bundles
 description: Register what a space has installed — one root per bundle, adopted or installed, optionally derived so it can never fork — and resolve the losers when two devices installed apart.
-order: 60
+order: 50
 ---
 # Bundles
 
@@ -9,7 +9,7 @@ A bundle is one thing installed into a space — a chat, an app's setup, a marke
 
 ## Why a registry
 
-Clients that each `create a chat object if none exists` leave a space with two or three parallel chats, most visibly in a one-to-one. The registry (the `bundles` dataset on the space's index object) is the convergence point: when two devices install concurrently it converges on one deterministic winner and lists the rest as losers. Clients register their own bundles; the server enforces the timing of deleting a losing root, and owns one id namespace — ids under `system:` are installed only through its embedded [catalog](#the-usecase-catalog) (`409 bundle.reserved` on a client ensure).
+Clients that each `create a chat object if none exists` leave a space with two or three parallel chats, most visibly in a one-to-one. The registry (the `bundles` dataset on the space's index object) is the convergence point: when two devices install concurrently it converges on one deterministic winner and lists the rest as losers. Clients register their own bundles; the server enforces the timing of deleting a losing root, and owns one id namespace — ids under `system:` are installed only through its embedded [catalog](catalog.html) (`409 bundle.reserved` on a client ensure).
 
 ## Endpoints
 
@@ -46,7 +46,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles \
 | `rootType` | the root's one type; must exist in the space. **Required when the body declares nothing** (`400 request.missing_field`; `page` for a plain root) and refused next to a declaration — a declaring root's type slot holds its own marker |
 | `rootCollections` | collections the root is filed under; each must exist in the space; ≤32 |
 | `rootProperties` | initial property values keyed by owner — `rootType` or one of the collections — validated against their descriptors; ≤64 KiB |
-| `parts` | parts of the root type (`typeId = rootId`) — the [modules](../types/index.html) and records datasets (`<rootId>_<key>`) objects of that type hold; ≤32; the same draft shape as `POST …/types/:typeId/parts`. Refused with `collection` |
+| `parts` | parts of the root type (`typeId = rootId`) — the [modules](../modules/index.html) and records datasets (`<rootId>_<key>`) objects of that type hold; ≤32; the same draft shape as `POST …/types/:typeId/parts`. Refused with `collection` |
 | `properties` | property definitions on the root definition, each with an `xKey` its id derives from — two devices installing apart mint one column per handle; ≤64; the same draft shape as `POST …/types/:typeId/properties` |
 | `xKey` | the definition's handle, unique among the space's types **and** collections; `409 type.xkey_conflict` |
 | `collection` | `true` declares a **collection** instead of a type: `properties` are its columns, `parts` and `layout` are refused |
@@ -91,53 +91,7 @@ If a created and a derived root are both claimed for one id, the derived one win
 
 ## The usecase catalog
 
-The well-known apps that ship with the product — the wiki, the Collections app (the `collections` usecase: browse and manage objects by type), journal, meetings, tasks, bookmarks, people, CRM, the general chat, the space's Overview, the wiki's Library rows — are bundles in a catalog embedded in the server, under `system:<name>/v<n>` ids. A **usecase** is a set of those bundles plus the usecases it `requires`. The catalog declares every type, collection, property and dataset its apps use, so each client, device and agent that sets a usecase up resolves the same ids instead of minting its own.
-
-Each catalog bundle declares a `type` (parts, layout, columns) **or** a `collection` (columns only), never both. A type is a format — it brings a layout or a part of its own — so `profile`, `task`, `bookmark`, `meeting` and the general chat are types, and everything that only adds columns is a collection: the wiki, the journal, `person`, `organization`, `deal`, `project`, `area`, `bookmark_folder`, and the seven role facets `contact`, `investor`, `customer`, `partner`, `vendor`, `cofounder` and `candidate`. A contact is a `profile` filed under `person` and under `contact`, with each collection's values in its own namespace; a deal, a project, a bookmark folder and a journal entry are pages. A collection names the type of its rows in `meta.defaultType`.
-
-A bundle may **supersede** another of its usecase: a space that has the superseded bundle installed keeps it and never receives the one that supersedes it, and every other space receives the new one only. That is how a definition changes kind without touching a space that already uses it — `system:person/v1` (a type) stays where it is, and a space set up later gets `system:person/v2` (a collection) and `system:profile/v1`. Bundles linked by `supersedes` are decided together, so a space stays on the old shape while it has any of them, and the catalog listing marks an old bundle `superseded: true`. Read which one a space has from the setup reply: it names `typeId` or `collectionId`.
-
-```
-GET  /v1/catalog                    → 200 { usecases: [...] }
-GET  /v1/catalog/:usecaseId         → 200 usecase             404 catalog.not_found
-POST /v1/catalog/:usecaseId/setup   → 200 { usecase, bundles: [...] }      body { spaceId }
-```
-
-Setup walks the dependency closure (dependencies first) against one pass of the registry gate and runs Ensure's adopt-or-install per bundle; it is idempotent, and a failure names the step in `details.bundleId` while the steps before it stand, so the next call resumes. Each reply entry carries the registry row (`bundle`), `installed`, and — for a bundle that declares a definition — `typeId` or `collectionId` (the root id, whichever kind it declares) plus `properties` (xKey → property id). An install whose `xKey` a type or collection in the space already holds is `409 type.xkey_conflict` with `details.existingTypeId` or `details.existingCollectionId`; its message names the rename that frees the handle (`POST …/properties/<id>/set/type`, or `…/set/collection`, with `{"patch":{"xkey":"<new handle>"}}`). Type and collection create, a client bundle install or adopt and a handle change all refuse a catalog handle, so a user definition never takes one that way. Which usecases a space has reads off `GET …/bundles`. CLI: `any catalog list | get | setup`.
-
-### Bookmarks
-
-```bash
-any catalog setup bookmarks "$SPACE"
-```
-
-Setup installs `system:bookmark-folder/v1`, `system:bookmark/v1` and `system:bookmarks/v1`. A bookmark is an object of the `bookmark` type (the bundle's `typeId`), with the `bookmark` layout and an editor body for the reader's notes, carrying the URL, the one folder it sits in, an archived flag and its place in the folder's order in that type's namespace. A bookmark with no folder that is not archived is in the Inbox. List bookmarks with `{"any.type": "<bookmarkTypeId>"}`.
-
-Folders are pages filed under the `bookmark_folder` collection: a `parent` relation puts one folder inside another, and `position` orders folders among their siblings. The app root is a `page` filed under the built-in `miniapp` collection, with `miniapp.bundle` set to `system:bookmarks/v1`.
-
-### The general chat
-
-The catalog's `general-chat` usecase installs the space's well-known chat, a derived root every device computes (any type or bundle may declare a chat part of its own):
-
-```bash
-curl -s -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
-  -H 'Content-Type: application/json' -d '{"spaceId": "'$SPACE'"}'
-```
-
-Use the entry's `bundles[0].bundle.rootId` as the [chat](../types/chat.html) object. Every client that runs the setup lands on the same root, on both sides of a 1-1 too.
-
-### The Overview
-
-The `overview` usecase holds the space's shared Overview: its widgets and sections, their order, what it opens with and where the space opens to. Writers arrange it and every member sees the same thing. A writer sets it up on the first change; a reader only reads the registry, and no bundle means the client's defaults:
-
-```bash
-any catalog setup overview "$SPACE"     # writer, on the first change
-curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/system%3Aoverview%2Fv1   # reader
-```
-
-The creating client sets it up with the wiki and the chat, so every joiner adopts one root; two writers who set it up while apart merge the loser's records into the winner where the winner has none, and resolve it. It hosts one records dataset, `<rootId>_entries`, with one record per entry, and the record id says what the entry is: `settings`, `w:chat` or `w:object:<objectId>` for a widget, `s:bin` for a section, `f:<token>` for a folder of collections, `t:<collectionId>` for a collection's place. Entries are ordered by a lexid `pos`, then by record id, removed with `removed: true` (record deletes are refused: `409 dataset.undeletable`), and read live with one subscribe on the root. A reader's write is `403 space.read_only`. The full contract is the server's `docs/28-well-known-bundles.md`.
-
-> **Why it matters.** A space's layout is shared state with no server to own it. One record per entry lets two editors who rearrange the same Overview offline merge field by field instead of one overwriting the other's list.
+First-party apps (`wiki`, `general-chat`, `bookmarks`, `overview`, `collections`, journal, meetings, tasks, people, CRM) ship in the server's embedded catalog under `system:<name>/v<n>` ids so every client, device, and agent converges on shared schemas. See [Catalog](catalog.html) for setup, supersedes rules, and the built-in bundle layouts.
 
 ## Children
 
@@ -170,24 +124,17 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/notes%2Fv1/resolv
 
 The server never merges; it enforces timing. A losing root arrives change by change, and a merge made from a half-arrived tree is a half-merge, so resolve is refused until the SDK reports the root fully synced and it has been observed as a loser for a five-minute grace period. The clock starts when the conflict first became visible on this device (any `GET …/bundles[/:id]` counts), not at the first resolve call. After a timing refusal the server keeps retrying in the background — in memory, dropped on restart — so clients retry too.
 
+Key bundle errors (see [Errors](../reference/errors.html#objects-bundles-catalog) for validation codes such as `type.*`, `collection.*`, and `property.*`):
+
 | Status | Code | When |
 |--------|------|------|
 | 409 | `bundle.not_ready` | the space's registry has not reached this device, or the winner's tree has not arrived |
-| 409 | `bundle.loser_not_ready` | resolve: loser not fully synced, or within the grace period; uninstall: a loser's tree has not arrived, nothing deleted — retry |
+| 409 | `bundle.loser_not_ready` | resolve: loser not fully synced or within the 5-minute grace period; uninstall: a loser's tree has not arrived (nothing deleted) |
 | 409 | `bundle.not_loser` | the winner, or a root never claimed for this bundle |
 | 404 | `bundle.not_found` | unknown bundle id on GET / resolve / children / uninstall |
 | 409 | `object.derived_undeletable` | uninstall of a derived install — nothing is deleted |
-| 409 | `bundle.reserved` | a client ensure with a `system:` id |
-| 409 | `type.xkey_conflict` | an install whose `xKey` another type or collection in the space already holds (`details.existingTypeId` / `details.existingCollectionId`), or a client install or adopt taking a handle the usecase catalog declares (`details.catalogBundleId`, `details.usecase`) |
-| 400 | `dataset.module_reserved` | a part naming a module reserved to the server |
-| 400 | `request.missing_field` | a bundle that declares nothing and has no `rootType` |
-| 400 | `type.not_found` | `rootType` does not exist in the space |
-| 400 | `type.not_a_type` | `rootType` names a collection — a collection goes in `rootCollections` |
-| 400 | `type.reserved_carrier` | `rootType` names a type only its own root may carry (one declaring a reserved module) |
-| 400 | `collection.not_found` | a `rootCollections` entry or a `rootProperties` owner does not exist in the space |
-| 400 | `collection.not_a_collection` | a `rootCollections` entry names a type, or a `rootProperties` owner is a type other than `rootType` |
-| 400 | `property.format_violation` | a `rootProperties` value does not fit its property's descriptor |
-| 410 | `object.deleted` | `rootType`, a `rootCollections` entry or a `rootProperties` owner was deleted |
+| 409 | `bundle.reserved` | client ensure with a `system:` id (use [Catalog](catalog.html)) |
+| 409 | `type.xkey_conflict` | `xKey` conflicts with an existing type/collection or a reserved catalog handle |
 
 Resolving an already-resolved root returns 204 — the call is idempotent.
 

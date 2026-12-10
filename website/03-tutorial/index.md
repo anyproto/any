@@ -1,6 +1,7 @@
 ---
 title: Tutorial
 description: Four parts that build on each other — an object, then properties, then a dataset, then the parts, bundles and miniapps that turn it into an app — so you can stop at any level and use only what you have learned.
+group: Get Started
 order: 0
 ---
 # Tutorial
@@ -67,9 +68,7 @@ Seen as a database, the simple things are objects, types and properties, and an 
 </g>
 </svg>
 
-An object has exactly one type. The type contributes its property definitions — the columns the object can hold values for — and its **parts**: display units a client renders, each owning a dataset that a **module** serves. The `records` module serves a dataset whose schema you declare; the `editor` module serves block documents; the `chat` module serves messages.
-
-The type is the **primary**: it says what the object is, how it renders and what it can do. Everything else is **categorisation** — an object is *filed under* any number of **collections**: Reading list, Subscription, the wiki tree, the sidebar. A collection says nothing about representation or behaviour — no parts, no layout. Filing adds that category's columns to the row (a subscription's price, a page's position in the tree) and nothing else. That is the closest thing `any` has to inheritance, and it is deliberately flat: behaviour comes from the one type, labels and their columns come from the collections, and neither inherits from the other. [Part 2](properties.html) files the first object under a collection and [Part 4](apps.html) spells out the rules.
+An object has one type (`any.type`) that gives it its properties and parts (such as `editor`, `chat`, or `records` datasets), and any number of collections (`any.collections`) that add columns without changing behavior. Each part of the tutorial introduces one layer of this diagram as you build it.
 
 > **Why it matters.** Every one of these levels is a CRDT record in an end-to-end encrypted space on your own device. A type definition, a choice option, a part declaration and the data they govern all sync the same way, so a schema change made offline on one device converges with data written on another without a migration step or a server that sees plaintext.
 

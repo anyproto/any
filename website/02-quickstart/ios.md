@@ -17,47 +17,6 @@ scripts/build-xcframework.sh dist/ios      # → dist/ios/any.xcframework.zip
 
 Unzip and add `any.xcframework` to your target as an embedded binary. The archive runs the index with no embedder, so `/search` runs `fts` only.
 
-## The surface
-
-The header exposes seven functions. Strings are C strings:
-
-| Function | Purpose |
-|----------|---------|
-| `AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs) -> AnyLibStartResult` | Boot the engine (standalone mode). Blocks until the listener is up. |
-| `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
-| `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
-| `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
-| `AnyLibTrim()` | Returns the heap the engine no longer uses to the OS. Blocks for two garbage collections; call it off the main thread. |
-| `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
-| `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
-
-`AnyLibStart` hands back a struct, by value, with everything you need to react:
-
-```c
-typedef struct {
-    int32_t code;         // 0 ok
-    char    address[64];  // "127.0.0.1:53421" when code == 0
-    char    message[512]; // the engine's own detail when code != 0
-} AnyLibStartResult;
-```
-
-Both buffers are always NUL-terminated, so a long message loses its tail rather than its terminator. Nothing here is heap-allocated and nothing needs freeing.
-
-| `code` | Meaning |
-|--------|---------|
-| `0` | Up. `address` holds the bound host:port. |
-| `1` | An instance is already running in this process — stop it first. |
-| `2` | Bad data dir: empty, or not creatable. |
-| `3` | Boot failed. `message` says why. |
-| `4` | The search index could not be rebuilt: the boot removes an index this build cannot open and recreates it, and the removal or the fresh db failed too. Delete the account's index directory and retry; "reset local data" is the fallback. Only a start that boots an account already on disk returns it; a start that comes up unauthorized (managed, or standalone with no account) reports a failed rebuild on `POST /v1/auth` as `500 internal`. |
-| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, or a `nodeconfYAML` that isn't YAML or names no `networkId`. A host bug — never retryable. |
-| `6` | The disk is full: the data dir, the account dir or a store could not be written. Free space and retry. A full disk is `6` even when it broke the data dir or an index rebuild; on `POST /v1/auth` it is `507 storage.no_space`. |
-| `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). On `POST /v1/auth` it is `500 sdk.store_corrupt`. |
-
-New codes are only ever added: treat a code you don't know like `3`.
-
-`nodeconfYAML` selects the network: an empty string means the production any-sync network embedded in the archive; pass a nodeconf's YAML text to join another ([Networks](networks.html)). `pushPeerId` / `pushAddrs` configure the push node — empty strings with an empty `nodeconfYAML` select the production push node; with any other `nodeconfYAML` they turn push off ([Push](../notifications/push.html)).
-
 ## Start it
 
 ```swift
@@ -134,6 +93,45 @@ req.httpBody = try JSONEncoder().encode(Create(type: "page", initialProperties: 
 let (data, _) = try await URLSession.shared.data(for: req)   // {"objectId":"bafy…"}
 ```
 
+## Binding reference
+
+The header exposes seven functions. Strings are C strings:
+
+| Function | Purpose |
+|----------|---------|
+| `AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs) -> AnyLibStartResult` | Boot the engine (standalone mode). Blocks until the listener is up. |
+| `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
+| `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
+| `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
+| `AnyLibTrim()` | Returns the heap the engine no longer uses to the OS. Blocks for two garbage collections; call it off the main thread. |
+| `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
+| `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
+
+`AnyLibStart` hands back a struct, by value, with everything you need to react:
+
+```c
+typedef struct {
+    int32_t code;         // 0 ok
+    char    address[64];  // "127.0.0.1:53421" when code == 0
+    char    message[512]; // the engine's own detail when code != 0
+} AnyLibStartResult;
+```
+
+Both buffers are always NUL-terminated, so a long message loses its tail rather than its terminator. Nothing here is heap-allocated and nothing needs freeing.
+
+| `code` | Meaning |
+|--------|---------|
+| `0` | Up. `address` holds the bound host:port. |
+| `1` | An instance is already running in this process — stop it first. |
+| `2` | Bad data dir: empty, or not creatable. |
+| `3` | Boot failed. `message` says why. |
+| `4` | The search index could not be rebuilt: the boot removes an index this build cannot open and recreates it, and the removal or the fresh db failed too. Delete the account's index directory and retry; "reset local data" is the fallback. Only a start that boots an account already on disk returns it; a start that comes up unauthorized (managed, or standalone with no account) reports a failed rebuild on `POST /v1/auth` as `500 internal`. |
+| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, or a `nodeconfYAML` that isn't YAML or names no `networkId`. A host bug — never retryable. |
+| `6` | The disk is full: the data dir, the account dir or a store could not be written. Free space and retry. A full disk is `6` even when it broke the data dir or an index rebuild; on `POST /v1/auth` it is `507 storage.no_space`. |
+| `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). On `POST /v1/auth` it is `500 sdk.store_corrupt`. |
+
+New codes are only ever added: treat a code you don't know like `3`. `nodeconfYAML` selects the network: an empty string means the production any-sync network embedded in the archive; pass a nodeconf's YAML text to join another ([Networks](networks.html)). `pushPeerId` / `pushAddrs` configure the push node — empty strings with an empty `nodeconfYAML` select the production push node; with any other `nodeconfYAML` they turn push off ([Push](../realtime/push.html)).
+
 Live reads are a streaming POST: `URLSession.bytes(for:)` yields `AsyncSequence` lines — split frames on blank lines, `event:` / `data:` per line ([Subscriptions](../realtime/subscribe.html)).
 
 ```swift
@@ -146,6 +144,6 @@ for try await line in bytes.lines { /* accumulate until "" then dispatch on even
 - **One instance per process.** A second `AnyLibStart` while running fails; stop first.
 - **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler; `AnyLibStop()` drains open streams with a 10 s ceiling.
 - **Memory.** `AnyLibStop()` returns the engine's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `AnyLibStopNow()`, that happens only when the teardown ends, which a suspension can cut off. On `didReceiveMemoryWarningNotification`, call `AnyLibTrim()` from a background queue while the engine runs.
-- **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../notifications/push.html)).
+- **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../realtime/push.html)).
 
 > **Why it matters.** The app is not a client of a remote database — it *is* the database. Every screen reads local, indexed rows; the network is only ever the thing that brings other people's changes in.

@@ -1,6 +1,7 @@
 ---
 title: Collaboration
-description: How a space gets shared — members and roles, invites, ACL operations, direct one-to-one spaces, derived spaces and bundles.
+description: How a space gets shared — members and roles, invites, ACL operations, direct one-to-one spaces, bundles, and the usecase catalog.
+group: Core Platform
 order: 0
 ---
 # Collaboration
@@ -34,8 +35,8 @@ me ── one-to-one {otherIdentity} ──► both derive the same space, both 
 | Invite | a shareable token that lets someone request to join, or a public read-only guest key | [Invites](invites.html) |
 | ACL operation | owner/admin actions: accept, decline, change permissions, remove, add by identity, transfer ownership, stop sharing | [ACL](acl.html) |
 | One-to-one space | a two-identity space derived from both account keys — no invite, no owner | [One-to-one](one-to-one.html) |
-| Derived space | a well-known per-account space every device resolves to the same id | [Derived spaces](derived-spaces.html) |
-| Bundle | one root object per install registered in the space, so members converge on one chat, one setup; the server's usecase catalog installs the well-known apps | [Bundles](bundles.html) |
+| Bundle | one root object per install registered in the space, so members converge on one chat, one setup | [Bundles](bundles.html) |
+| Catalog | built-in usecase definitions (`wiki`, `general-chat`, `bookmarks`, …) | [Catalog](catalog.html) |
 
 ## Roles
 
@@ -64,6 +65,6 @@ Two themes recur across the section:
 <a href="invites.html"><strong>Invites</strong><span>Mint, list and revoke invite tokens; request-to-join; public guest keys.</span></a>
 <a href="acl.html"><strong>ACL</strong><span>Accept, decline, change permissions, remove, add by identity, transfer ownership, stop sharing.</span></a>
 <a href="one-to-one.html"><strong>One-to-one</strong><span>Direct spaces derived from two identities, with the pending/declined state machine.</span></a>
-<a href="derived-spaces.html"><strong>Derived spaces</strong><span>Well-known per-account spaces every device converges on; permanent by design.</span></a>
-<a href="bundles.html"><strong>Bundles</strong><span>Adopt-or-install roots, derived roots, losers and resolve, the usecase catalog and the general chat.</span></a>
+<a href="bundles.html"><strong>Bundles</strong><span>Adopt-or-install roots, derived roots, losers and resolve, and account-level bundles.</span></a>
+<a href="catalog.html"><strong>Catalog</strong><span>The embedded usecase catalog — setup, supersedes rules, and built-in app schemas.</span></a>
 </div>

@@ -15,7 +15,7 @@ A subscription is a live version of a [query](../database/reading-data.html): th
 | Per-object dataset | `POST /v1/spaces/:spaceId/query/subscribe` | rows of one dataset on one object (`chat_messages`, `editor_blocks`, a runtime dataset…) |
 | Shared dataset | `POST /v1/spaces/:spaceId/datasets/query/subscribe` | every object's records of one runtime dataset declared `shared` — see [Shared datasets](../database/runtime-datasets.html#shared-datasets) |
 | Space list | `POST /v1/spaces/query/subscribe` | the account's spaces — see [Live space list](space-list.html) |
-| Files | `POST /v1/spaces/:spaceId/objects/:objectId/files/query/subscribe` | an object's payload rows — see [Downloading](../files/downloading.html) |
+| Files | `POST /v1/spaces/:spaceId/objects/:objectId/files/query/subscribe` | an object's payload rows — see [Downloading](../files/upload-and-download.html) |
 | Devices | `POST /v1/devices/query/subscribe` | the account's devices — see [Devices](../auth/devices.html) |
 
 The body is the same one `…/query` takes, plus two stream-only knobs:
@@ -107,7 +107,7 @@ Recovery is the same for all of them but `object_deleted`: **open a new POST and
 
 ## Client example: fetch streaming, no EventSource
 
-Windowed subscribes are `POST`, so the browser's `EventSource` cannot open them. Parse the SSE frames from a streaming `fetch` body instead, and wrap the stream in one retry loop: a `closed` frame, a stream that ends without one, and a failed request all mean "open a new POST and replace the window with its snapshot" — except `closed{object_deleted}`, which ends the view: the object is gone and a new POST for it is refused. Node.js 18+ or an allowlisted desktop renderer (an ordinary web page hits the server's CORS policy); `SPACE` is a space id, `CHAT` the [general chat's root](../types/chat.html#finding-the-chat-object), `ACCOUNT` the `accountId` from `GET /v1/auth`. `windowChanged` is where your renderer goes — sort by `_ver.id`, then `id`, both descending, for this query — and `stop.abort()` is what the view calls on close:
+Windowed subscribes are `POST`, so the browser's `EventSource` cannot open them. Parse the SSE frames from a streaming `fetch` body instead, and wrap the stream in one retry loop: a `closed` frame, a stream that ends without one, and a failed request all mean "open a new POST and replace the window with its snapshot" — except `closed{object_deleted}`, which ends the view: the object is gone and a new POST for it is refused. Node.js 18+ or an allowlisted desktop renderer (an ordinary web page hits the server's CORS policy); `SPACE` is a space id, `CHAT` the [general chat's root](../modules/chat.html#finding-the-chat-object), `ACCOUNT` the `accountId` from `GET /v1/auth`. `windowChanged` is where your renderer goes — sort by `_ver.id`, then `id`, both descending, for this query — and `stop.abort()` is what the view calls on close:
 
 ```js
 const API = "http://127.0.0.1:2046/v1";
@@ -248,8 +248,8 @@ any query-subscribe SPACE --all-objects --dataset TYPE_hours --sort -start,-_obj
 ## What to subscribe to
 
 - **`objects`** (cross-object) — one row per object holding computed property values. Creates land as `added`, property writes as `updated`, deletes as `removed` with `reason: "deleted"` — the canonical place to observe deletion across a space.
-- **`editor_blocks`** — the block tree of one document; every frame ships the full post-apply block, whether it came from a block write or a bulk markdown import. See [Editor](../types/editor.html).
-- **`chat_messages`** — one message per `added`; a reaction toggle arrives as an `updated` event with a `$set` / `$unset` op under `reactions.<emoji>.<accountId>`. See [Chat](../types/chat.html).
+- **`editor_blocks`** — the block tree of one document; every frame ships the full post-apply block, whether it came from a block write or a bulk markdown import. See [Editor](../modules/editor.html).
+- **`chat_messages`** — one message per `added`; a reaction toggle arrives as an `updated` event with a `$set` / `$unset` op under `reactions.<emoji>.<accountId>`. See [Chat](../modules/chat.html).
 - **A shared dataset** (`…/datasets/query/subscribe`) — the changes of every object's records, ids `<objectId>/<recordId>`. Deleting an object arrives as `removed` entries for the records it held, in batches with an empty `versionId`. `_ver` orders one object's changes only, so sort on a declared field, then `id`, and bound the stream with a `limit`: an unbounded one holds every record of the dataset. See [Shared datasets](../database/runtime-datasets.html#shared-datasets).
 
 Records ship their full stored form — `_ver` included (and `_traces` / `_deletedAt` when present) — unless you send a `projection`, which shapes the snapshot and every later `changes` record alike, so the stream cannot widen on you. Hold one subscription per open view and size the window for the UI — the engine holds the window on the server side as well, so `limit` is memory on both ends.

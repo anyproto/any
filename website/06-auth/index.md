@@ -1,6 +1,7 @@
 ---
 title: Auth
-description: How an any server is bound to an account, how devices and contacts are identified, and where your profile lives.
+description: How an Any server is bound to an account, how devices and contacts are identified, and where your profile lives.
+group: Core Platform
 order: 0
 ---
 # Auth

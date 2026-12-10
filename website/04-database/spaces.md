@@ -2,6 +2,8 @@
 title: Spaces
 description: Create, list, update and delete spaces — the encrypted, shareable containers every object lives in.
 order: 10
+aliases:
+  - "/collaboration/derived-spaces.html -> #the-accounts-agent-space"
 ---
 # Spaces
 
@@ -15,7 +17,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces \
   -d '{"name": "Project Phoenix", "description": "shared notes + chat"}'
 ```
 
-The body is `{name?, description?, iconCid?, spaceType?, anySpaceType?}`. The reply is a `201` with the space's `SpaceInfo`. `spaceType` is pinned at create and cannot be patched later. `anySpaceType` says what the account uses the space for: a lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`, else `400 request.invalid_field`), given at create; the server writes it on the account's [derived](../collaboration/derived-spaces.html) agent space, and no route changes it afterwards.
+The body is `{name?, description?, iconCid?, spaceType?, anySpaceType?}`. The reply is a `201` with the space's `SpaceInfo`. `spaceType` is pinned at create and cannot be patched later. `anySpaceType` says what the account uses the space for: a lowercase slug of at most 64 characters (`[a-z0-9][a-z0-9._-]*`, else `400 request.invalid_field`), given at create; the server writes it on the account's [derived](spaces.html#the-accounts-agent-space) agent space, and no route changes it afterwards.
 
 ## The `SpaceInfo` shape
 
@@ -33,8 +35,8 @@ Every single-space response (`POST /v1/spaces`, `GET /v1/spaces/:spaceId`) retur
 | `createdAt` | RFC 3339 added-to-account time (create for the author, join for a joiner). The zero time means unknown. |
 | `spaceIndexObjectId` | The deterministic id of the in-space object that owns the metadata — subscribe to it for live name/icon updates. |
 | `settings` | Your account-private per-space settings; `anySpaceType` is never among them (omitted when it holds no key). |
-| `derived` | `true` for permanent account-derived spaces (see [Derived spaces](../collaboration/derived-spaces.html)). |
-| `push` | Push key material `{spaceKey, encKey, encKeyId}` (see [Push](../notifications/push.html)). |
+| `derived` | `true` for permanent account-derived spaces (see [Derived spaces](spaces.html#the-accounts-agent-space)). |
+| `push` | Push key material `{spaceKey, encKey, encKeyId}` (see [Push](../realtime/push.html)). |
 
 ## List spaces
 
@@ -71,7 +73,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces \
 
 The create needs no network, and the space's [bundles](../collaboration/bundles.html) work at once. Creating it is an explicit act: the create-account flow, or a user's "set up" action on an account that has none, never a boot step. A device that logged in has synced the space list once, so a list without such a row means no device had set one up by then, or the server is about to mark the account's derived space (below). On a later start the list is what the device held when it stopped: the account opens without waiting for the network, and a row another device created meanwhile arrives with the tech space's next sync. Offer the create only while the list has no such row and the tech space reads `state: "synced"` (`GET /v1/spaces/<techSpaceId>/sync-status`, with `techSpaceId` from `GET /v1/account`), and keep watching the list: a row from a device that was offline can still arrive.
 
-An account that set up its agent space as a [derived space](../collaboration/derived-spaces.html) keeps it. The server writes `anySpaceType: "bao"` on that space's row shortly after the account starts or the row arrives, so a list read at that moment can show the row without the value. While the device holds that space the create answers `409 space.derived_exists` and creates nothing; `details.spaceId` names the space.
+An account that set up its agent space as a **derived space** (`derived: true`, computed deterministically from the account keys with seed `any/space/bao/v1`) keeps it. The server creates no derived space and exposes no creation route, and automatically writes `anySpaceType: "bao"` on an unmarked derived `bao` row at boot or when it arrives from another device. While the device holds that space, creating another with `anySpaceType: "bao"` answers `409 space.derived_exists` (`details.spaceId` names the existing space). Because its id is deterministic, a derived space belongs to its account alone (invites, guest key, and direct add answer `409 space.derived_unshareable`) and cannot be deleted (`409 space.derived_undeletable`).
 
 ## Read one space
 
@@ -134,4 +136,4 @@ The row stays in the account's list with `status: "deleted"` as a sticky tombsto
 
 - [Members and roles](../collaboration/members-and-roles.html), [Invites](../collaboration/invites.html) — sharing a space.
 - [One-to-one](../collaboration/one-to-one.html) — direct spaces derived from two identities.
-- [Derived spaces](../collaboration/derived-spaces.html) — well-known per-account spaces.
+- [Derived spaces](spaces.html#the-accounts-agent-space) — well-known per-account spaces.

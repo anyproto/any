@@ -1,6 +1,7 @@
 ---
 title: Quickstart
 description: Install `any`, create an account, run the server, and make your first space, object, query, and live subscription — from curl, the CLI, JavaScript, Python, Android, iOS, or the anyrt runtime.
+group: Get Started
 order: 0
 ---
 # Quickstart
@@ -25,36 +26,25 @@ Everything you write is on your machine the moment the request returns; sync to 
 
 ## Before you start
 
-```bash
+```sh
+export ANY_DATA_DIR="$HOME/.any-demo"
 any init                     # prints the mnemonic to stderr — save it
 any run                      # foreground; leave it running in this terminal
-any status                   # in another terminal: {"status":"ok", …}
+any status                   # in another terminal (with ANY_DATA_DIR set): {"status":"ok", …}
 ```
 
 > **Note.** A binary with no network configured joins the **production** any-sync network. To experiment without touching it, point `ANY_NETWORK_NODECONF_PATH` at a staging or local nodeconf first — see [Networks](networks.html).
 
 ## Pick a client
 
-| Page | You get |
-|------|---------|
-| [Install](install.html) | Release tarballs, building from source, first-run account creation. |
-| [curl](curl.html) | The four calls with raw JSON, including reading an SSE stream with `curl -N`. |
-| [CLI](cli.html) | The same flow with `any …` subcommands and `jq`. |
-| [JavaScript](javascript.html) | `fetch` + a streaming reader for the POST-based SSE. |
-| [Python](python.html) | `urllib` / `http.client`, no third-party packages. |
-| [Android](android.html) | Embedding the server as `any.aar` in an app process. |
-| [iOS](ios.html) | Embedding as `any.xcframework`. |
-| [anyrt](anyrt.html) | `anybao.toml`, `anyrt serve`, and a first trigger record. |
-| [Networks](networks.html) | Production vs staging vs local nodeconf, and the placeholder that joins nothing. |
-
 <div class="cards">
 <a href="install.html"><strong>Install</strong><span>Get the binary and create an account.</span></a>
+<a href="networks.html"><strong>Networks</strong><span>Pick production, staging, or an isolated placeholder before first run.</span></a>
 <a href="curl.html"><strong>curl</strong><span>Space → object → query → subscribe with raw HTTP.</span></a>
 <a href="cli.html"><strong>CLI</strong><span>The same flow with the <code>any</code> command.</span></a>
 <a href="javascript.html"><strong>JavaScript</strong><span>fetch, ReadableStream, and SSE frames.</span></a>
 <a href="python.html"><strong>Python</strong><span>Standard library only.</span></a>
 <a href="android.html"><strong>Android</strong><span>Embed the server with any.aar.</span></a>
 <a href="ios.html"><strong>iOS</strong><span>Embed the server with any.xcframework.</span></a>
-<a href="anyrt.html"><strong>anyrt</strong><span>Run the agent runtime and schedule a program.</span></a>
-<a href="networks.html"><strong>Networks</strong><span>Which any-sync network you are talking to.</span></a>
+<a href="anyrt.html"><strong>anyrt</strong><span>Run the companion agent runtime and schedule a program.</span></a>
 </div>

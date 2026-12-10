@@ -142,24 +142,16 @@ Pass the control token through `ANY_CONTROL_TOKEN`; `--control-token` exists too
 
 If the engine fails to boot after this call created the account dir, the half-created dir is removed so a retry starts clean instead of auto-selecting an un-backed account.
 
+Key login and boot errors (see [Errors](../reference/errors.html) for the full catalogue):
+
 | Status | Code | When |
 |--------|------|------|
 | 400 | `auth.bad_mnemonic` | phrase fails BIP-39 validation |
-| 400 | `request.invalid_field` | `mnemonic` + `accountId` together, `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
-| 403 | `control.forbidden` | managed server, control token missing or wrong |
-| 403 | `auth.not_managed` | standalone server: a different account, or `DELETE` |
-| 404 | `auth.account_not_found` | `accountId` has no local wallet |
-| 409 | `auth.account_in_use` | another process holds that account's instance lock, or a request of its previous session in this process still holds its resources |
-| 409 | `auth.account_mismatch` | managed server runs another account; pass `replace: true` to switch |
-| 409 | `auth.mnemonic_mismatch` | the wallet on disk disagrees with the supplied phrase / index |
+| 400 | `auth.passkey_required` | encrypted wallet with a missing or wrong passkey |
 | 409 | `auth.already_authorized` | `{}` while an account runs — a fresh account is never minted in place |
-| 400 | `auth.passkey_required` | encrypted wallet with a missing or wrong passkey; the passkey comes from the configured env var, never the body |
-| 409 | `sdk.crdt_version_newer` | the account's data was written by a newer release; upgrade before opening it |
-| 409 | `auth.network_mismatch` | the account's data belongs to a different any-sync network than the server's config (`details.pinned`, `details.configured`); start the server with that network's nodeconf, one data root per network |
-| 500 | `auth.device_key_corrupt` | managed: the cached `device.key` is unreadable; remove it to mint a new device identity (this install then registers as a new peer) |
-| 500 | `auth.network_pin_corrupt` | the account's `network.json` is unreadable; it is never rewritten from config — remove it and start on the account's network |
-| 500 | `sdk.store_corrupt` | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
-| 507 | `storage.no_space` | the device has no disk space left — the account dir, the device key or a store could not be written; free space and retry |
+| 409 | `auth.account_mismatch` | managed server runs another account; pass `replace: true` to switch |
+| 409 | `auth.network_mismatch` | the account's data belongs to a different any-sync network; use one data root per network |
+| 500 | `sdk.store_corrupt` | `sdk.db` checksum/header failure — remove `sdk.db*` from `<account>/sdk/` and restart to replay synced trees from peers |
 
 ## Deleting the account from the network
 
@@ -218,29 +210,8 @@ curl -s http://127.0.0.1:2046/v1/auth           # "authorized": true once the te
 
 A process serves one account at a time. A managed server's host switches in place (`replace`) or signs out (`DELETE /v1/auth`); a standalone server refuses both — stop it and start with `--account <id>`, or let `POST /v1/auth` pick on an unauthorized server. Two accounts at once means two `any run` processes on different ports; they may share one data-dir root because every account dir carries its own instance lock.
 
-## Data dir layout
+## Data dir layout and account selection
 
-The data dir is a root that can hold several accounts:
+Data lives under `<root>/<accountId>/` in both standalone and managed modes (plus a legacy flat-root `wallet.key` for standalone default accounts). At standalone boot, Any selects the account via `--wallet` / `auth.walletPath`, then `--account` / `ANY_ACCOUNT`, then a root `wallet.key`, else a sole `<accountId>/` directory. A managed server selects nothing — the host states the account on every launch.
 
-```
-<root>/                     # default ~/.any
-├── config.yaml
-├── models/                 # embedder model cache, shared by all accounts
-├── wallet.key              # legacy flat layout = the DEFAULT account
-├── server.lock server.pid  #   (its sdk/ and index/ sit directly at the root)
-└── <accountId>/
-    ├── wallet.key          # standalone: the wallet, mode 0600
-    ├── device.key          # managed: the cached device key, mode 0600 — never copy it
-    ├── server.lock         # per-account single-instance lock (OS file lock)
-    ├── server.pid          # holder's pid, for error messages only
-    ├── server.addr         # holder's bound address, read by the CLI
-    ├── sdk/                # any-store databases, owned by the SDK
-    ├── files/              # file content, owned by the SDK
-    └── index/              # local search index
-```
-
-Account selection at boot (standalone): `auth.walletPath` / `--wallet` → that wallet; `account:` / `ANY_ACCOUNT` / `--account` → `<root>/<id>/`; otherwise a root `wallet.key` is the default, else a sole `<root>/<id>/` dir, else no account. A managed server selects nothing — the host states the account on every launch. Data lives under `<root>/<accountId>/` in both modes, so the same account reached under either custody finds its existing data; the legacy flat-root account is standalone-only. `GET /v1/health` reports the booted account in `account` (`""` while unauthorized).
-
-> **Why it matters.** Because the account is a key and the data dir is just files, there is nothing to migrate between hosting providers and nothing a provider can lock: restoring is "type twelve words on a new machine", and every space the account belongs to syncs back down from the network.
-
-See also [Devices](devices.html) for what the fresh device key registers, and the [operations data-dir page](../operations/data-dir.html) for what is safe to delete.
+See [Data directory](../operations/data-dir.html) for the full file tree (`wallet.key`, `device.key`, `sdk/`, `files/`, `index/`, `models/`) and recovery rules, and [Devices](devices.html) for how the fresh device key registers.

@@ -56,8 +56,8 @@ A dataset is a Mongo-like record storage collection scoped to one object — or,
 
 | Storage collection | Contributed by | Schema owner | Write path |
 |---|---|---|---|
-| `chat_messages` | every object whose type declares a chat part, the general-chat root among them | the server's chat module | `POST …/objects/:o/chat/messages` and friends — [Chat](../types/chat.html) |
-| `editor_blocks`, `<typeId>_<key>` | a type's part declaring the `editor` module (canonical, or namespaced to the type) | the server's editor module | `POST …/objects/:o/editor/:collection/blocks`, the markdown bridge — [Editor](../types/editor.html) |
+| `chat_messages` | every object whose type declares a chat part, the general-chat root among them | the server's chat module | `POST …/objects/:o/chat/messages` and friends — [Chat](../modules/chat.html) |
+| `editor_blocks`, `<typeId>_<key>` | a type's part declaring the `editor` module (canonical, or namespaced to the type) | the server's editor module | `POST …/objects/:o/editor/:collection/blocks`, the markdown bridge — [Editor](../modules/editor.html) |
 | `payloads` | files, on a derived child of the object | the SDK | `POST …/objects/:o/files`; rows read through `POST …/objects/:o/files/query` — [Files](../files/index.html) |
 | `<typeId>_<key>` | a runtime dataset declared under a part of a user type (the `records` module) | you, via the declaration | generic `POST …/modify` and `POST …/upsert` — [Runtime datasets](runtime-datasets.html) |
 
@@ -73,7 +73,7 @@ That single object renders with the movie layout, carries the movie's properties
 
 ## One read path for every dataset
 
-`$CHAT` is the [general chat root](../types/chat.html#finding-the-chat-object); `$OBJ` is the movie above and `$MOVIE` its type.
+`$CHAT` is the [general chat root](../modules/chat.html#finding-the-chat-object); `$OBJ` is the movie above and `$MOVIE` its type.
 
 Whatever produced a dataset, it is read the same way: the per-object query with a `dataset` name, and its `/subscribe` twin for liveness. A [shared dataset](runtime-datasets.html#shared-datasets) is also read across its objects through `POST …/datasets/query` with the `dataset` alone. File rows are the one exception — they sit on a derived child whose id clients never see, so they have their own `…/files/query`.
 
@@ -112,14 +112,7 @@ any datasets $SPACE
 }
 ```
 
-The `x-scope` keyword says who writes a field and how far it travels:
-
-| Scope | Written by | Travels to |
-|---|---|---|
-| `synced` | clients, through the object's CRDT change | every member of the space |
-| `derived` | the handler at apply time (creator, timestamps) — client writes rejected | computed identically on every peer |
-| `local` | this device, through the local-scope `modify` route; never enters the DAG | nowhere |
-| `account` | this account, through the private tech space | this account's other devices only |
+The `x-scope` keyword names the field's scope (`synced`, `derived`, `local`, or `account` — see [System fields](system-fields.html#field-scopes)).
 
 `additionalProperties: true` marks a dynamic dataset: undeclared keys are allowed and default to `synced`. Runtime datasets add behavioral keywords on top — `required`, `x-mutable-by`, `x-stamp`, `x-delete-by`, `x-id`, `x-search` — described in [Runtime datasets](runtime-datasets.html). `owners` on an entry lists the types whose parts declare the storage collection — records exist only on objects of one of those types, or on the definition root itself, which hosts its own records; that is also what the search indexer keys eviction on; `module` names the serving module (`records`, `editor`, `chat`). The SDK's own datasets (`objects`) carry no owners.
 
@@ -129,8 +122,7 @@ Account-wide, `GET /v1/datasets` lists the tech-space system datasets (`spaces`,
 
 ## Related
 
-- [Types and properties](types-and-properties.html) — defining the type an object is.
+- [Types and properties](types-and-properties.html) — defining the type an object is, plus property pins and lifecycle.
 - [Collections](collections.html) — defining what an object is filed under.
-- [Property lifecycle](property-lifecycle.html) — what is pinned, what patches, what happens on remove.
 - [Runtime datasets](runtime-datasets.html) — declaring your own storage collections with enforced shape.
 - [Derived objects](derived-objects.html) — objects whose ids are computed rather than minted.

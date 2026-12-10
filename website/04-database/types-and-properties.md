@@ -2,6 +2,8 @@
 title: Types and properties
 description: Every object has exactly one type — its layout, its parts and a property namespace; define types and collections with a stable xKey and patch their property definitions in place.
 order: 30
+aliases:
+  - /database/property-lifecycle.html
 ---
 # Types and properties
 
@@ -40,11 +42,11 @@ Each row is `{id, name?, description?, iconCid?, xKey, builtIn?, layout?, hidden
 
 ### Parts and layout
 
-A type is more than its columns. Its **parts** are the display units a client renders for an object of the type — a body, a transcript, a task list — each owning storage collections a module serves (`POST …/types/:typeId/parts`; see [Modules](../types/index.html) and [Runtime datasets](runtime-datasets.html)). Its **layout** is the descriptor a client renders the object with: `{"type": "<slug>", "config": {…}}`, your vocabulary, opaque to the server. Both are the type's alone — a collection has neither.
+A type is more than its columns. Its **parts** are the display units a client renders for an object of the type — a body, a transcript, a task list — each owning storage collections a module serves (`POST …/types/:typeId/parts`; see [Modules](../modules/index.html) and [Runtime datasets](runtime-datasets.html)). Its **layout** is the descriptor a client renders the object with: `{"type": "<slug>", "config": {…}}`, your vocabulary, opaque to the server. Both are the type's alone — a collection has neither.
 
 Because an object has exactly one type, its layout and its parts are that type's, with no primary-type contest to resolve. A deleted type takes both with it: its objects keep the id, which then names no type. Set the layout at create or through `PATCH …/types/:typeId` (`{name?, description?, iconCid?, layout?, hidden?, meta?}` — absent keeps, `"layout": null` clears; `400 type.registered` on a built-in).
 
-A document type is the built-in `page` (hidden, one editor part, no properties) or a user type with an editor part, registered as a bundle so every device agrees on one. See [Page](../types/page.html).
+A document type is the built-in `page` (hidden, one editor part, no properties) or a user type with an editor part, registered as a bundle so every device agrees on one. See [Page](../modules/page.html).
 
 Two more flags live on the type: `hidden` keeps it out of `GET …/types` (pass `includeHidden=true` to see it; `GET …/types/:typeId` always resolves it) — a bundle root is hidden when its install asks for it — and `meta` is an open bag of consumer flags, one string, bool or number per key, patched per key through `PATCH …/types/:typeId` (`null` unsets) so devices touching different keys merge. The server interprets none of the keys.
 
@@ -69,9 +71,26 @@ The same body on `POST …/collections/$COLL/properties` adds a column to a coll
 | `scope` | `synced` (default), `account`, or `local`. Pinned. `derived` is reserved for built-ins. |
 | `meta` | `meta.index` only: the search scope, or `"none"`. |
 
-`GET …/types/:typeId/properties` returns `{properties: [{id, name, description?, xKey, kind, scope, meta?, xFormat?}]}` — this is where a client resolves `xKey → propId` before writing. Sort a property list by `xFormat.pos`, then `id`.
+The `propId` is derived from the creation change (`base58(xxh3-64(changeId))`, up to 11 chars — `propId` for bundle/catalog properties is derived from `(rootId, xKey)` instead, so two devices installing apart mint one column, not two). `GET …/types/:typeId/properties` returns `{properties: [{id, name, description?, xKey, kind, scope, meta?, xFormat?}]}` — resolve `xKey → propId` here before writing, and sort a property list by `xFormat.pos`, then `id`.
 
 > **Why it matters.** Definitions are synced records. A rename, a reorder via `xFormat.pos` or a new choice option written on one device converges on every member's device through the same CRDT as the data, with no schema-migration step.
+
+## Pinned fields, validation, and read tolerance
+
+| Field | Mutability | Why |
+|---|---|---|
+| `id` | immutable | record id and storage key |
+| `kind` (`string` / `number` / `boolean` / `array` / `object` / `datetime`) | first-write-wins | values are validated against it on every peer |
+| `scope` (`synced` / `account` / `local`) | first-write-wins | selects the write route and version domain |
+| `items`, `properties` (nested shapes) | pinned | narrowing would invalidate stored values |
+| `name`, `description`, `xKey`, `meta.index` | freely mutable | labels, handle, and search scope |
+| `xFormat.*` leaves (`type`, `icon`, `pos`, `options.<key>.{name,color,pos,meta.<k>}`, `relation.*`, `config.<k>`) | freely mutable per leaf (option key itself is immutable) | descriptor hints and choice labels |
+
+Three rules connect values to definitions:
+
+- **Shape is checked; membership is dangling-tolerant.** Every peer checks `kind` (`400 property.kind_mismatch`) and the current `xFormat` slug (`400 property.format_violation`), while `choice` option membership, `relation` target existence, and `member` roster membership are deliberately never enforced on writes.
+- **Read tolerance.** A value that violates a later definition edit, or sits under a removed/unknown `propId`, is returned as-is; clients decide how to render out-of-spec values.
+- **Same-name properties are separate ids.** Two peers concurrently adding "Rating" mint two distinct `propId`s; consolidating them is a client/agent decision, never a merge rule.
 
 ## Choice options
 
@@ -118,7 +137,35 @@ curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties/$PR
 any type property remove $SPACE $TYPE $PROP
 ```
 
-Tombstones the definition. Existing values are not cleaned up; later writes to the removed id are dropped op by op.
+Tombstones the definition. Existing values are not cleaned up — they stay on object rows as orphan data, read-tolerant — and later writes to the removed id are dropped op by op. (Replacing an object's type or unfiling a collection orphans values the same way, and setting the owner again brings them back into view.)
+
+## Changing a property's kind
+
+`kind` is pinned on first write and refuses `PATCH` (`400 property.immutable`). First check whether moving `xFormat.type` within the same `kind` avoids a new property:
+
+```sh
+any type property patch $SPACE $MOVIE $PROP --set '{"xFormat.type": "url"}'
+```
+
+| `kind` | The slug moves between |
+|---|---|
+| `string` | `text`, `longtext`, `markdown`, `url`, `email`, `phone` |
+| `number` | `number`, `currency`, `percent`, `rating`, `duration` |
+| `datetime` | `date`, `datetime` |
+| `object` | `period`, `money`, `geo` |
+| `array` | `choice`, `relation`, `member` (legal but lossy: clients should not offer it) |
+
+If `kind` itself must change (for example `string` → `number`) on a user type or collection:
+
+1. **Free the `xKey`**: `PATCH` the old property to a temporary `xKey`.
+2. **Add the new property**: `POST` with the new `kind` and the original `xKey` (mints a new `propId`).
+3. **Copy values**: query objects, convert each value, and write under the new `propId` (this loop is client-side and non-atomic).
+4. **Update references**: update saved views, filters, and client code to the new `propId`.
+5. **Remove the old property**: `DELETE` it (old values remain as orphan data).
+
+## Observe schema changes
+
+Definitions are synced records, so subscribe to the definition object's `properties` dataset or re-read `GET …/types/:typeId/properties` (`…/collections/:collectionId/properties`). Search indexing follows `meta.index` (`props` by default, a named scope, or `none`) — [Indexing](../search/indexing.html).
 
 ## Where values live
 
@@ -131,5 +178,4 @@ No property write creates its own owner: a value is admitted only while the obje
 - [Collections](collections.html) — the other owner of property definitions, and what filing an object does.
 - [Data types](data-types.html) — kinds, the descriptor vocabulary, instants, scopes.
 - [Runtime datasets](runtime-datasets.html) — declaring dataset schemas on a type.
-- [Property lifecycle](property-lifecycle.html) — pins, patches, removal and read tolerance in depth.
 - [Data model](data-model.html) — how a type, its collections and its datasets compose on one object.

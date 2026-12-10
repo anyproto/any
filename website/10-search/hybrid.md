@@ -2,6 +2,8 @@
 title: Hybrid ranking
 description: The default mode fuses the lexical and semantic legs by reciprocal rank, degrades gracefully, and tells you what actually ran.
 order: 30
+aliases:
+  - "/search/evaluation.html -> #tuning-and-defaults"
 ---
 # Hybrid ranking
 
@@ -124,4 +126,14 @@ index:
 - **`title`** for a search box while the user types: the title block alone, one hit per object, no embedding.
 - **`vector`** when paraphrase recall matters more than precision and you want a hard failure rather than a silent degrade; no title block.
 
-The measurements behind these recommendations are on [Evaluation](evaluation.html).
+## Tuning and defaults
+
+The default search settings are grounded in benchmarks (BEIR SciFact and FiQA with Qwen3-Embedding-0.6B) and live index measurements:
+
+- **Editor chunking (~1.5 KB windows):** Consecutive `editor_blocks` coalesce into ~1.5 KB windows broken before headings, reducing sub-50-character fragments from ~50% to ~9% while keeping `chat_messages` and `props` per record.
+- **Hybrid weighting (`adaptiveWeights` vs. fixed weights):** Equal-weight hybrid beats both single legs on lexical-friendly corpora (SciFact: `0.695` nDCG@10 / `0.834` recall@10 vs. `0.667` BM25 and `0.677` vector). On paraphrastic corpora where BM25 is weak (FiQA: `0.233` BM25 vs. `0.466` vector), fixed `ftsWeight` / `vectorWeight` tuning or `adaptiveWeights: true` avoids having a weak lexical list drag down fusion; `adaptiveWeights` ships off because it slightly trades off strong-BM25 recall (`0.843` → `0.797` on SciFact).
+- **OR default (`defaultOperator: or`):** `and` collapses recall on natural-language queries (down to ~`0.025` nDCG@10 on SciFact and FiQA); keep `or` and use phrases, `require`, and `exclude` for precision.
+- **ANN index (`index.vector.mode: ivfsq`):** IVF-SQ trades ~3–4 recall@10 points relative to HNSW (`btree`) in exchange for physical deletes and 15–34× faster incremental ingest under continuous writes. Use `btree` for read-heavy deployments and `bruteforce` for exact search on small spaces.
+- **No similarity floor (`minVectorSim: 0`) & batch sizing:** Instruction-tuned embeddings score gibberish roughly as high as on-topic queries (`0.59–0.69` top-1 vs. `0.45–0.54` off-topic), so discrimination relies on RRF plus BM25 rather than a score cutoff. Defaults `embedBatch: 64`, `embedConcurrency: 1` local / `4` online, and `local.batchDocs: 1` reflect measured throughput without splitting token context.
+
+To run the opt-in `ANY_EVAL_*` and `ANY_BEIR_*` evaluation harnesses yourself, see [Testing](../operations/testing.html).

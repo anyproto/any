@@ -1,7 +1,7 @@
 ---
 title: The tech space
 description: The account's private, owner-only derived space — what it stores (space list, profile, devices, settings, account-scoped values, identities), how the space list and its live stream are views over it, the mirrors that feed it, and why "my devices" semantics fall out of it.
-order: 18
+order: 60
 ---
 # The tech space
 
@@ -11,7 +11,7 @@ Every account has exactly one **tech space**: a space derived from the account k
 
 - **Derived.** Its id is a pure function of the account key; every device of the account computes the same id and re-creates it on first login. Its header carries `spaceType: any.techspace`.
 - **Owner-only.** The ACL has one member and the network refuses any further ACL record. Nothing in it can be shared; there is no such thing as a shared account.
-- **Unlisted.** It never appears in `GET /v1/spaces`, and its datasets are read through dedicated endpoints. Its id (`techSpaceId` on `GET /v1/account`) is a `:spaceId` only on a closed set of per-space routes — account-level bundles and the records and types on their roots; every other per-space route answers `405 space.unsupported`. It uses the same [record CRDT](record-crdt.html) as every other space, so writes to it sync, merge and converge like any other data.
+- **Unlisted.** It never appears in `GET /v1/spaces`, and its datasets are read through dedicated endpoints. Its id (`techSpaceId` on `GET /v1/account`) is a `:spaceId` only on a closed set of per-space routes — account-level bundles and the records and types on their roots; every other per-space route answers `405 space.unsupported`. It uses the same [record CRDT](crdt-and-consistency.html) as every other space, so writes to it sync, merge and converge like any other data.
 - **First.** It loads before regular spaces at boot, because the space list comes from it.
 
 ## What it holds
@@ -76,7 +76,7 @@ The write path is the ordinary one — `POST …/types/:t/properties` with `"sco
 
 The `devices` dataset is what gives the account a notion of "my devices": one row per peer id with name, OS, version, installed apps and active-app claims, all synced through the tech space and nowhere else. The self row is upserted at engine boot; election of the active device for an app slug is computed by readers from the converged claim data, never from version ids ([Devices](../auth/devices.html)).
 
-Per-space `settings` (the `notifyMode` for push, for example) live on the `spaces` row for the same reason — they are the account's preference about a space, not the space's data — and so sync to the account's other devices without ever reaching other members ([Push](../notifications/push.html)).
+Per-space `settings` (the `notifyMode` for push, for example) live on the `spaces` row for the same reason — they are the account's preference about a space, not the space's data — and so sync to the account's other devices without ever reaching other members ([Push](../realtime/push.html)).
 
 ## Why account-only
 

@@ -95,7 +95,7 @@ async function* sse(path, body, signal) {
 
 ## 4. Keep a live, ordered window
 
-A snapshot replaces the window. Deltas change membership and values; they do not reorder a JavaScript Map. Sort by the query's two keys each time you render. These object IDs are ASCII, so direct string comparison matches their byte ordering.
+A snapshot replaces the window. Deltas change membership and values; they do not reorder a JavaScript Map, so sort by the query's two keys each time you render (these object IDs are ASCII, so direct string comparison matches their byte ordering). The watcher loop below also handles server restarts (`GET /v1/auth?wait=<revision>`), `deauthorized` clears, and transient errors ([Subscriptions](../realtime/subscribe.html)).
 
 ```js
 const ctl = new AbortController();
@@ -202,7 +202,7 @@ Expect the live output to contain `Reading list 2026`. Stop with Ctrl-C in Node,
 
 ## Writing and reading back
 
-Object creation returns `objectId`. Dataset writes, chat messages included, return `{versionId, changeId, recordIds}` and never the record. Read it back through a query, or let the open subscription deliver it — stamp `versionId` on what you wrote if you need to recognise your own change on the stream ([Best practices](../understanding/best-practices.html)); it is not a version to compare across devices.
+Object creation returns `objectId`. Dataset writes, chat messages included, return `{versionId, changeId, recordIds}` and never the record. Read it back through a query, or let the open subscription deliver it — stamp `versionId` on what you wrote if you need to recognise your own change on the stream ([Best practices](../reference/best-practices.html)); it is not a version to compare across devices.
 
 A chat uses the same pattern: install `general-chat` through `POST /catalog/general-chat/setup`, take `bundles[0].bundle.rootId`, and send to `POST /spaces/:spaceId/objects/:chatId/chat/messages`. [Python](python.html#3-read-a-dataset) shows the complete dataset write and pagination sequence.
 

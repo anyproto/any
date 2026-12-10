@@ -52,30 +52,26 @@ data: [{"versionId":"…","updated":[…]}]</span></code></pre>
 
 <div class="tiers">
 <div class="tier"><h3>Database</h3><p>Spaces of objects and datasets, typed properties, Mongo-style filters, aggregation pipelines, version history — every byte CRDT-merged and encrypted.</p><a href="database/index.html">Learn more</a></div>
-<div class="tier"><h3>Sync &amp; realtime</h3><p>Windowed live queries over SSE, head-sync with peers, sync status, an ephemeral event bus, end-to-end encrypted push.</p><a href="realtime/index.html">Learn more</a></div>
-<div class="tier"><h3>Runtime</h3><p>Python programs in a wasm cage with a recorded effect boundary; cron / once / event triggers pinned to a device; the bao agent.</p><a href="programs/index.html">Learn more</a></div>
+<div class="tier"><h3>Sync &amp; realtime</h3><p>Windowed live queries over SSE, head-sync with peers, sync status, an ephemeral event bus, processes, and E2E push.</p><a href="realtime/index.html">Learn more</a></div>
+<div class="tier"><h3>Agents &amp; runtime</h3><p>Direct HTTP/SSE integrations for external agents plus sandboxed Python programs, synced triggers, and the Bao agent inside <code>anyrt</code>.</p><a href="agents/index.html">Learn more</a></div>
 </div>
 
 ## Everything
 
 <div class="cards">
-<a href="understanding/index.html"><strong>Understanding any</strong><span>Local-first, encryption, CRDT consistency, the invariants.</span></a>
-<a href="quickstart/index.html"><strong>Quickstart</strong><span>Install, first space in curl, CLI, JS, Python, mobile, anyrt.</span></a>
-<a href="tutorial/index.html"><strong>Tutorial</strong><span>Objects, properties, datasets, apps — four parts that build on each other.</span></a>
-<a href="database/index.html"><strong>Database</strong><span>Spaces, objects, types, collections, reading & writing, aggregation, history.</span></a>
-<a href="realtime/index.html"><strong>Realtime</strong><span>Subscribe, sync status, space list, event bus.</span></a>
-<a href="auth/index.html"><strong>Auth & identity</strong><span>Mnemonic accounts, devices, identities directory.</span></a>
-<a href="collaboration/index.html"><strong>Collaboration</strong><span>Members, invites, ACL, one-to-one spaces, bundles.</span></a>
-<a href="types/index.html"><strong>Modules</strong><span>Chat, block editor, the page type, any:// links and backlinks.</span></a>
-<a href="files/index.html"><strong>Files</strong><span>Encrypted attachments, durability, cache.</span></a>
-<a href="search/index.html"><strong>Search</strong><span>Full-text, vector, hybrid — with a local embedder.</span></a>
-<a href="notifications/index.html"><strong>Notifications</strong><span>E2E push and process progress.</span></a>
-<a href="programs/index.html"><strong>Programs</strong><span>Sandboxed Python, effects, traces that replay bit-exact.</span></a>
-<a href="scheduling/index.html"><strong>Scheduling</strong><span>Cron, once and event triggers as synced records.</span></a>
-<a href="agents/index.html"><strong>Agents</strong><span>bao: conversations, tools, memory, connectors.</span></a>
-<a href="operations/index.html"><strong>Operations</strong><span>Server lifecycle, config, networks, builds.</span></a>
-<a href="testing/index.html"><strong>Testing</strong><span>e2e patterns and the kernel-fidelity harness.</span></a>
-<a href="reference/index.html"><strong>Reference</strong><span>HTTP API, CLI, events, errors, config, glossary.</span></a>
+<a href="understanding/index.html"><strong>Understanding Any</strong><span>Local-first, encryption, CRDT consistency, and invariants.</span></a>
+<a href="quickstart/index.html"><strong>Quickstart</strong><span>Install, first space in curl, CLI, JS, Python, mobile, and <code>anyrt</code>.</span></a>
+<a href="tutorial/index.html"><strong>Tutorial</strong><span>Objects, properties, datasets, and apps — four parts that build on each other.</span></a>
+<a href="database/index.html"><strong>Database</strong><span>Spaces, objects, types, collections, reading &amp; writing, aggregation, and history.</span></a>
+<a href="realtime/index.html"><strong>Realtime</strong><span>Subscribe, sync status, space list, event bus, processes, and push.</span></a>
+<a href="auth/index.html"><strong>Auth &amp; identity</strong><span>Mnemonic accounts, devices, identities directory, and profile.</span></a>
+<a href="collaboration/index.html"><strong>Collaboration</strong><span>Members, invites, ACL, one-to-one spaces, bundles, and the catalog.</span></a>
+<a href="modules/index.html"><strong>Modules</strong><span>Chat, block editor, markdown bridge, page type, and <code>any://</code> links.</span></a>
+<a href="files/index.html"><strong>Files</strong><span>Encrypted attachments, Range streaming, durability, and cache.</span></a>
+<a href="search/index.html"><strong>Search</strong><span>Full-text, vector, and hybrid search with local or API embedders.</span></a>
+<a href="agents/index.html"><strong>Agents &amp; Runtime</strong><span>External agents, sandboxed Python programs, triggers, connectors, and Bao.</span></a>
+<a href="operations/index.html"><strong>Operations</strong><span>Server lifecycle, config, data dir, networks, security, builds, debugging, and testing.</span></a>
+<a href="reference/index.html"><strong>Reference</strong><span>HTTP API, CLI, SSE events, errors, config, best practices, runtime reference, and glossary.</span></a>
 </div>
 
 ## Why local-first

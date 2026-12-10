@@ -47,7 +47,7 @@ At least one of `name` / `description` must be set; an all-empty body returns `4
 
 ## Setting the avatar
 
-The image is the raw request body, like a [file upload](../files/uploading.html). Its type is read from the bytes, not from the header: it must be a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image, animated variants included — not SVG, which can carry script (`415 account.icon_not_image`) — and at most 1 MiB (`413 account.icon_too_large`):
+The image is the raw request body, like a [file upload](../files/upload-and-download.html). Its type is read from the bytes, not from the header: it must be a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image, animated variants included — not SVG, which can carry script (`415 account.icon_not_image`) — and at most 1 MiB (`413 account.icon_too_large`):
 
 ```bash
 curl -s -X PUT "http://127.0.0.1:2046/v1/account/icon?name=me.png" \
@@ -130,7 +130,7 @@ any account limits
 
 `sharedSpaces.limit` is how many shared spaces the account may own. The coordinator refuses to make another space shareable beyond it, and the share answers `409 acl.limit_reached`.
 
-The network accounts the pool on its own schedule, so a redeemed code or a finished backup shows some minutes later. A file the pool has no room for stays `limited` ([status and durability](../files/status-and-durability.html)) until the pool grows or files are deleted.
+The network accounts the pool on its own schedule, so a redeemed code or a finished backup shows some minutes later. A file the pool has no room for stays `limited` ([status and durability](../files/durability-and-cache.html)) until the pool grows or files are deleted.
 
 The file nodes answer `storage` and the coordinator answers `sharedSpaces`. The server keeps each answer in the device's database, and `fetchedAt` says when the network gave it. Requests a few seconds apart share one answer.
 

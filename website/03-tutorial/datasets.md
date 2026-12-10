@@ -113,7 +113,7 @@ curl -s -X POST $API/spaces/$SPACE/upsert -H 'content-type: application/json' -d
 
 Two records so the call runs as written; the real import is the same call 500 records at a time, and from the CLI `any upsert $SPACE $INBOX --dataset $DS --records @batch.json` takes the array from a file.
 
-Each call writes one CRDT change per `pageSize` records (500 by default), not one per email. A record that breaks the schema — no subject, a string where an instant belongs, a write to `importedAt` — comes back in `rejections` with a code and a reason while the rest of the batch lands; a clean batch has no `rejections` key ([Upsert](../database/upsert.html)). Mark a message read later with the ordinary record write:
+Each call writes one CRDT change per `pageSize` records (500 by default), not one per email. A record that breaks the schema — no subject, a string where an instant belongs, a write to `importedAt` — comes back in `rejections` with a code and a reason while the rest of the batch lands; a clean batch has no `rejections` key ([Upsert](../database/writing-data.html#batch-upsert)). Mark a message read later with the ordinary record write:
 
 ```bash
 curl -s -X POST $API/spaces/$SPACE/modify -H 'content-type: application/json' -d '{

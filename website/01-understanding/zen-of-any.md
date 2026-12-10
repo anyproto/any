@@ -1,7 +1,7 @@
 ---
 title: The zen of any
 description: The invariants the API keeps — one HTTP surface, reads through query/subscribe, writes through handlers, endpoints 1:1 with the SDK, loopback-only, uniform errors — and the reasoning behind each.
-order: 40
+order: 50
 ---
 # The zen of any
 
@@ -57,7 +57,7 @@ Same body for every non-2xx. `code` is a dotted, machine-readable handle grouped
 
 ## 7. POSTs are not idempotent
 
-Each POST produces a new DAG change; retrying a create makes two objects. The deliberate exceptions address a stable key: `POST /v1/spaces/:id/upsert`, where the caller-supplied record id is the idempotency key and an identical re-run diffs to nothing ([Upsert](../database/upsert.html)), and the adopt-or-install calls — catalog setup, bundle ensure — which land on the same install however often they run ([Bundles](../collaboration/bundles.html)).
+Each POST produces a new DAG change; retrying a create makes two objects. The deliberate exceptions address a stable key: `POST /v1/spaces/:id/upsert`, where the caller-supplied record id is the idempotency key and an identical re-run diffs to nothing ([Upsert](../database/writing-data.html#batch-upsert)), and the adopt-or-install calls — catalog setup, bundle ensure — which land on the same install however often they run ([Bundles](../collaboration/bundles.html)).
 
 ## 8. Bodies are strict, output is pretty JSON
 
@@ -75,5 +75,5 @@ A live stream holds a bounded window and delivers deltas to it; on `overflow` or
 
 ## Further reading
 
-- [Best practices](best-practices.html) — the call patterns built on these rules.
+- [Best practices](../reference/best-practices.html) — the call patterns built on these rules.
 - [HTTP API reference](../reference/http-api.html) — the endpoint catalog.

@@ -61,7 +61,7 @@ any object collection detach $SPACE $OBJ $COLL
 
 The two POSTs pre-flight their ids: `404 object.not_found`, `404 type.not_found` / `404 collection.not_found`, `410 object.deleted` for a deleted type or collection, and the slot check — a user collection's id in the type route is `400 type.not_a_type`, a user type's id in the collections route is `400 collection.not_a_collection`. A registered built-in in the wrong slot has no row there at all: `miniapp` or `bin` as a type is `404 type.not_found`, `page` or `dataview` as a collection is `404 collection.not_found`. The DELETE pre-flights nothing, on purpose: it is the repair path for a bogus id already on the row.
 
-A storage collection — chat messages, editor blocks, a runtime dataset — lives on an object only while its **type** declares the part that owns it ([modules](../types/index.html)); a write without it is `400 dataset.not_declared`, and no write sets a type for you. A type whose part declares a module reserved to the server is carried only by its own root; naming it as `type` is `400 type.reserved_carrier` (no shipped module is reserved).
+A storage collection — chat messages, editor blocks, a runtime dataset — lives on an object only while its **type** declares the part that owns it ([modules](../modules/index.html)); a write without it is `400 dataset.not_declared`, and no write sets a type for you. A type whose part declares a module reserved to the server is carried only by its own root; naming it as `type` is `400 type.reserved_carrier` (no shipped module is reserved).
 
 ## The object row
 
@@ -211,5 +211,5 @@ The row receives a record-level tombstone, disappears from every `objects/query`
 - [Collections](collections.html) — what `collections` refer to, and the built-in `miniapp` / `bin` / `template`.
 - [Templates](templates.html) — copy an object with `from`; templates and the `any.template` stamp.
 - [Reading data](reading-data.html) — the filter grammar used above.
-- [Page](../types/page.html), [Chat](../types/chat.html), [Editor](../types/editor.html) — the modules a type's parts give an object.
-- [Links](../types/links.html) — the `any://` grammar behind `links` properties and backlinks.
+- [Page](../modules/page.html), [Chat](../modules/chat.html), [Editor](../modules/editor.html) — the modules a type's parts give an object.
+- [Links](../modules/links.html) — the `any://` grammar behind `links` properties and backlinks.

@@ -5,7 +5,7 @@ order: 90
 ---
 # Runtime datasets
 
-A runtime dataset is a storage collection you define under a **part** of one of your own types, at runtime, with a declarative schema — the `records` module ([modules](../types/index.html)). The schema syncs like any other data, and every peer enforces it on apply — required fields, who may edit a field after creation, who may delete a record, server-derived creator and time stamps, and whether record ids are auto-derived or caller-supplied.
+A runtime dataset is a storage collection you define under a **part** of one of your own types, at runtime, with a declarative schema — the `records` module ([modules](../modules/index.html)). The schema syncs like any other data, and every peer enforces it on apply — required fields, who may edit a field after creation, who may delete a record, server-derived creator and time stamps, and whether record ids are auto-derived or caller-supplied.
 
 The records live in a storage collection **namespaced to the type**, `<typeId>_<key>` — the `collection` every declaration reply and listing carries, and the `dataset` value on every read and write. Two types can each declare `entries` without colliding. Registered built-in types (`page`, `dataview`) refuse runtime definitions with `400 type.registered`. Runtime datasets are for *your* types — parts and datasets belong to types alone, never to a collection.
 
@@ -127,39 +127,7 @@ Runtime datasets also appear in the space's discovery document, `GET /v1/spaces/
 
 ## Writing and reading records
 
-The data path is the ordinary dataset surface; a [shared dataset](#shared-datasets) adds one read scope across objects. Records live on an object of the declaring type:
-
-```sh
-OBJ=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
-  -H 'Content-Type: application/json' \
-  -d '{"type": "'$TYPE'", "initialProperties": {"any": {"name": "My blog"}}}' | jq -r .objectId)
-
-# write — "upsert": true creates the record; without it the op only updates an existing id
-curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/modify \
-  -H 'Content-Type: application/json' -d '{
-  "objectId": "'$OBJ'", "dataset": "'$TYPE'_articles",
-  "records": [ { "id": "a1", "upsert": true, "ops": [
-    { "type": "$set", "path": "", "value": { "title": "Hello", "body": "…" } } ] } ] }'
-# → {"versionId": "…", "changeId": "…", "recordIds": ["a1"]}
-
-# read
-curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query \
-  -H 'Content-Type: application/json' \
-  -d '{"objectId": "'$OBJ'", "dataset": "'$TYPE'_articles", "sort": ["-createdAt", "-id"], "limit": 50}'
-```
-
-A `200` does not mean every record landed. The change commits, and whatever the handler refused at apply comes back in `rejections` — the same write without `upsert` on a fresh dataset is one, since strict mode updates only ids that exist:
-
-```json
-{ "versionId": "…", "changeId": "…", "recordIds": ["a1"],
-  "rejections": [ { "recordIndex": 0, "recordId": "a1", "opIndex": -1, "reason": "…" } ] }
-```
-
-`opIndex: -1` means the whole record was refused. A clean write has no `rejections` key, so check for it before treating a write as done.
-
-See [Writing data](writing-data.html) and [Reading data](reading-data.html) for the full `modify` / `query` bodies, and [Subscribe](../realtime/subscribe.html) for live updates. `idRule: user` datasets additionally get idempotent batch ingest through [Upsert](upsert.html).
-
-> **Note.** Records live on objects of the owning type, so a write fails with `400 dataset.not_declared` until that type is set — at create through `type`, or later through `POST …/properties/:objectId/type/:typeId`. A definition object hosts its own records, so the type itself is a valid `objectId`. Stamped fields (`creator`, `createTime`, `modifyTime`) are instants and identities the server fills in; a payload that sets them is rejected.
+Runtime datasets use the same [`/modify`](writing-data.html), [`/upsert`](writing-data.html#batch-upsert) (when `idRule: user`), [`/query`](reading-data.html), and [`/subscribe`](../realtime/subscribe.html) endpoints as every other dataset. Records live on an object carrying the owning type (`400 dataset.not_declared` otherwise; a type definition object also hosts its own records). Remember that `/modify` returns `200` with a `rejections` array if an apply-time rule or strict update on an absent id (`upsert: false`) refuses a record — check `rejections` before treating a write as complete. Stamped fields (`creator`, `createTime`, `modifyTime`) are server-derived and cannot be written directly.
 
 ## Shared datasets
 
@@ -186,7 +154,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DAY/parts \
 HOURS=${DAY}_hours
 ```
 
-`any type part add $SPACE $DAY --draft @activity-part.json` declares the same part from a file. The record ids are fixed-width hours (`2026-01-05T14`): with `idRule: user`, one object's time range is a range of `id` with no index — filter `id` from `<objectId>/2026-01-05T00` up to `<objectId>/2026-01-06T00`, the form a read returns — and a re-import through [upsert](upsert.html) is idempotent. Store a dense series in chunks like this — one record per hour, not one per sample — because every record carries its own version map and keys.
+`any type part add $SPACE $DAY --draft @activity-part.json` declares the same part from a file. The record ids are fixed-width hours (`2026-01-05T14`): with `idRule: user`, one object's time range is a range of `id` with no index — filter `id` from `<objectId>/2026-01-05T00` up to `<objectId>/2026-01-06T00`, the form a read returns — and a re-import through [upsert](writing-data.html#batch-upsert) is idempotent. Store a dense series in chunks like this — one record per hour, not one per sample — because every record carries its own version map and keys.
 
 ### Writing
 
@@ -296,53 +264,10 @@ Another object's record — `$TUE/2026-01-06T09` in a write to `$MON` — is ref
 
 - `400 dataset.not_shared` — a dataset-scope read names a dataset that is not declared `shared`, or one the space does not hold (`details.dataset`). Read such a dataset per object through `…/query`.
 - `405 space.unsupported` — the dataset scope on the tech space.
-- In an `any://` record link, a search hit and a link source, `recordId` is the plain record id next to its `objectId`: `any://o/<spaceId>/<objectId>/<typeId>_hours/2026-01-05T14` ([Links](../types/links.html)).
+- In an `any://` record link, a search hit and a link source, `recordId` is the plain record id next to its `objectId`: `any://o/<spaceId>/<objectId>/<typeId>_hours/2026-01-05T14` ([Links](../modules/links.html)).
 
 > **Why it matters.** In a hosted database "every hour of every day" is one table with a foreign key, and ownership is a column the server enforces. Here the object is the unit of sync and access: a record is written on its object and leaves when that object is deleted. `shared` adds the read across objects without moving that ownership, and the read answers from this device's replica — no object is opened and no peer is asked.
 
 ## Declared indexes
 
-A `records` dataset declares secondary indexes in the draft's `indexes` — `by_start` above — or later, also on a dataset that already holds records:
-
-```sh
-DEF=$(curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DAY/datasets \
-  | jq -r '.datasets[] | select(.key == "hours") | .id')
-
-curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DAY/datasets/$DEF/indexes \
-  -H 'Content-Type: application/json' \
-  -d '{"key": "by_steps", "fields": ["-steps", "_objectId"]}'
-# → 201 {"indexDefId": "…"}
-
-curl -s -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DAY/datasets/$DEF/indexes/$INDEX
-# → 204
-```
-
-`$INDEX` is the `indexDefId` the add returned, which the definition listing shows as the index's `id`. The CLI:
-
-```sh
-any type part dataset index add    $SPACE $DAY $DEF --index '{"key":"by_steps","fields":["-steps","_objectId"]}'
-any type part dataset index remove $SPACE $DAY $DEF $INDEX
-```
-
-| Field | Meaning |
-|---|---|
-| `key` | The index's slug, unique within the dataset. |
-| `fields` | One to four paths, in order; a `-` prefix keeps a path descending. Each names a declared field of kind `string`, `number`, `boolean` or `datetime`, or `_ver.id` (creation order within one object); a shared dataset also takes `_objectId`. |
-| `sparse` | Leave a record out of the index unless it carries every indexed field. |
-
-A dataset holds at most eight indexes, and none is unique. Every part of an index is pinned: replace one by removing it and adding another. A filter or sort on a leading run of `fields` is a range read; a field deeper in the index helps only once the fields before it are pinned by equality ([Indexes](indexes.html#runtime-datasets)).
-
-A malformed or unsatisfiable draft — an unknown field, a field of another kind, a taken key, a ninth index — is `400 dataset.decl_invalid`; an index on a module dataset is `409 dataset.module_owned`; an unknown `defId` on POST, or an unknown `indexId`, is `404 sdk.not_found`. On DELETE the index is found by `indexId` within the type; `:defId` rides the URI for hierarchy only.
-
-### How each device builds them
-
-Definitions sync, so every device holds the same set, and each device builds its own indexes:
-
-- **A shared dataset** is indexed once per space, in the background, when the definition reaches the device. The build reads the whole collection, and **every write to the account's data waits until it ends**; queries on the dataset scan until then. While `index.enabled`, the build shows in the [process view](../notifications/processes.html) as `dataset.index.<spaceId>`.
-- **A per-object dataset** indexes each object's records the next time that object's dataset is read or written.
-
-Declare the index a cross-object read needs with the dataset, while it is empty: an index added later is built over every record, and every write to the account's data waits for that build.
-
-`GET …/types/:typeId/datasets` lists every index, an invalid one included: an index naming a field that is not a declared scalar field of the dataset is built nowhere and stays listed, with `invalid: true` and `invalidReason`, until removed. The discovery document, `GET /v1/spaces/:spaceId/datasets`, lists only the built ones.
-
-> **Why it matters.** A hosted database runs `CREATE INDEX` once, on the server every query goes to. Here every device answers its own queries from its own replica, so an index is a definition that syncs with the schema and each device builds it over the records it holds — a late index on a large shared dataset is a build on every device, which is why the cheap moment to declare one is with the dataset.
+A `records` dataset can declare secondary indexes inline in `indexes` or later via `POST …/types/:typeId/datasets/:defId/indexes` (`{key, fields, sparse?}` — 1–4 declared scalar fields, `_ver.id`, or `_objectId` on shared datasets; `-` prefix for descending; max 8 per dataset, pinned). Each device builds declared indexes locally: shared datasets index asynchronously space-wide (`dataset.index.<spaceId>` in the [process view](../realtime/processes.html)), blocking account writes while building, so declare cross-object indexes when creating the dataset while empty. Full details, invalid-index reporting, and planner rules: [Indexes](indexes.html#runtime-datasets).

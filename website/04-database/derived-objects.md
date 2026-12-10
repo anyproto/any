@@ -21,7 +21,7 @@ A derived id removes the race instead of resolving it. There is nothing to look 
 
 | Thing | Derived from | Surface |
 |---|---|---|
-| **Derived spaces** — per-account spaces from the server's registry (`bao`); the server creates none | account keys + registry seed `any/space/<name>/v1` | `SpaceInfo.derived` — [Derived spaces](../collaboration/derived-spaces.html) |
+| **Derived spaces** — per-account spaces from the server's registry (`bao`); the server creates none | account keys + registry seed `any/space/<name>/v1` | `SpaceInfo.derived` — [Derived spaces](spaces.html#the-accounts-agent-space) |
 | **One-to-one spaces** | both participants' account keys, order-independent | `POST /v1/spaces/one-to-one` — [One-to-one](../collaboration/one-to-one.html) |
 | **`spaceIndex` object** — owns the space's name / description / icon and the bundles registry | the space | `SpaceInfo.spaceIndexObjectId` on every single-space response — [Spaces](spaces.html) |
 | **Bundle roots** installed with `"derived": true` | space + bundle id (`builtin:bundleRoot:<id>`) | `POST /v1/spaces/:id/bundles` — [Bundles](../collaboration/bundles.html) |
@@ -31,7 +31,7 @@ A derived change carries no identity, signature or timestamp — that is what ma
 
 ## Resolve, then materialize
 
-Deriving an id never creates anything. The pattern across the surface is a cheap resolve followed by a lazy, idempotent materialize. Derived spaces are the exception: the server computes the id, creates no such space and has no route that does ([Derived spaces](../collaboration/derived-spaces.html)).
+Deriving an id never creates anything. The pattern across the surface is a cheap resolve followed by a lazy, idempotent materialize. Derived spaces are the exception: the server computes the id, creates no such space and has no route that does ([Derived spaces](spaces.html#the-accounts-agent-space)).
 
 Bundles carry the full shape: an ensure with `"derived": true` is adopt-or-install — a read when the root is already registered, a write only the first time — and both sides of a partition install on the first attempt because there is no competing id either could mint. The space's general chat is the canonical case, installed by the server's catalog:
 

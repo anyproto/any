@@ -2,6 +2,8 @@
 title: Install
 description: Get the `any` binary from a release tarball or build it from source, pick a data root and network, create your first account, and start the server.
 order: 10
+aliases:
+  - /understanding/dev-workflow.html
 ---
 # Install
 
@@ -52,25 +54,7 @@ export PATH="$PWD/bin:$PATH"
 any version
 ```
 
-Run the `PATH` line in every terminal you use below, or put the repo's `bin` on `PATH` in your shell profile: the `any` commands then run the binary you just built, with `bin/llamacpp` next to it where the local embedder looks. Otherwise a bare `any` fails or runs an older install. If the llama.cpp download fails, `make llamacpp` retries it.
-
-On NixOS (or any system without `libffi.so.8` on the loader path) run both the build and the binary through the repo's dev shell: `nix develop -c make build`, `nix develop -c any run`.
-
-## With go install
-
-```bash
-go install github.com/anyproto/any/cmd/any@latest
-```
-
-This binary has full-text search and can do vector search, but it has no local embedder: `index.embedder: local` fails at boot, and the default `auto` embeds only once `index.openai.baseUrl` / `apiKey` name an OpenAI-compatible provider — indexed text and search queries then go to that API. Until then the index is full-text only.
-
-For the local embedder, install with its build tag:
-
-```bash
-go install -tags llamacpp github.com/anyproto/any/cmd/any@latest
-```
-
-That binary needs a loadable `libffi.so.8` on Linux at startup, and the llama.cpp shared libraries of the release pinned in `internal/indexer/llamacpp_release.go`, either in `llamacpp/` next to the binary or at `index.local.libDir`. A release tarball or `make build` ships both ready to use ([Builds and CI](../operations/builds-and-ci.html)).
+Run the `PATH` line in every terminal you use below, or put the repo's `bin` on `PATH` in your shell profile so `any` finds `bin/llamacpp` next to it. If the llama.cpp download fails, `make llamacpp` retries it. (See [Other install methods](#other-install-methods) below for `go install` and NixOS.)
 
 ## Choose the data root and the network
 
@@ -122,7 +106,7 @@ any run
 LISTENING 127.0.0.1:2046
 ```
 
-Leave it in the foreground; it stops on Ctrl-C, or on `any stop --data-dir "$HOME/.any-demo"` from a terminal without the exports. In a second terminal:
+Leave it in the foreground; it stops on Ctrl-C, or on `any stop --data-dir "$HOME/.any-demo"` from a terminal without the exports. In a second terminal (export `ANY_DATA_DIR="$HOME/.any-demo"` there too so CLI commands find the custom account's `server.addr`, or pass `--verbose` to inspect the HTTP exchange):
 
 ```bash
 any status
@@ -154,4 +138,20 @@ The server serves as soon as it prints `LISTENING`; `bootstrapping` flips to `fa
 | `http://127.0.0.1:2046` | The API (`--addr` / `ANY_LISTEN_ADDR`; loopback only). |
 | `http://127.0.0.1:2046/ui` | Built-in debug web UI. |
 
-Next: [curl](curl.html) or [CLI](cli.html).
+## Other install methods
+
+### With `go install`
+
+```sh
+go install github.com/anyproto/any/cmd/any@latest
+```
+
+This untagged binary supports full-text search and online embeddings (`index.openai.baseUrl` + `apiKey`), but has no local embedder (`index.embedder: local` fails at boot). To include the local embedder:
+
+```sh
+go install -tags llamacpp github.com/anyproto/any/cmd/any@latest
+```
+
+On Linux, the `-tags llamacpp` build requires `libffi.so.8` at startup plus the prebuilt llama.cpp shared libraries (pinned in `internal/indexer/llamacpp_release.go`) in `llamacpp/` next to the binary or at `index.local.libDir` ([Builds and CI](../operations/builds-and-ci.html)). On NixOS, run both build and server inside `nix develop -c …`.
+
+Next: [Networks](networks.html), [curl](curl.html), or [CLI](cli.html).

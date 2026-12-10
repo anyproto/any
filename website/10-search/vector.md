@@ -48,7 +48,7 @@ One vector index per space, over a `vector` field, created lazily once at least 
 | `hybrid` | HNSW + RAM cache | as HNSW | as HNSW |
 | `bruteforce` | exact | none | small spaces (O(N) per query) |
 
-The default was chosen after measuring the production ingest path, not a one-shot bulk build: HNSW's per-doc graph maintenance is 15–47× slower there and the gap grows with size. Details in [Evaluation](evaluation.html). An existing index keeps its mode until rebuilt.
+The default was chosen after measuring the production ingest path, not a one-shot bulk build: HNSW's per-doc graph maintenance is 15–47× slower there and the gap grows with size. Details in [Evaluation](hybrid.html#tuning-and-defaults). An existing index keeps its mode until rebuilt.
 
 Vector search latency is a few milliseconds for both ANN modes; disk use is dominated by the stored float32 vectors, so the modes differ little there.
 

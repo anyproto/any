@@ -54,7 +54,7 @@ Instants are what the aggregation date operators (`$year`, `$dateTrunc`, `$dateD
 }
 ```
 
-Those six keys and `links` are the ones the server interprets; any other top-level key is a vendor namespace stored verbatim. `links` marks a value the [link index](../types/links.html) scans for `any://` references — `link` (one string), `links` (an array), `markdown` (text) or `none` (never scanned); the `relation`, `member` and `markdown` slugs imply it. `validate` and `compute` are reserved. The slug set is open — an unknown `type` renders structurally from `kind` and gets no value checks — and this is the documented vocabulary:
+Those six keys and `links` are the ones the server interprets; any other top-level key is a vendor namespace stored verbatim. `links` marks a value the [link index](../modules/links.html) scans for `any://` references — `link` (one string), `links` (an array), `markdown` (text) or `none` (never scanned); the `relation`, `member` and `markdown` slugs imply it. `validate` and `compute` are reserved. The slug set is open — an unknown `type` renders structurally from `kind` and gets no value checks — and this is the documented vocabulary:
 
 | `type` | `kind` | Value the server accepts | Extras |
 |--------|--------|--------------------------|--------|
@@ -74,7 +74,7 @@ Those six keys and `links` are the ones the server interprets; any other top-lev
 | `money` | `object` | `{amount, currency}` exactly. | Written whole. |
 | `geo` | `object` | `{lat, lng}` in range exactly. | Written whole. |
 
-A value that does not fit the property's current slug is `400 property.format_violation` (`details: {propId, format, reason}`); a descriptor that does not fit the kind, a reserved key or an unparseable filter is `400 property.format_invalid`. Option membership is not enforced on `choice` values, no object-existence or object-type check runs on `relation` values, and no roster check runs on `member` values — all three are dangling-tolerant by design. `tags` is reserved. The full contract, including the client-side rendering and tolerance rules, is the server's `docs/27-descriptors.md`.
+A value that does not fit the property's current slug is `400 property.format_violation` (`details: {propId, format, reason}`); a descriptor that does not fit the kind, a reserved key or an unparseable filter is `400 property.format_invalid`. Option membership is not enforced on `choice` values, no object-existence or object-type check runs on `relation` values, and no roster check runs on `member` values — all three are dangling-tolerant by design. `tags` is reserved.
 
 ```bash
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties \
@@ -86,20 +86,9 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties \
 
 ## Scopes
 
-Every field — a property definition or a dataset record field — has a scope that decides where a write goes and who sees it.
-
-| Scope | Who sees it | Written how |
-|-------|-------------|-------------|
-| `synced` | Every member of the space (default). | A change in the object's DAG. Bumps `modifiedAt`. |
-| `account` | This account's devices only, invisible to other members. | Through the account's private tech space. Declarable on property definitions; dataset record fields await the SDK's record-level transport. |
-| `local` | This device only, never synced. | A local materialisation — no DAG change, empty `changeId`, still visible to query/subscribe. |
-| `derived` | Everyone; computed by a handler. | Read-only — client writes are rejected. Reserved for built-ins (`creator`, `createdAt`, `mentions`, row-root stamps). |
-
-Declare a property's scope at create (`"scope": "local"`); it is pinned like the kind. Value writes need no scope parameter: `POST …/properties/:objectId/set/:ownerId` routes by the declared scope, and every `propId` in one patch must resolve to the same scope. Dataset records choose the route with `"scope": "synced" | "local"` on `/modify` — see [Writing data](writing-data.html).
+Every field — a property definition or a dataset record field — declares a scope (`synced`, `account`, `local`, or `derived`; see [System fields](system-fields.html#field-scopes)). Declare a property's scope at create (`"scope": "local"`); it is pinned like the kind. Value writes need no scope parameter: `POST …/properties/:objectId/set/:ownerId` routes by the declared scope, and every `propId` in one patch must resolve to the same scope. Dataset records choose the route with `"scope": "synced" | "local"` on `/modify` — see [Writing data](writing-data.html).
 
 Chat's read-tracking flags (`unread`, `unreadMention`, `unreadReactions`) are the canonical `local` fields: each device keeps its own, nothing leaves the machine.
-
-> **Why it matters.** Scopes let one record hold shared content and private state side by side — a message everyone sees, a read flag only you see — without a second store or a server-side user table.
 
 ## Dataset schemas and `x-scope`
 

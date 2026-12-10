@@ -31,12 +31,12 @@ curl -s -X POST $API/spaces/$SPACE/objects/$INBOX/editor/editor_blocks/markdown/
   -d '{"content": "# Inbox notes\n\n- [ ] archive 2025 invoices"}'
 ```
 
-The mailbox object did not learn how to store blocks, merge concurrent edits or render markdown. It **inherited** that from the editor module by carrying a type whose part names it — the way a class in C++ or Java inherits a method and its private state from a base class without reimplementing either. The part is the encapsulated unit: it knows how its content is stored (`editor_blocks`) and how it is written (the block and markdown endpoints), and the client renders it as a document ([Editor](../types/editor.html)).
+The mailbox object did not learn how to store blocks, merge concurrent edits or render markdown. It **inherited** that from the editor module by carrying a type whose part names it — the way a class in C++ or Java inherits a method and its private state from a base class without reimplementing either. The part is the encapsulated unit: it knows how its content is stored (`editor_blocks`) and how it is written (the block and markdown endpoints), and the client renders it as a document ([Editor](../modules/editor.html)).
 
 Two rules keep this flat rather than a hierarchy:
 
 - **Types never inherit from types.** An object has exactly one type, and that type's parts are the object's parts. There is no chain to resolve and no primary-type contest.
-- **An editor dataset with no key is the same body everywhere.** It lives in the module's canonical storage collection, `editor_blocks` — the one the built-in `page` uses too. Retype an object from `mailbox` to `page` and its notes are still there, because both parts name the same place ([Modules](../types/index.html)).
+- **An editor dataset with no key is the same body everywhere.** It lives in the module's canonical storage collection, `editor_blocks` — the one the built-in `page` uses too. Retype an object from `mailbox` to `page` and its notes are still there, because both parts name the same place ([Modules](../modules/index.html)).
 
 > **Why it matters.** The modules are the shapes that are hardest to get right as CRDTs — a block document, a messenger — shipped once and inherited everywhere. Your type gets a real collaborative body by naming a module; the merge rules run on every peer and never reach a server.
 
@@ -163,27 +163,12 @@ any catalog setup wiki $SPACE
                  "miniapp": {"bundle": "system:wiki/v1"} } ] }
 ```
 
-Every catalog entry is the same construction you just built by hand, and each shows a different mix of the three roles:
+Every catalog entry is the same construction you just built by hand — for example, `wiki` installs an app root and a hidden `wiki` collection (`parentId`, `pos`, `folder`) for the space's page tree, while `general-chat` installs a deterministic chat root shared by every member. Setup is idempotent across devices and additive on updates: new fields or options are added without overwriting existing user renames or removals.
 
-| Usecase | The root is |
-|---------|-------------|
-| `wiki` | an app **and** a collection: the sidebar entry, and the hidden collection whose `parentId` / `pos` / `folder` place every page filed under it in the tree (a page keeps its own type) |
-| `collections` | an app only — a `page` root filed under `miniapp`, whose presence switches the types feature on in the client |
-| `journal` | an app **and** a collection: the sidebar entry, and the hidden collection whose one `date` property makes a page filed under it that day's entry |
-| `meetings` | two roots: the `meeting` type, outside the sidebar — a meeting is one object whose three parts are its notes (the canonical editor body), a second editor for the summary, and a transcript dataset an agent fills — and a separate `page` root that is the sidebar entry |
-| `general-chat` | the space's well-known chat: a **derived** root both sides of a partition compute, so it can never fork, carrying the `chat` module |
-| `people`, `contact`, `contacts`, `crm` | a set: `crm` requires `contacts`, which requires `people` and `contact`; setup resolves the closure in order and the reply lists every bundle it touched, `typeId` for a type root and `collectionId` for a collection root |
-
-Every app that ships with a client belongs here, types included: the catalog is the one place a well-known type is declared, so two clients — or a client and an agent — resolve the same ids instead of each minting a type by name and hoping they match.
-
-Setup is idempotent — run it on every device that needs the feature and each adopts the same roots with byte-identical property ids. A space where the wiki was never set up has no wiki collection in it at all: nothing from a usecase you do not use lands in your space.
-
-What a usecase installs is ordinary definitions. `profile` is the one format a person and an organisation share; `person` and `organization` are collections of profiles that reference each other through relation properties; `contact` — like `investor`, `customer`, `partner`, `vendor`, `cofounder` and `candidate` — is a **collection** too, so a person you actively manage stays a `profile` filed under `person`, and gains the contact columns by being filed under `contact`. Keeping the format and the base collections in their own usecase is how several usecases share them: `people` is required by every role, and installing a role installs it ([Well-known bundles](../collaboration/bundles.html)).
-
-> **Note.** Nothing here stops a user from opening the `person` collection and editing it. Setup is additive: the next run writes what a later catalog added and the root lacks — a property under its deterministic id, an option key, a `miniapp` value — and leaves what the definition carries as the space has it, renamed or recoloured. A property the user removed stays removed; an option key the user deleted is absent, so setup writes it again ([Bundles](../collaboration/bundles.html)).
+See [Catalog](../collaboration/catalog.html) for the full usecase list (`collections`, `journal`, `meetings`, `people`, `contacts`, `crm`) and dependency rules.
 
 ## Where this ends
 
 Read from the database up, an app is the complicated thing: a type, its parts, a bundle root, a sidebar marker. Read from the interface down, it is the simplest thing there is — one entry you tap — and objects, types and datasets are the details inside it that you can go and look at when you want to extend it. Both readings are true, and the levels of this tutorial are the path between them: stop at Part 1 with a notebook, at Part 2 with a password manager, at Part 3 with a mailbox, or take a ready bundle from the catalog and never think about what is inside until you need to.
 
-Reference: [Modules](../types/index.html), [Bundles](../collaboration/bundles.html), [Types and properties](../database/types-and-properties.html), [Collections](../database/collections.html).
+Reference: [Modules](../modules/index.html), [Bundles](../collaboration/bundles.html), [Types and properties](../database/types-and-properties.html), [Collections](../database/collections.html).

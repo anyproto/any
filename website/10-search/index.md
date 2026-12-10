@@ -1,6 +1,7 @@
 ---
 title: Search
 description: A local BM25 + vector search index over every space, built from the change feed and queried through one endpoint.
+group: Core Platform
 order: 0
 ---
 # Search
@@ -83,5 +84,4 @@ An objects-query `filter` in the search body restricts which objects may contrib
 <a href="hybrid.html"><strong>Hybrid ranking</strong><span>Reciprocal-rank fusion, vectorStatus, weighting knobs</span></a>
 <a href="indexing.html"><strong>How indexing works</strong><span>Chunkers, scopes, gating, removal, rebuilds, the link index</span></a>
 <a href="embedders.html"><strong>Embedders</strong><span>local, ollama, openai, auto, none — and outage semantics</span></a>
-<a href="evaluation.html"><strong>Evaluation</strong><span>What was measured and why the defaults are what they are</span></a>
 </div>

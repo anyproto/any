@@ -75,6 +75,13 @@ def check_docs_links():
     return errors
 
 
+def resolve_one(pattern):
+    matches = sorted(glob.glob(os.path.join(ROOT, pattern)))
+    if len(matches) != 1:
+        raise RuntimeError(f"expected exactly 1 match for {pattern}, got {len(matches)}: {matches}")
+    return matches[0]
+
+
 def check_swagger_parity():
     errors = []
     swag_path = os.path.join(ROOT, "internal", "server", "docs", "swagger.json")
@@ -90,18 +97,19 @@ def check_swagger_parity():
                     full = "/v1" + full
                 swag_routes.add((meth.upper(), norm_api_path(full)))
 
-    web_api_path = os.path.join(ROOT, "website", "17-reference", "http-api.md")
+    web_api_path = resolve_one("website/*-reference/http-api.md")
+    web_api_rel = os.path.relpath(web_api_path, ROOT)
     with open(web_api_path, encoding="utf8") as fh:
         web_txt = fh.read()
     web_routes = set()
     for m in re.finditer(r"^\|\s*(GET|POST|PUT|PATCH|DELETE)\s*\|\s*`([^`]+)`", web_txt, re.M):
         p = m.group(2).strip()
         if p.startswith("…/"):
-            errors.append(f"website/17-reference/http-api.md: truncated path {p} (use full /v1/... path)")
+            errors.append(f"{web_api_rel}: truncated path {p} (use full /v1/... path)")
         web_routes.add((m.group(1), norm_api_path(p)))
 
     for meth, path in sorted(swag_routes - web_routes):
-        errors.append(f"website/17-reference/http-api.md: missing Swagger route {meth} {path}")
+        errors.append(f"{web_api_rel}: missing Swagger route {meth} {path}")
 
     doc_api_path = os.path.join(ROOT, "docs", "03-api.md")
     with open(doc_api_path, encoding="utf8") as fh:
@@ -129,8 +137,10 @@ def check_config_env_parity():
             for m in re.finditer(r'"(ANY_[A-Z0-9_]+)"', fh.read()):
                 cfg_envs.add(m.group(1))
 
-    for rel in ("docs/05-config.md", "website/17-reference/config.md"):
-        with open(os.path.join(ROOT, rel), encoding="utf8") as fh:
+    web_cfg_path = resolve_one("website/*-reference/config.md")
+    for path in (os.path.join(ROOT, "docs/05-config.md"), web_cfg_path):
+        rel = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf8") as fh:
             txt = fh.read()
         for env in sorted(cfg_envs):
             if env not in txt:

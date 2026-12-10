@@ -103,7 +103,7 @@ For an agent runtime keyed on slug `S`:
 | Manual switch | the user, on any device, activates with the target's `peerId`; the newest claim wins by `seq` |
 | Concurrent claims | every reader applies the same tiebreak; the loser sees it on subscribe and stands down |
 
-Upsert self (`apps.S`) → read `active.S` and `self` → claim or stand by → watch `POST /v1/devices/query/subscribe` and react when the winner moves to or away from `self`. A UI works off the same endpoint and the same `active` map. The [scheduling section](../scheduling/device-pins.html) builds on this election.
+Upsert self (`apps.S`) → read `active.S` and `self` → claim or stand by → watch `POST /v1/devices/query/subscribe` and react when the winner moves to or away from `self`. A UI works off the same endpoint and the same `active` map. The [scheduling section](../agents/scheduling.html#device-pins-and-election) builds on this election.
 
 ## Pruning is permanent
 

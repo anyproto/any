@@ -123,18 +123,11 @@ Two extra rules for network scopes:
 
 ## At-most-once, by design
 
-A persisted event log would replay its history to every reconnecting subscriber — an hour-old "open document" firing on launch, a backlog of progress ticks re-rendering. The bus has no snapshot, no replay, no retry: an event fired while nobody listens is dropped. Make payloads idempotent or last-write-wins, and never use the bus to *know* something — query the database for state, use events to learn that it changed. The [process helper](../notifications/processes.html) shows the pattern: every progress frame carries the full descriptor, so a late joiner needs no history.
+A persisted event log would replay its history to every reconnecting subscriber — an hour-old "open document" firing on launch, a backlog of progress ticks re-rendering. The bus has no snapshot, no replay, no retry: an event fired while nobody listens is dropped. Make payloads idempotent or last-write-wins, and never use the bus to *know* something — query the database for state, use events to learn that it changed. The [process helper](processes.html) shows the pattern: every progress frame carries the full descriptor, so a late joiner needs no history.
 
 ## Event types in use
 
-| Type | Scope | `data` |
-|---|---|---|
-| `ui.open_space` | device | `{spaceId, source?}` — `spaceId` is the space to open, independent of the envelope's routing `spaceId` |
-| `ui.open_object` | device | `{spaceId, objectId, source?}` |
-| `process.started` / `progress` / `done` / `failed` / `cancelled` / `cancel` | any | the [process convention](../notifications/processes.html); envelope `target` is the process id |
-| `links.updated` | device | `{spaceId, targets, truncated?}` — canonical `any://` targets whose backlinks changed after the link index landed edges from `spaceId`; match on `targets`, re-read the backlinks. See [Links](../types/links.html) |
-| `account.deletion` | device | `{state, deleteAt?, fetchedAt}` — the account's [deletion state](../auth/accounts.html#deleting-the-account-from-the-network) on the network changed: a request, a revert, or the network deleting the data |
-| `editor.cursor` | space | presence; a **self-owned** type that maps into the pub/sub namespace only the sender's account can publish to, making it spoof-proof at publisher, relay and receiver |
+The server and first-party modules reserve event types for navigation (`ui.open_space`, `ui.open_object`), [long-running processes](processes.html) (`process.*`), [backlink updates](../modules/links.html) (`links.updated`), [account deletion](../auth/accounts.html#deleting-the-account-from-the-network) (`account.deletion`), and presence (`editor.cursor`, a self-owned type so only the sender's account can publish it). See [Events & Push — Event bus](../reference/events.html#event-bus) for the exact schemas and scopes.
 
 A UI window mounts one `EventSource('/v1/events/subscribe?scope=device&type=ui.*')` and dispatches into navigation; unknown `ui.*` types are ignored.
 

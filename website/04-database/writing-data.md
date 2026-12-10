@@ -1,11 +1,13 @@
 ---
 title: Writing data
 description: Property writes keyed by propId, the generic /modify endpoint with $set/$unset/$inc/$addToSet/$pull ops, local-scope writes, record deletes, and the ModifyResult receipt every write returns.
-order: 60
+order: 80
+aliases:
+  - "/database/upsert.html -> #batch-upsert"
 ---
 # Writing data
 
-Writes are purpose-built endpoints, not a generic document PUT: property values go through the owner-scoped `set`, dataset records through `/modify` (or [upsert](upsert.html) for repeatable imports), and the [chat](../types/chat.html) and [editor](../types/editor.html) modules through their own handlers. Every one of them returns the same receipt. No write adds a missing owner: set the object's type and collections first, then write their values.
+Writes are purpose-built endpoints, not a generic document PUT: property values go through the owner-scoped `set`, dataset records through `/modify` (or [`/upsert`](#batch-upsert) for repeatable imports), and the [chat](../modules/chat.html) and [editor](../modules/editor.html) modules through their own handlers. Every one of them returns the same receipt. No write adds a missing owner: set the object's type and collections first, then write their values.
 
 ## The write receipt
 
@@ -104,9 +106,32 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/delete-records \
 
 A record delete is a sticky tombstone — the id can never be re-created. A later `/modify` addressing it still answers `200`, with a whole-record `rejections` entry (`opIndex: -1`) and nothing stored, so an ensure-by-fixed-id always inspects `rejections`. Subscribers see the id in `removed`. A dataset declared `deleteBy: none` refuses the delete with `409 dataset.undeletable` and writes nothing.
 
+## Batch upsert
+
+`POST /v1/spaces/:spaceId/upsert` ingests a batch of records into a [runtime dataset](runtime-datasets.html) declared with `idRule: user`. Each record is keyed by the id you supply: absent ids are created, present ids are diffed field by field, and identical records are skipped — so re-running an identical batch is a no-op with zero DAG growth.
+
+```sh
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/upsert \
+  -H 'Content-Type: application/json' -d '{
+  "objectId": "'$OBJ'", "dataset": "'$TYPE'_articles",
+  "records": [
+    { "id": "a1", "fields": { "title": "Hello", "body": "First draft" } },
+    { "id": "a2", "fields": { "title": "World", "body": "…" } }
+  ],
+  "pageSize": 500,
+  "traceIds": ["import-42"] }'
+
+any upsert $SPACE $OBJ --dataset "${TYPE}_articles" --records @batch.json --page-size 500 --trace-id import-42
+```
+
+- `pageSize` splits batches into one CRDT change per page (default 500). On a [shared dataset](runtime-datasets.html#shared-datasets), `id` is the plain record id or `<objectId>/<recordId>` for this `objectId`.
+- **Per-record behavior**: absent → created; present with changed `mutableBy: author|any` fields → single-path sets (write-once fields are never rewritten); identical → skipped; tombstoned → rejected (`upsert.record_deleted`).
+- **Response (`200` even with per-record rejections)**: `{pages: [{versionId, changeId, recordIds}], created, updated, skipped, rejections: [{index, id, code, reason}]}` where `code` is `upsert.immutable_field`, `upsert.not_author`, `upsert.record_deleted`, or `upsert.rejected`. Whole-call errors: `400 upsert.requires_user_ids`, `400 dataset.unknown`, `400 dataset.not_declared`.
+- **Concurrency**: intended for one ingest writer per dataset (scheduled [program](../agents/programs.html) or importer); concurrent creates by different writers converge unless the dataset has write-once fields, stamps, or author gates.
+
 ## Idempotency
 
-POSTs are not idempotent: each call produces a new change, so a blind retry of `/modify` after an uncertain response can duplicate an auto-id record or run `$inc` twice. There is no `Idempotency-Key`. The one exception is [`/upsert`](upsert.html), where the caller-supplied record id is the idempotency key and an identical re-run writes nothing.
+POSTs are not idempotent: each call produces a new change, so a blind retry of `/modify` after an uncertain response can duplicate an auto-id record or run `$inc` twice. There is no `Idempotency-Key`. The one exception is [`/upsert`](#batch-upsert), where the caller-supplied record id is the idempotency key and an identical re-run writes nothing.
 
 ## Preflight, don't hope
 
@@ -117,5 +142,5 @@ POSTs are not idempotent: each call produces a new change, so a blind retry of `
 ## Related
 
 - [Objects](objects.html) — create with `type`, `collections` and `initialProperties`.
-- [Editor](../types/editor.html), [Chat](../types/chat.html) — the bespoke write handlers.
+- [Editor](../modules/editor.html), [Chat](../modules/chat.html) — the bespoke write handlers.
 - [Subscribe](../realtime/subscribe.html) — matching your `versionId` against live frames.

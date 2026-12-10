@@ -36,20 +36,18 @@ any version                    # binary + server versions
 
 ## Spaces
 
-```bash
+Creating a regular space has no dedicated subcommand yet, so create it with `curl` and then inspect, sync, or update it with `any space …` ([curl](curl.html)):
+
+```sh
+SPACE=$(curl -fsS -X POST http://127.0.0.1:2046/v1/spaces \
+  -H 'content-type: application/json' -d '{"name":"Notebook"}' | jq -er .id)
+
 any space get $SPACE           # GET /v1/spaces/:id
 any space update $SPACE --name "Notebook" --description "first space"
 any space query --limit 20     # windowed snapshot of the account's space list
 any space subscribe            # live space-list stream, one JSON frame per line
 any space sync $SPACE          # force a head-sync round now
 any space delete $SPACE --yes  # irreversible
-```
-
-Creating a regular space has no dedicated subcommand — use the API directly ([curl](curl.html)):
-
-```bash
-SPACE=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces \
-  -H 'content-type: application/json' -d '{"name":"Notebook"}' | jq -r .id)
 ```
 
 ## Objects and reads

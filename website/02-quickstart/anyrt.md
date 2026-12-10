@@ -51,7 +51,7 @@ curl -fsS -X POST http://127.0.0.1:2046/v1/spaces \
   -d '{"name":"Bao","anySpaceType":"bao"}'
 ```
 
-The `[overlays]` section is optional: if you have a shared `agent` overlay space invite, `anyrt` joins it read-only on boot; otherwise omit `[overlays]` and deploy `repos/_agent` straight into your working space in step 3 ([Modules and overlays](../programs/modules-and-overlays.html)).
+The `[overlays]` section is optional: if you have a shared `agent` overlay space invite, `anyrt` joins it read-only on boot; otherwise omit `[overlays]` and deploy `repos/_agent` straight into your working space in step 3 ([Modules and overlays](../agents/programs.html#modules-and-overlays)).
 
 ## 2. Seed the LLM key
 
@@ -61,7 +61,7 @@ Environment variables are not read. Put the key in a dotenv-style `.connectors.e
 llm.key.anthropic=sk-ant-…
 ```
 
-On every `serve` start each ref is written through to the agent's secrets store in the working space and the file's value wins; an empty value deletes the stored secret. The store syncs across your own devices, end-to-end encrypted like every change, so a key entered on one device reaches the one running the agent. `--secrets-file <path>` adds a file whose refs win over `.connectors.env` ([Credentials](../programs/credentials.html)).
+On every `serve` start each ref is written through to the agent's secrets store in the working space and the file's value wins; an empty value deletes the stored secret. The store syncs across your own devices, end-to-end encrypted like every change, so a key entered on one device reaches the one running the agent. `--secrets-file <path>` adds a file whose refs win over `.connectors.env` ([Credentials](../agents/connectors-and-credentials.html#credentials-and-secret-injection)).
 
 ## 3. Start the agent
 
@@ -140,7 +140,7 @@ curl -s -X POST $API/spaces/$BAO/query -H 'content-type: application/json' \
   | jq '.records[] | {id, owner, lastStatus, lastRunAt, consecutiveFailures}'
 ```
 
-Three consecutive failures auto-disable the trigger (`enabled: false`, `lastStatus: "auto_disabled"`); a trigger that can never fire is marked `invalid_spec` rather than staying silent. Each fire's history — status, duration, cost, and the `runId` that `anyrt trace show <runId> --addr http://127.0.0.1:2046` renders — is a synced summary in `agent_runs`, keyed by `triggerId` ([Runs and monitoring](../scheduling/runs-and-monitoring.html)).
+Three consecutive failures auto-disable the trigger (`enabled: false`, `lastStatus: "auto_disabled"`); a trigger that can never fire is marked `invalid_spec` rather than staying silent. Each fire's history — status, duration, cost, and the `runId` that `anyrt trace show <runId> --addr http://127.0.0.1:2046` renders — is a synced summary in `agent_runs`, keyed by `triggerId` ([Runs and monitoring](../agents/scheduling.html#runs-and-monitoring)).
 
 ## Embedded instead of standalone
 
@@ -159,4 +159,4 @@ let agent = anyrt::serve::start(cfg)?;     // returns once booted; the loops run
 
 > **Note.** Agents on different devices of the account elect one active instance, so only one of them answers the chat. Two agents against the same `any` server share its device identity and both answer — run one agent per server.
 
-Next: [Programs and effects](../understanding/programs-and-effects.html) for the model, [Writing a program](../programs/writing-a-program.html) for the details.
+Next: [Programs and effects](../agents/index.html) for the model, [Writing a program](../agents/programs.html) for the details.

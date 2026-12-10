@@ -33,7 +33,7 @@ The reply is the space; `jq` keeps its id:
 
 ## 2. Create an object
 
-A document is an object whose type has a part declaring the `editor` module. The built-in [`page`](../types/page.html) type is the plain one — hidden from the picker, present in every space, no properties — so `"type": "page"` is all it takes; a client that needs columns declares its own document type, normally registered as a [bundle](../collaboration/bundles.html) so every device agrees on it. **`type` is required** on create; `collections` (what the object is filed under) is optional. Properties always ride `initialProperties` keyed by owner; the universal `any` group owns `name` / `description`.
+A document is an object whose type has a part declaring the `editor` module. The built-in [`page`](../modules/page.html) type is the plain one — hidden from the picker, present in every space, no properties — so `"type": "page"` is all it takes; a client that needs columns declares its own document type, normally registered as a [bundle](../collaboration/bundles.html) so every device agrees on it. **`type` is required** on create; `collections` (what the object is filed under) is optional. Properties always ride `initialProperties` keyed by owner; the universal `any` group owns `name` / `description`.
 
 ```bash
 OBJ=$(curl -fsS -X POST $API/spaces/$SPACE/objects -H 'content-type: application/json' \

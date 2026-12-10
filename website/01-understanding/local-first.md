@@ -95,6 +95,6 @@ A newly joined space may still be loading: the account's space list and the mate
 - **Local-scope fields** — dataset fields declared `local` (chat's `unread` flags, for example) are device-only; they never enter the DAG ([System fields](../database/system-fields.html)).
 - **Account-scope settings** — per-space `settings` sync across the account's own devices through the tech space, never to other members.
 - **The search index** — derived state, rebuilt locally from the change feed ([Indexing](../search/indexing.html)).
-- **Run traces** kept by `anyrt` — trace bodies live in the server's device-local store; only a per-run summary syncs ([Traces and replay](../programs/traces-and-replay.html)).
+- **Run traces** kept by `anyrt` — trace bodies live in the server's device-local store; only a per-run summary syncs ([Traces and replay](../agents/effects-and-limits.html#traces-and-replay)).
 
 > **Note.** Timestamps such as `modifiedAt` are the *author's* clock. They converge (every peer ends up with the same value), but they are display and sort quality only — never use them as a fence for "has this synced yet". Use `/sync-status` for that.

@@ -1,11 +1,12 @@
 ---
 title: Files
 description: Files as space data — encrypted, synced and access-controlled like every other record, with local-first storage tiers and background network backup.
+group: Core Platform
 order: 0
 ---
 # Files
 
-A file in any is space data. It is attached to an object, encrypted under the space's key, replicated to every member through the same sync engine as records, and gated by the same ACL. There is no separate blob service to authenticate against, and no moment where a plaintext byte leaves your device.
+A file in Any is space data. It is attached to an object, encrypted under the space's key, replicated to every member through the same sync engine as records, and gated by the same ACL. There is no separate blob service to authenticate against, and no moment where a plaintext byte leaves your device.
 
 ## The model
 
@@ -18,7 +19,7 @@ A file in any is space data. It is attached to an object, encrypted under the sp
 
 ## Available versus durable
 
-**Available** means the bytes can be read now — from this device, from a peer holding the complete file (over LAN or global P2P), or from the network's public read base, which serves durable files only. **Durable** means a verified network-custody receipt is recorded on the row, or the file is inline. A peer can serve a file before its backup lands, so attempt the content GET as soon as the row arrives instead of waiting for `durable: true`; `409 file.not_available` means no source can serve it *yet*. [Offload](cache.html) has the stricter rule: it needs the network backup.
+**Available** means the bytes can be read now — from this device, from a peer holding the complete file (over LAN or global P2P), or from the network's public read base, which serves durable files only. **Durable** means a verified network-custody receipt is recorded on the row, or the file is inline. A peer can serve a file before its backup lands, so attempt the content GET as soon as the row arrives instead of waiting for `durable: true`; `409 file.not_available` means no source can serve it *yet*. [Offload](durability-and-cache.html#pinning-and-offloading) has the stricter rule: it needs the network backup.
 
 ## The surface at a glance
 
@@ -51,9 +52,6 @@ The file **bytes ride plain HTTP** — upload is a raw POST body, download a raw
 CLI: the `any file …` group mirrors every endpoint (`attach`, `list`, `get`, `download`, `status`, `stats`, `subscribe`, `pin`, `retry`, `offload`, `delete --yes`, `query`, `query-subscribe`, `cache`).
 
 <div class="cards">
-<a href="uploading.html"><strong>Uploading</strong><span>Attach a raw body to an object; inline vs DAG tiers, names, mime, variants.</span></a>
-<a href="downloading.html"><strong>Downloading</strong><span>Stream verified plaintext as a normal HTTP resource with Range support; render by URL.</span></a>
-<a href="status-and-durability.html"><strong>Status and durability</strong><span>durable / inflight / limited, the status stream, and how a receiver learns a file is fetchable.</span></a>
-<a href="cache.html"><strong>Cache</strong><span>Pin, offload, and reclaim local bytes; the account-wide cache controls.</span></a>
-<a href="deleting.html"><strong>Deleting</strong><span>Delete for every member, variant cascade, and what happens to the bytes.</span></a>
+<a href="upload-and-download.html"><strong>Upload, download &amp; delete</strong><span>Attach raw bodies, stream verified plaintext with Range, list payload rows, and delete with variant cascade.</span></a>
+<a href="durability-and-cache.html"><strong>Durability &amp; cache</strong><span><code>durable</code> / <code>inflight</code> / <code>limited</code>, status streams, pin, offload, and account-wide cache reclamation.</span></a>
 </div>

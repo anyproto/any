@@ -177,7 +177,23 @@ On `objects` rows `_ver.id` repeats and orders nothing either; the cursor is the
       { "modifiedAt": { "$date": "<last.modifiedAt>" }, "id": { "$lt": "<last.id>" } } ] } ] } }
 ```
 
-A sort with several keys pages on an `$or` with one arm per key, `id` the last: arm *i* holds every key before *i* equal to the last row's value and key *i* past it. Past a descending key is `{"$or": [{"k": {"$lt": v}}, {"k": null}]}` — missing and `null` sort after every value there, and `$lt` / `$gt` never match them; past an ascending key is `{"k": {"$gt": v}}`. When the last row lacks the key, equality is `{"k": null}`, past it ascending is `{"k": {"$ne": null}}`, and descending that arm is dropped. A field every row has (`id`, `modifiedAt`, `_ver.id`) takes no null arm. The cursor holds for a key with one value per row, of one kind across rows; a list sorted on a multi-value property grows its window instead.
+A sort with several keys pages on an `$or` with one arm per key, `id` the last: arm *i* holds every key before *i* equal to the last row's value and key *i* past it. Past a descending key is `{"$or": [{"k": {"$lt": v}}, {"k": null}]}` — missing and `null` sort after every value there, and `$lt` / `$gt` never match them; past an ascending key is `{"k": {"$gt": v}}`. When the last row lacks the key, equality is `{"k": null}`, past it ascending is `{"k": {"$ne": null}}`, and descending that arm is dropped. For example, paging `["-priority", "createdAt", "id"]` past `{priority: 2, createdAt: {"$date": "2026-09-01T00:00:00Z"}, id: "obj_9"}`:
+
+```json
+{
+  "sort": ["-priority", "createdAt", "id"],
+  "limit": 50,
+  "filter": {
+    "$or": [
+      { "$or": [ { "priority": { "$lt": 2 } }, { "priority": null } ] },
+      { "priority": 2, "createdAt": { "$gt": { "$date": "2026-09-01T00:00:00Z" } } },
+      { "priority": 2, "createdAt": { "$date": "2026-09-01T00:00:00Z" }, "id": { "$gt": "obj_9" } }
+    ]
+  }
+}
+```
+
+The cursor holds for a key with one value per row, of one kind across rows; a list sorted on a multi-value property grows its window instead.
 
 `includeTotal` counts every filter match, ignoring `limit` and `offset`, from the same read as the page; `hasNext` is `offset + len(records) < total`. For counts per group, use a `$count` / `$group` [aggregation](aggregation.html).
 

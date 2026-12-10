@@ -1,11 +1,18 @@
 ---
 title: Realtime
-description: How any pushes live data to clients — windowed subscriptions, sync state, the live space list, and the ephemeral event bus.
+description: How Any pushes live data to clients — windowed subscriptions, sync state, the live space list, the ephemeral event bus, processes, and push notifications.
+group: Core Platform
 order: 0
+aliases:
+  - /notifications/index.html
 ---
 # Realtime
 
-Everything live in any arrives over plain HTTP Server-Sent Events from the local server. A subscription is a moving window over a query: one request opens a stream that delivers a snapshot followed by per-change deltas, and the CRDT engine keeps that window correct as writes land from this device or from peers.
+Everything live in Any arrives over plain HTTP Server-Sent Events from the local server, plus optional push notifications when the client is away. A subscription is a moving window over a query: one request opens a stream that delivers a snapshot followed by per-change deltas, and the CRDT engine keeps that window correct as writes land from this device or from peers.
+
+## One envelope, one reason set
+
+Every stream opens with `event: ready`, emits `: keepalive` comments every ~25 s while idle, and ends with a terminal `event: closed` carrying a `reason` (`server_shutdown`, `deauthorized`, `sdk_closed`, `overflow`, `drifted`, `object_deleted`). See [Subscribe](subscribe.html) for stream recovery and [Events & Push](../reference/events.html) for the full envelope and reason catalogue.
 
 ## Four kinds of live stream
 
@@ -16,7 +23,7 @@ Everything live in any arrives over plain HTTP Server-Sent Events from the local
 | Sync status | `GET /v1/sync-status/subscribe`, `GET /v1/spaces/:id/sync-status/objects/:objectId/subscribe` | sparse state transitions (`syncing` → `synced` …), no records |
 | Event bus | `GET /v1/events/subscribe` | transient signals published through `POST /v1/events` — navigation, progress, presence |
 
-A few callback-based streams follow the same envelope for other surfaces: members (`GET /v1/spaces/:id/members/subscribe`), the identities directory (`GET /v1/identities/subscribe`) and file status (`GET /v1/spaces/:id/files/subscribe`). They are documented with their features under [Collaboration](../collaboration/members-and-roles.html), [Auth](../auth/identities.html) and [Files](../files/status-and-durability.html).
+A few callback-based streams follow the same envelope for other surfaces: members (`GET /v1/spaces/:id/members/subscribe`), the identities directory (`GET /v1/identities/subscribe`) and file status (`GET /v1/spaces/:id/files/subscribe`). They are documented with their features under [Collaboration](../collaboration/members-and-roles.html), [Auth](../auth/identities.html) and [Files](../files/durability-and-cache.html).
 
 ## One envelope, one reason set
 
@@ -64,4 +71,6 @@ Subscriptions are the one thing that scales with breadth rather than with data s
 <a href="sync-status.html"><strong>Sync status</strong><span>Per-space and per-object convergence state, and the streams that report transitions</span></a>
 <a href="space-list.html"><strong>Live space list</strong><span>Query and subscribe to the account's own spaces as raw rows</span></a>
 <a href="event-bus.html"><strong>Event bus</strong><span>Publish and subscribe to ephemeral signals across devices and space members</span></a>
+<a href="processes.html"><strong>Processes</strong><span>Background job progress, cancellation, and multi-device completion over the event bus</span></a>
+<a href="push.html"><strong>Push notifications</strong><span>Push targets, account notification modes, and encrypted network push</span></a>
 </div>

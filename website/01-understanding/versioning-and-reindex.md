@@ -1,7 +1,7 @@
 ---
 title: Versioning and re-index
 description: The account-wide CRDT version mark, handler versions and wire data versions, the version-driven re-index that rebuilds rows from the DAG (lazy per object plus a background sweep), what clients see during the window, why no migration is ever written, and how the search index follows the space generation.
-order: 19
+order: 70
 ---
 # Versioning and re-index
 
@@ -78,6 +78,6 @@ Without that check a cursor could name a position the feed will never report aga
 
 ## Further reading
 
-- [The record CRDT](record-crdt.html) — handlers, the DataVersion gate and parking.
+- [The record CRDT](crdt-and-consistency.html) — handlers, the DataVersion gate and parking.
 - [Runtime datasets](../database/runtime-datasets.html) — additive-only schema evolution.
 - [Data dir](../operations/data-dir.html) — what is source of truth on disk and what is derived.
