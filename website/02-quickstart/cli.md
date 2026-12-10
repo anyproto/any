@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: The any command is a thin HTTP client for the server's data — each command that works on it makes HTTP requests and prints pretty JSON on stdout, and some endpoints have no command — shown here for the create → query → subscribe loop.
+description: The `any` command is a thin HTTP client for the server's data — each command that works on it makes HTTP requests and prints pretty JSON on stdout, and some endpoints have no command — shown here for the create → query → subscribe loop.
 order: 30
 ---
 # CLI
@@ -25,7 +25,7 @@ order: 30
 
 ## Lifecycle
 
-```bash
+```sh
 any init                       # create the account (prints the mnemonic once)
 any run                        # start the server in this terminal
 any status                     # GET /v1/health
@@ -54,7 +54,7 @@ any space delete $SPACE --yes  # irreversible
 
 `any object create` takes the one type (required) and any collections; the generic snapshot query is a `curl` call, and the CLI's read surface is the live one:
 
-```bash
+```sh
 # a document: an object carrying the built-in page type
 OBJ=$(any object create $SPACE --type page \
   --properties '{"any":{"name":"Reading list"}}' | jq -r .objectId)
@@ -69,7 +69,7 @@ any query-subscribe $SPACE $OBJ --dataset editor_blocks --sort nav.pos,id
 
 Output is one JSON object per SSE frame — `{"event": "...", "data": ...}` — so it pipes through `jq`:
 
-```bash
+```sh
 any query-subscribe $SPACE --properties --sort='-modifiedAt,-id' --limit 20 \
   | jq -c 'select(.event=="changes") | .data[] | {added: [.added[]?.id], updated: [.updated[]?.id]}'
 ```
@@ -80,7 +80,7 @@ A `changes` batch omits the lists it has nothing for, hence the `?`. Cancel with
 
 The `editor` and `chat` modules have full CLI coverage. `any editor edit` replaces text already in the rendered markdown, so the block goes in first. Any object whose type declares a chat part is a chat; the space's general chat is the `general-chat` usecase's root, set up once per space:
 
-```bash
+```sh
 any editor blocks create $SPACE $OBJ --type check_list_item --text 'Dune'   # renders as "- [ ] Dune"
 any editor edit $SPACE $OBJ --old '- [ ] Dune' --new '- [x] Dune'          # PATCH …/editor/editor_blocks/markdown
 

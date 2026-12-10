@@ -1,13 +1,13 @@
 ---
 title: Derived objects
-description: Ids computed from keys and a seed instead of minted at random — how any makes every device converge on the same space, root or metadata object with no coordination.
+description: Ids computed from keys and a seed instead of minted at random — how Any makes every device converge on the same space, root or metadata object with no coordination.
 order: 150
 ---
 # Derived objects
 
 A derived object is one whose id is a pure function of its inputs — an account's keys, a space, a fixed seed — rather than a fresh random id minted at creation. Every device and every member computes the same id offline, so "the one and only X" exists without anyone creating it first, and two parties who have never talked still land on the same object.
 
-Derived ids are how any answers a question hosted backends solve with a lock: *which* object is the space's chat, *which* space two people share, *where* does a space's name live.
+Derived ids are how Any answers a question hosted backends solve with a lock: *which* object is the space's chat, *which* space two people share, *where* does a space's name live.
 
 ## Why check-then-create fails here
 

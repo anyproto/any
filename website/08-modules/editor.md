@@ -41,8 +41,8 @@ Block-level syntax — heading hashes, list bullets, code fences, quote prefixes
 
 Reads go through the generic per-object query with `dataset=editor_blocks`, sorted by position:
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/query \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query \
   -H 'Content-Type: application/json' \
   -d '{"objectId": "'$OBJ'", "dataset": "editor_blocks", "sort": ["nav.pos", "id"]}'
 ```
@@ -59,23 +59,23 @@ Records come back in flat `nav.pos` order, not depth-first — a client that wan
 
 Every write returns `{versionId, changeId, recordIds}`; `recordIds[0]` on create is the server-allocated block id.
 
-```bash
+```sh
 # create — nav.parentId defaults to "" (top-level), nav.pos to the next lexid past the parent's last child
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/editor/editor_blocks/blocks \
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/editor/editor_blocks/blocks \
   -H 'Content-Type: application/json' \
   -d '{"type": "check_list_item", "style": {"checked": false}, "text": "buy milk"}'
 # → 201 { "versionId": "…", "changeId": "…", "recordIds": ["<blockId>"] }
 
 # patch — each set key is a dotted path applied as one $set, each unset entry one $unset
-curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/editor/editor_blocks/blocks/$BLK \
+curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/editor/editor_blocks/blocks/$BLK \
   -H 'Content-Type: application/json' \
   -d '{"set": {"style.checked": true, "text": "buy oat milk"}, "unset": ["style.level"]}'
 
 # delete
-curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/editor/editor_blocks/blocks/$BLK
+curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/editor/editor_blocks/blocks/$BLK
 ```
 
-CLI equivalents: `any editor blocks create $SP $OBJ --type paragraph --text "…" [--style JSON] [--parent ID] [--pos LEXID]`, `any editor blocks patch … --set JSON --unset PATH`, `any editor blocks delete …`. Every editor command takes `--collection` (default `editor_blocks`) to write a namespaced editor instead.
+CLI equivalents: `any editor blocks create $SPACE $OBJ --type paragraph --text "…" [--style JSON] [--parent ID] [--pos LEXID]`, `any editor blocks patch … --set JSON --unset PATH`, `any editor blocks delete …`. Every editor command takes `--collection` (default `editor_blocks`) to write a namespaced editor instead.
 
 Patch semantics worth knowing:
 

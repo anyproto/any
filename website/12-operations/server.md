@@ -1,6 +1,6 @@
 ---
 title: Server
-description: How any run boots, what it serves during the background boot pass, how it shuts down, and the per-account single-instance lock.
+description: How `any run` boots, what it serves during the background boot pass, how it shuts down, and the per-account single-instance lock.
 order: 10
 ---
 # Server
@@ -20,7 +20,7 @@ order: 10
 4. **Without an account, start unauthorized.** Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/login`, and `/v1/local-discovery` returns `401 auth.required` until `POST /v1/auth` creates an account, logs in to one or selects one, and boots the engine in place — no restart. A login with a phrase on a device that holds nothing of the account boots closed: those routes but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) answer `503 auth.login_pending` until the account has synced once. See [Accounts](../auth/accounts.html).
 5. **Bind** `127.0.0.1:<port>` (default 2046), print `LISTENING <addr>` on stdout — followed by `CONTROL_TOKEN <hex>` on a managed server that minted its token — record the address in the account dir's `server.addr` once an engine is up, and serve.
 
-```bash
+```sh
 any run --data-dir ~/.any --addr 127.0.0.1:2046 --log-level info
 ```
 
@@ -69,7 +69,7 @@ The server tears the engine down — open SSE streams emit their terminal `close
 
 A managed server also tears its engine down in place, without exiting: `DELETE /v1/auth` signs out and `POST /v1/auth` with `replace: true` switches account. Streams then end with `closed{reason: "deauthorized"}`, and the listener stays up.
 
-```bash
+```sh
 any stop                                   # standalone (or managed) — signal
 curl -s -X POST -H "X-Any-Control-Token: $TOKEN" http://127.0.0.1:2046/v1/shutdown   # managed host
 ```
@@ -86,7 +86,7 @@ The lock is **per account**: two servers may share one data-dir root as long as 
 
 A process serves one account at a time. Switching the account of a running server is an ownership right: a managed server's host switches in place (`POST /v1/auth` with `replace: true`) or signs out (`DELETE /v1/auth`); a standalone server refuses both — stop it and start with `--account <id>`, or let `POST /v1/auth` pick on an unauthorized server. Two accounts side by side:
 
-```bash
+```sh
 ANY_ACCOUNT=A3… any run --addr 127.0.0.1:2046
 ANY_ACCOUNT=B7… any run --addr 127.0.0.1:7002
 ```

@@ -1,6 +1,6 @@
 ---
-title: any docs
-description: Documentation for any — the reactive, local-first, end-to-end encrypted database with built-in chat and editor CRDTs, and a sandboxed runtime for jobs and agents that live in your data.
+title: Any docs
+description: Documentation for Any — the reactive, local-first, end-to-end encrypted database with built-in chat and editor CRDTs, and a sandboxed runtime for jobs and agents that live in your data.
 ---
 <div class="hero">
 
@@ -76,7 +76,7 @@ data: [{"versionId":"…","updated":[…]}]</span></code></pre>
 
 ## Why local-first
 
-> **Why it matters.** A hosted backend is available exactly when its vendor is. In any every device holds the full state of every space it belongs to, every write lands locally first, and peers converge later through encrypted sync — the network is an optimisation, not a dependency. Relay nodes store ciphertext and can't read a single document.
+> **Why it matters.** A hosted backend is available exactly when its vendor is. In Any, every device holds the full state of every space it belongs to, every write lands locally first, and peers converge later through encrypted sync — the network is an optimisation, not a dependency. Relay nodes store ciphertext and can't read a single document.
 
 - **Reactive** — every read has a live form: `/query` gives a snapshot, `/query/subscribe` keeps a window of results current.
 - **Mongo-style queries** — `$eq`, `$in`, `$regex`, `$text`, nested paths, array matching, `$group`/`$unwind` pipelines.

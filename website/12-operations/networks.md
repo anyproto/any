@@ -16,7 +16,7 @@ A server syncs through an **any-sync network**: coordinator, consensus, sync and
 | `network.nodeconf: \|` (inline YAML) | same, inline |
 | `ANY_NETWORK_NODECONF_PATH=…` | the environment override |
 
-```bash
+```sh
 ANY_NETWORK_NODECONF_PATH=./staging.yml any run --data-dir ~/any-staging --addr 127.0.0.1:7002
 ```
 
@@ -29,7 +29,7 @@ The embedded servers (`any.aar`, the xcframework) follow the same rule: an empty
 
 The configuration is read once at startup; changing the file takes effect on the next start. `GET /v1/health` (and `any status`) reports the joined network as `networkId`, before and after sign-in:
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/health | jq -r .networkId
 ```
 
@@ -59,7 +59,7 @@ An account's data belongs to the network that wrote it. The first boot pins that
 
 Keep one data root per network:
 
-```bash
+```sh
 any run --data-dir ~/.any                                          # production
 ANY_NETWORK_NODECONF_PATH=./staging.yml any run --data-dir ~/.any-staging --addr 127.0.0.1:7002
 ```
@@ -105,7 +105,7 @@ anything is connected.
 The state is visible on `any sync-status` (`p2p` / `localPeers` / `globalPeers`
 fields) and in detail on the diagnostic snapshot:
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/debug/p2p
 ```
 
@@ -151,8 +151,6 @@ dialed. `account.enabled: false` means no pkarr relay is configured, so your
 own devices are found only through the spaces they share.
 
 `spaceIds` is the **shared** set only — the exchange proves membership per space and reveals nothing else, so a stranger on the LAN running any-sync shows up with an empty list. A freshly joined space appears once the joiner's read key has synced in.
-
-> **Why it matters.** The network is a relay for ciphertext, not the system of record. Two laptops on a train sync over the LAN with no internet; a phone restores from the laptop next to it; a self-hosted network is a configuration file, not a migration.
 
 ## Forcing a sync round
 

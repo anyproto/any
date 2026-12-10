@@ -52,8 +52,6 @@ Never run two runtimes (`anyrt serve` and an embedded desktop app) simultaneousl
 - **Standby:** stops `chat-watch` (no double replies) while continuing to fire triggers explicitly pinned to its own `peerId` and answering `POST /run`.
 - **Takeover:** reconnect snapshot delivers missed chat messages so offline turns are not lost.
 
-> **Why it matters.** Election arbitration prevents a sleeping laptop waking up and double-answering messages already handled by another device.
-
 ## Testing programs and the harness
 
 Because every nondeterministic action crosses a recorded effect boundary, tests run offline and replay deterministically across six layers:

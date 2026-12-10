@@ -50,7 +50,7 @@ The `objects` storage collection's other row-root stamps — `author`, `createdA
 
 **Ask for the plan.** An aggregation body with `"explain": true` returns `{plan}` instead of records, which shows whether the leading `$match` was pushed to an index or the stage runs as a full scan:
 
-```bash
+```sh
 any aggregate $SPACE $OBJ --dataset chat_messages --explain \
   --pipeline '[{"$match": {"creator": "A5…"}}, {"$count": "n"}]'
 ```
@@ -63,7 +63,7 @@ Datetime values are stored as native instants (unix milliseconds), so a range fi
 
 A [runtime dataset](runtime-datasets.html) is indexed by `id` and by the secondary indexes it declares — `indexes: [{key, fields, sparse?}]` in the declaration, or added later to a dataset that already holds records ([Declared indexes](runtime-datasets.html#declared-indexes)). Here `$DEF` is the definition id of a shared dataset on `$TYPE` with a `datetime` field `start`:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/datasets/$DEF/indexes \
   -H 'Content-Type: application/json' \
   -d '{"key": "by_start", "fields": ["start", "_objectId"]}'
@@ -83,8 +83,6 @@ An index holds one to four fields, a dataset at most eight indexes, and none is 
 ## The search index is separate
 
 `POST /v1/spaces/:spaceId/search` queries a consumer-side index (BM25 full-text plus an optional vector leg) built from the change feed. It covers editor text, chat text and property values by default, and stays eventually consistent with the query engine — a hit can outlive its object briefly. Use it for "find text anywhere"; use `/query` for exact filters. See [Search](../search/index.html).
-
-> **Why it matters.** Both the query engine and the search index are on-device. The FTS tables and vectors live next to the encrypted store in your data directory, and with `index.embedder: local` no indexed text leaves the device — the embedder runs as a child process of the server ([Embedders](../search/embedders.html)).
 
 ## Related
 

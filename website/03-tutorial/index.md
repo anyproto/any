@@ -70,13 +70,11 @@ Seen as a database, the simple things are objects, types and properties, and an 
 
 An object has one type (`any.type`) that gives it its properties and parts (such as `editor`, `chat`, or `records` datasets), and any number of collections (`any.collections`) that add columns without changing behavior. Each part of the tutorial introduces one layer of this diagram as you build it.
 
-> **Why it matters.** Every one of these levels is a CRDT record in an end-to-end encrypted space on your own device. A type definition, a choice option, a part declaration and the data they govern all sync the same way, so a schema change made offline on one device converges with data written on another without a migration step or a server that sees plaintext.
-
 ## Before you start
 
 The tutorial assumes a running server and one space, as in the [Quickstart](../quickstart/index.html). Every example is a `curl` call against it:
 
-```bash
+```sh
 API=http://127.0.0.1:2046/v1
 curl -fsS "$API/auth" | jq -e '.authorized == true'
 SPACE=$(curl -fsS "$API/spaces" -H 'content-type: application/json' \

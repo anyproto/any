@@ -15,7 +15,7 @@ GET  /v1/catalog/:usecaseId         → 200 usecase             404 catalog.not_
 POST /v1/catalog/:usecaseId/setup   → 200 { usecase, bundles: [...] }      body { spaceId }
 ```
 
-```bash
+```sh
 any catalog list
 any catalog get bookmarks
 any catalog setup bookmarks "$SPACE"
@@ -38,7 +38,7 @@ A bundle may **supersede** an older version in its usecase: a space that already
 
 ### Bookmarks
 
-```bash
+```sh
 any catalog setup bookmarks "$SPACE"
 ```
 
@@ -46,7 +46,7 @@ Setup installs `system:bookmark-folder/v1`, `system:bookmark/v1`, and `system:bo
 
 ### The general chat
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
   -H 'Content-Type: application/json' -d '{"spaceId": "'$SPACE'"}'
 ```
@@ -55,7 +55,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
 
 ### The Overview
 
-```bash
+```sh
 any catalog setup overview "$SPACE"                                           # writer, on first change
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/system%3Aoverview%2Fv1   # reader
 ```
@@ -63,5 +63,3 @@ curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/system%3Aoverview%2Fv1   
 `overview` holds a space's shared Overview layout — widgets, sections, order, and opening defaults. Creating clients normally set it up alongside `wiki` and `general-chat`; readers inspect the registry and fall back to client defaults when absent.
 
 It hosts one records dataset, `<rootId>_entries`, with one record per entry keyed by role: `settings`, `w:chat`, `w:object:<objectId>`, `s:bin`, `f:<token>` (collection folder), or `t:<collectionId>` (collection placement). Entries order by lexid `pos` then record id, soft-delete with `removed: true` (`DELETE` answers `409 dataset.undeletable`), and subscribe live on the root object.
-
-> **Why it matters.** Representing a space's Overview as one record per widget or section lets two members rearrange the same layout offline and merge field by field rather than clobbering each other's config blob.

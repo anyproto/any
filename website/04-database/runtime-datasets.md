@@ -266,8 +266,6 @@ Another object's record — `$TUE/2026-01-06T09` in a write to `$MON` — is ref
 - `405 space.unsupported` — the dataset scope on the tech space.
 - In an `any://` record link, a search hit and a link source, `recordId` is the plain record id next to its `objectId`: `any://o/<spaceId>/<objectId>/<typeId>_hours/2026-01-05T14` ([Links](../modules/links.html)).
 
-> **Why it matters.** In a hosted database "every hour of every day" is one table with a foreign key, and ownership is a column the server enforces. Here the object is the unit of sync and access: a record is written on its object and leaves when that object is deleted. `shared` adds the read across objects without moving that ownership, and the read answers from this device's replica — no object is opened and no peer is asked.
-
 ## Declared indexes
 
 A `records` dataset can declare secondary indexes inline in `indexes` or later via `POST …/types/:typeId/datasets/:defId/indexes` (`{key, fields, sparse?}` — 1–4 declared scalar fields, `_ver.id`, or `_objectId` on shared datasets; `-` prefix for descending; max 8 per dataset, pinned). Each device builds declared indexes locally: shared datasets index asynchronously space-wide (`dataset.index.<spaceId>` in the [process view](../realtime/processes.html)), blocking account writes while building, so declare cross-object indexes when creating the dataset while empty. Full details, invalid-index reporting, and planner rules: [Indexes](indexes.html#runtime-datasets).

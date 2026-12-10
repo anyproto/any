@@ -23,7 +23,7 @@ For testing `anyrt` and guest Python programs under the replay-deterministic was
 
 ## Unit tests
 
-```bash
+```sh
 make test        # go test ./..., then the local-embedder packages with -tags llamacpp
 make vet
 ```
@@ -38,7 +38,7 @@ End-to-end tests boot against the **staging** network. The fixture is a `staging
 
 ## The single-binary suite
 
-```bash
+```sh
 go test ./internal/e2e -run TestE2E_FullFlow -v
 ```
 
@@ -65,7 +65,7 @@ Some paths cannot be reproduced in one process: invite, join and accept; ACL cha
 
 Tests poll for convergence and call `POST /v1/spaces/:id/sync` on writer then reader each tick to collapse the ~30 s head-sync timer. They take 60–120 s each and are skipped under `-short`.
 
-```bash
+```sh
 go test ./internal/e2e -run 'TestE2E_Multipeer' -v -timeout 30m
 ```
 
@@ -108,7 +108,7 @@ Some suites need infrastructure a laptop does not have, and gate on an environme
 
 For a manual pass the same rule applies — a temp root, an explicit network, an unused port:
 
-```bash
+```sh
 ANY_DATA_DIR=/tmp/any-scratch bin/any init
 ANY_DATA_DIR=/tmp/any-scratch ANY_NETWORK_NODECONF_PATH=./staging.yml \
   bin/any run --addr 127.0.0.1:7009

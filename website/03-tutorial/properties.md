@@ -11,7 +11,7 @@ A type is what an object **is**: a named set of property definitions, plus the l
 
 ## Create the type
 
-```bash
+```sh
 CRED=$(curl -s -X POST $API/spaces/$SPACE/types -H 'content-type: application/json' \
   -d '{"name": "Credential", "xKey": "credential"}' | jq -r .typeId)
 ```
@@ -22,7 +22,7 @@ CRED=$(curl -s -X POST $API/spaces/$SPACE/types -H 'content-type: application/js
 
 Properties are added one at a time. Each has a `kind` — the storage contract, pinned for life — and an `xFormat` descriptor that says what the value means:
 
-```bash
+```sh
 add() { curl -s -X POST $API/spaces/$SPACE/types/$CRED/properties \
           -H 'content-type: application/json' -d "$1" | jq -r .propId; }
 
@@ -38,7 +38,7 @@ CATEGORY=$(add '{"name": "Category", "xKey": "category", "kind": "array",
 
 The CLI spelling of the first one — an alternative, not a second step; `site` already exists once the HTTP call ran:
 
-```bash
+```sh
 any type property add $SPACE $CRED --name Site --xkey site --kind string --x-format '{"type":"url"}'
 ```
 
@@ -66,7 +66,7 @@ You now hold three different identifiers, and they are never interchangeable:
 
 Values are stored and written by `propId`, never by xKey: a write keyed by an xKey fails with `property.not_found`. A client resolves `xKey → propId` once from the property list and caches the map:
 
-```bash
+```sh
 curl -s $API/spaces/$SPACE/types/$CRED/properties
 # → {"properties": [{"id": "<propId>", "xKey": "site", "name": "Site", "kind": "string", "xFormat": {…}}, …]}
 ```
@@ -75,7 +75,7 @@ curl -s $API/spaces/$SPACE/types/$CRED/properties
 
 Set the type at create and pass its values under its id. The `any` group still holds the name:
 
-```bash
+```sh
 GH=$(curl -s -X POST $API/spaces/$SPACE/objects -H 'content-type: application/json' -d '{
   "type": "'$CRED'",
   "initialProperties": {
@@ -90,18 +90,16 @@ A value that does not fit is refused: a number under `site` breaks the pinned ki
 
 Later writes go through the owner-scoped set:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/properties/$GH/set/$CRED -H 'content-type: application/json' \
   -d '{"patch": {"'$SECRET'": "new secret", "'$ROTATED'": {"$date": "2026-09-08T00:00:00Z"}}}'
 ```
-
-> **Why it matters.** The secret is a CRDT value in a space that is end-to-end encrypted on your device; relay nodes carry ciphertext and hold no key ([Encryption](../understanding/encryption.html)). A password manager at this level is one type and five properties — there is no vault format to design and no server to trust with plaintext.
 
 ## Ask questions of the columns
 
 Property paths on the wire are `<ownerId>.<propId>`. Filter and sort on them like any other field:
 
-```bash
+```sh
 # every work credential, oldest rotation first
 curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/json' -d '{
   "filter": {"$and": [{"any.type": "'$CRED'"},
@@ -110,7 +108,7 @@ curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/j
   "sort": ["'$CRED.$ROTATED'", "id"], "limit": 50}'
 ```
 
-```bash
+```sh
 # rotated before 2026-10-01 (adjust the cutoff for a 90-day rotation window)
 curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/json' -d '{
   "filter": {"$and": [{"'$CRED.$ROTATED'": {"$lt": {"$date": "2026-10-01T00:00:00Z"}}},
@@ -128,7 +126,7 @@ The type says what the object **is**, and there is exactly one of it: it is the 
 
 Say the GitHub account is also something you pay for. "Paid subscription" is not what the object *is* — it is still a credential — so it is a collection, `subscription`, with a price and a renewal date:
 
-```bash
+```sh
 SUB=$(curl -s -X POST $API/spaces/$SPACE/collections -H 'content-type: application/json' \
   -d '{"name": "Subscription", "xKey": "subscription"}' | jq -r .collectionId)
 PRICE=$(curl -s -X POST $API/spaces/$SPACE/collections/$SUB/properties -H 'content-type: application/json' \
@@ -168,7 +166,7 @@ Pick a type when the thing needs a layout, a body or any other part — Credenti
 
 A property definition is a synced record like the values. Rename it, reorder it, add an option — none of that touches stored values:
 
-```bash
+```sh
 any type property patch $SPACE $CRED $SECRET --set '{"name": "Password"}'
 any type property option set $SPACE $CRED $CATEGORY finance --name Finance --color amber --pos a2
 ```

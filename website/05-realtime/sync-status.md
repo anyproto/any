@@ -21,7 +21,7 @@ Local-first means a write is done the moment it lands in your store; whether it 
 
 ## Reading state
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/SPACE/sync-status
 any sync-status space SPACE
 ```
@@ -52,7 +52,7 @@ A space can be `synced` with `networkPeers: 0` — it converged entirely over th
 
 Per object:
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/SPACE/sync-status/objects/OBJ
 any sync-status object SPACE OBJ
 ```
@@ -101,7 +101,7 @@ es.addEventListener("error", closeStream);
 // Also call es.close() when the view closes.
 ```
 
-```bash
+```sh
 curl -N http://127.0.0.1:2046/v1/sync-status/subscribe
 any sync-status subscribe                   # account-wide
 any sync-status subscribe SPACE OBJ         # one object
@@ -113,7 +113,7 @@ The account-wide stream lives outside the `/v1/spaces/:spaceId` group because on
 
 Head-sync (diff) rounds against responsible nodes run on a periodic timer (about every 30 s). `POST /v1/spaces/:spaceId/sync` runs one immediately, blocks until it completes, and returns `204`:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/SPACE/sync
 any space sync SPACE
 ```

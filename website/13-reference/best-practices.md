@@ -62,6 +62,4 @@ The expensive thing is a *wide* live surface, not a large history. One subscript
 
 A push arrives when `any` is probably not running. Keep an append-only `{encKeyId → encKey}` cache per space in the OS keystore from `SpaceInfo.push`, refresh it on every foreground and from the space-list stream, and on a cache miss show a generic "New message" ([Push](../realtime/push.html)).
 
-> **Why it matters.** Most of these rules exist because the store is *on the device*. Reads are cheap, so query instead of caching; the server never has more truth than your last snapshot, so recover from snapshots; and every open window is memory on the machine the user is holding, so budget the live surface by what is on screen.
-
 > **Note.** When this page and a wire-shape reference disagree, the reference wins ([HTTP API](http-api.html)).

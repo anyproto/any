@@ -17,7 +17,7 @@ A space's members list is the one call that answers "who is here, what may they 
 | GET | `/v1/spaces/:spaceId/members/subscribe` | live membership changes over SSE |
 | GET | `/v1/spaces/:spaceId/members/:identity` | one member by account id |
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/members
 ```
 
@@ -45,7 +45,7 @@ curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/members
     { "recordId": "bafyrei…", "identity": "B7qz…", "name": "Bob" } ] }
 ```
 
-```bash
+```sh
 any members list     <spaceId>
 any members me       <spaceId>
 any members get      <spaceId> <identity>
@@ -116,7 +116,5 @@ Two surfaces resolve "who is this person" and answer different questions:
 | A name/icon for any account id you hold (a chat `creator`, a mention, a `member` property value) | `GET /v1/identities[/:identity]` — account-global, carries no rights |
 
 There is no cross-space role rollup: to show someone's role in each shared space, read each space's roster.
-
-> **Why it matters.** Rights are not a column a server consults; they are what the ACL cryptographically grants. The roster you read is a projection of the same signed records every peer verifies, so no member can see a different truth than another.
 
 Profiles are encrypted and resolve only after a contact's key arrives — rows may carry an empty `name`. See [Profile](../auth/profile.html) for the receiving-side rules.

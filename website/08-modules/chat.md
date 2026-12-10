@@ -19,16 +19,18 @@ Messages are records on the chat object's `chat_messages` dataset, ordered by `_
 
 The space's general chat is installed by the server's [catalog](../collaboration/catalog.html#the-general-chat):
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
   -H 'Content-Type: application/json' \
-  -d '{"spaceId": "'$SP'"}'
+  -d '{"spaceId": "'$SPACE'"}'
 # → 200 { "usecase": "general-chat", "bundles": [ { "id": "system:general-chat/v1",
 #          "bundle": { "rootId": "<chat object>", "derived": true, … },
 #          "installed": true|false, "typeId": "<chat object>" } ] }
 ```
 
-The install is a derived, hidden root that is its own type with a chat part, so it accepts messages from the first write, and is filed under the `miniapp` collection, so the chat is a sidebar entry like any other app. Use its `rootId` as `<objectId>` in every endpoint below. The call is adopt-or-install, and a derived root's id is a pure function of the space and the bundle id — every client, on any device, for any member, online or not, computes the same `rootId`, two sides of a 1-1 included. Any other chat is `POST …/objects` with a type that declares a chat part. Chat content cannot be merged across objects (`creator` and `createdAt` are stamped from the change envelope, so copying messages re-attributes and re-times them), which is why the general chat is derived and permanent, and why a copy (`from`) of any chat-bearing object starts with an empty transcript.
+The install is a derived, hidden root declaring its own `chat`-part type and filed under `miniapp` so it accepts messages immediately and shows up in the sidebar. Its `rootId` is computed deterministically from `(space, bundleId)` offline on every device (1-1 spaces included), so pass `rootId` as `<objectId>` across the routes below.
+
+Any other chat is created via `POST …/objects` with a type declaring a `chat` part. Because `creator` and `createdAt` stamp from the change envelope, chat transcripts cannot merge across distinct objects — copying (`from`) a chat-bearing object starts empty.
 
 ## Endpoints
 
@@ -82,31 +84,31 @@ This is what `/query` and `/query/subscribe` return for a `chat_messages` record
 
 ## Sending, editing, deleting, reacting
 
-```bash
+```sh
 # send
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages \
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages \
   -H 'Content-Type: application/json' \
   -d '{"text": "hello", "replyToMessageId": "abc"}'
 # → 201 { "versionId": "…", "changeId": "…", "recordIds": ["<msgId>"] }
 
 # edit (own only)
-curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG \
+curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages/$MSG \
   -H 'Content-Type: application/json' -d '{"text": "hello, world"}'
 
 # replace the attachments too; text is still the full new text
 # ({} removes every attachment; leaving the key out keeps them)
-curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG \
+curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages/$MSG \
   -H 'Content-Type: application/json' \
   -d '{"text": "hello, world", "attachments": {"a1": {"type": "image", "link": "any://f/<spaceId>/<fileId>"}}}'
 
 # delete (own only)
-curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG
+curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages/$MSG
 
 # toggle a reaction (no body)
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$CHAT/chat/messages/$MSG/reactions/👍
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages/$MSG/reactions/👍
 ```
 
-The same from the CLI: `any chat send $SP $CHAT --text "hello" [--reply-to MSG] [--agent-name NAME --agent-debug-link L --agent-done=false]`, `any chat edit …`, `any chat delete …`, `any chat react $SP $CHAT $MSG 👍`. `--file -` reads message text from stdin.
+The same from the CLI: `any chat send $SPACE $CHAT --text "hello" [--reply-to MSG] [--agent-name NAME --agent-debug-link L --agent-done=false]`, `any chat edit …`, `any chat delete …`, `any chat react $SPACE $CHAT $MSG 👍`. `--file -` reads message text from stdin.
 
 Edit replaces `text` and bumps `modifiedAt`; `attachments`, when present, replaces the whole map. `text` is required and may be empty only while the message keeps an attachment (`400 chat.text_required` otherwise); delete tombstones the record. Both answer `403 chat.not_author` for anyone but the author and `404 chat.not_found` for unknown ids — and the handler enforces the same rules on changes arriving from peers, so a forged edit from another device is rejected at apply time, not just at the HTTP door.
 
@@ -116,8 +118,8 @@ A reaction toggle is a `$set` (add) or `$unset` (remove) on the single leaf `rea
 
 Open a chat view by subscribing — the stream's `snapshot` frame *is* your initial load; a separate up-front query only opens a gap/duplicate race against the first `changes` frame:
 
-```bash
-curl -N -X POST http://127.0.0.1:2046/v1/spaces/$SP/query/subscribe \
+```sh
+curl -N -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"objectId": "'$CHAT'", "dataset": "chat_messages", "sort": ["-_ver.id", "-id"], "limit": 50}'
 ```
@@ -184,7 +186,9 @@ A mention is a markdown link whose destination is an identity URI (see [links](l
 Hey [Zarko](any://u/<identity>), take a look
 ```
 
-The server derives `mentions: ["<identity>", …]` on every message at write time from two sources: every `any://u/…` link in the text (deduped, first-occurrence order; the legacy `any://m/<spaceId>/<identity>` form counts too) and — because a reply is a ping — the replied-to message's creator. Clients never write the array; text is the source of truth, so a spoofed array can neither silent-ping nor suppress a real ping. It is capped at 64 identities, and the reply fold-in always survives the cap. "All my mentions" and "my unread mentions" are the same shapes as the unread queries: `{"mentions": "<myIdentity>"}` sorted `["-_ver.id", "-id"]`, and `{"unreadMention": true}` sorted `["_ver.id", "id"]` with `limit: 1`. Self-mentions list you (an objective fact of the message) but never badge you, except on an agent's `done: true` message, which counts like anyone else's.
+At write time the server derives `mentions: ["<identity>", …]` (capped at 64 identities; reply fold-in always survives the cap) from two sources: every `any://u/…` link in the text (deduped in order of appearance, including legacy `any://m/<spaceId>/<identity>`) and the replied-to message's creator. Clients never write `mentions` directly.
+
+Query all mentions with `{"mentions": "<myIdentity>"}` sorted `["-_ver.id", "-id"]`, or unread mentions with `{"unreadMention": true}` sorted `["_ver.id", "id"]` (`limit: 1`). Self-mentions record in `mentions` without setting `unreadMention`, except on an agent's `done: true` message.
 
 Every `any://` reference in a message — text links and mentions, each attachment's `link`, the agent's `debugLink` — also lands in the server's link index, so "which messages mention this member" or "which messages link this page" is a backlinks read (see [objects](../database/objects.html#links-and-backlinks)).
 
@@ -208,8 +212,8 @@ A frame that touches one of the three counters — a row `added`, a counter movi
 
 **Ask the feed what arrived:**
 
-```bash
-curl "http://127.0.0.1:2046/v1/spaces/$SP/read-state/unread?cursor=$CURSOR&limit=100"
+```sh
+curl "http://127.0.0.1:2046/v1/spaces/$SPACE/read-state/unread?cursor=$CURSOR&limit=100"
 # → { "changes": [ { "objectId": "<chatId>", "dataset": "chat_messages",
 #                    "recordIds": ["<msgId>"], "tags": ["message"], "changeId": "<changeId>" } ],
 #     "cursor": "<cursor>" }

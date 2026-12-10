@@ -1,6 +1,6 @@
 ---
 title: iOS
-description: Embed the any server in an iOS app with any.xcframework — a C-archive with seven exported functions — then talk HTTP to it on loopback.
+description: Embed the Any server in an iOS app with any.xcframework — a C-archive with seven exported functions — then talk HTTP to it on loopback.
 order: 70
 ---
 # iOS
@@ -11,7 +11,7 @@ On iOS the server is a static library. `any.xcframework` wraps a Go c-archive (d
 
 Every release publishes `any.xcframework.zip`, sha256-pinned in the release notes. Building it requires macOS with Xcode's iOS SDK:
 
-```bash
+```sh
 scripts/build-xcframework.sh dist/ios      # → dist/ios/any.xcframework.zip
 ```
 
@@ -145,5 +145,3 @@ for try await line in bytes.lines { /* accumulate until "" then dispatch on even
 - **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler; `AnyLibStop()` drains open streams with a 10 s ceiling.
 - **Memory.** `AnyLibStop()` returns the engine's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `AnyLibStopNow()`, that happens only when the teardown ends, which a suspension can cut off. On `didReceiveMemoryWarningNotification`, call `AnyLibTrim()` from a background queue while the engine runs.
 - **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../realtime/push.html)).
-
-> **Why it matters.** The app is not a client of a remote database — it *is* the database. Every screen reads local, indexed rows; the network is only ever the thing that brings other people's changes in.

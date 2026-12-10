@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install `any`, create an account, run the server, and make your first space, object, query, and live subscription — from curl, the CLI, JavaScript, Python, Android, iOS, or the anyrt runtime.
+description: Install `any`, create an account, run the server, and make your first space, object, query, and live subscription — from curl, the CLI, JavaScript, Python, Android, iOS, or the `anyrt` runtime.
 group: Get Started
 order: 0
 ---

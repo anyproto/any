@@ -1,6 +1,6 @@
 ---
 title: HTTP API
-description: Every endpoint of the any server, grouped as the server registers them, with bodies, return shapes and the error codes each one can answer.
+description: Every endpoint of the `any` server, grouped as the server registers them, with bodies, return shapes and the error codes each one can answer.
 order: 10
 ---
 # HTTP API
@@ -37,7 +37,7 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
 | POST | `/v1/shutdown` | header `X-Any-Control-Token` | 204 | managed servers only (`403 shutdown.not_managed` on standalone; `403 control.forbidden` without the token); drains in-flight streams for up to 10 s |
 | GET | `/v1/openapi.json` | — | OpenAPI 3.1 document | 404 on the mobile build |
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/health        # any status
 ```
 
@@ -52,7 +52,7 @@ curl http://127.0.0.1:2046/v1/health        # any status
 
 Errors: `400 auth.bad_mnemonic`, `400 request.invalid_field` (mnemonic + accountId together, `index` without `mnemonic`, `replace` without a credential, `accountId` on a managed server), `403 control.forbidden`, `403 auth.not_managed`, `404 auth.account_not_found`, `409 auth.account_in_use`, `409 auth.account_mismatch`, `409 auth.mnemonic_mismatch`, `409 auth.already_authorized`, `409 auth.login_not_discardable`, `409 auth.network_mismatch`, `400 auth.passkey_required`, `409 sdk.crdt_version_newer`, `500 auth.device_key_corrupt`, `500 auth.network_pin_corrupt`, `500 sdk.store_corrupt`, `507 storage.no_space`. Details and the decision table: [Accounts](../auth/accounts.html).
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{}'      # any auth login
 ```
 
@@ -96,9 +96,9 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 
 `SpaceInfo` fields worth knowing: `spaceIndexObjectId`, `createdAt`, `spaceType` (`any.space` \| `any.onetoone`), `anySpaceType` (what the account uses the space for, `bao` for its agent space; account-private), `author`, `ownRole` (`owner\|admin\|writer\|reader\|guest\|none`), `settings`, `push`, `derived`, `status`.
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces -H 'Content-Type: application/json' -d '{"name":"Notes"}'
-curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP -H 'Content-Type: application/json' -d '{"name":"Project Phoenix"}'   # any space update $SP --name "Project Phoenix"
+curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE -H 'Content-Type: application/json' -d '{"name":"Project Phoenix"}'   # any space update $SPACE --name "Project Phoenix"
 ```
 
 ### One-to-one and direct-add invites
@@ -125,8 +125,8 @@ Pending rows are discovered through `GET /v1/spaces?status=one_to_one_pending` /
 | DELETE | `/v1/spaces/:spaceId/bundles/:bundleId` | — | 204 | uninstall: the losers, then the winner, once every one is on this device; idempotent. `409 bundle.loser_not_ready` / `409 bundle.not_ready` while a tree is not local (retry), `409 object.derived_undeletable`, `404 bundle.not_found`, `403 space.read_only` |
 | POST | `/v1/spaces/:spaceId/bundles/:bundleId/children` | `{seed, type, collections?}` | `{objectId}` | deterministic child; `type` set on first materialization, missing collections added on every call; `409 bundle.not_ready` |
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/bundles \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles \
   -H 'Content-Type: application/json' -d '{"id":"notes/v1","name":"Notes","xKey":"notes","hidden":true,"parts":[{"key":"body","datasets":[{"module":"editor"}]}]}'
 ```
 
@@ -153,10 +153,10 @@ Full semantics in [Bundles](../collaboration/bundles.html).
 | GET | `/v1/spaces/:spaceId/objects/:objectId` | — | `{objectId, record}` | the raw `objects` row; `404 object.not_found`, `410 object.deleted` |
 | DELETE | `/v1/spaces/:spaceId/objects/:objectId` | — | 204 | tombstones the row, then tears down the tree; `404 sdk.not_found`, `410 object.deleted`, `409 object.derived_undeletable`, `403 space.read_only` |
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' -d '{"type":"page","initialProperties":{"any":{"name":"Dune"}}}'
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/query \
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' -d '{"filter":{"any.type":"page"},"sort":["-modifiedAt","-id"],"limit":20}'
 ```
 
@@ -215,12 +215,12 @@ Snapshot body (closed field set — unknown keys `400 request.unknown_field`):
 
 `projection` (dotted paths → `1` include / `-1` exclude; `id` always ships, `_ver` narrows to match) shapes snapshot rows and every record in `changes` frames. `includeDeleted: true` (snapshot `…/query` only) returns record tombstones next to live rows. Filter faults: `400 filter.unknown_operator`, `400 filter.invalid`. A serialized-nil `objectId` is `400 object.id_required`. Grammar in [Reading data](../database/reading-data.html); pipelines in [Aggregation](../database/aggregation.html).
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/modify -H 'Content-Type: application/json' -d '{
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/modify -H 'Content-Type: application/json' -d '{
   "objectId":"'$OBJ'","dataset":"notes",
   "records":[{"id":"","upsert":true,"ops":[{"type":"$set","path":"","value":{"title":"x"}}]}]}'
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/datasets/query \
-  -H 'Content-Type: application/json' -d '{"dataset":"'$T'_hours","sort":["-start","-_objectId","-id"],"limit":48}'   # any query-subscribe $SP --all-objects --dataset ${T}_hours --sort -start,-_objectId,-id --limit 48
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/datasets/query \
+  -H 'Content-Type: application/json' -d '{"dataset":"'$T'_hours","sort":["-start","-_objectId","-id"],"limit":48}'   # any query-subscribe $SPACE --all-objects --dataset ${T}_hours --sort -start,-_objectId,-id --limit 48
 ```
 
 ## Version history
@@ -275,12 +275,12 @@ A version is a `changeId`. Errors: `404 history.version_not_found`, `404 history
 | POST | `/v1/spaces/:spaceId/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$addToSet any.collections`; checks both ids (`404 object.not_found`, `404 collection.not_found` / `410 object.deleted` for the collection, `400 collection.not_a_collection`, `400 collection.limit_exceeded` above 64 direct collections); `collections/bin` also stamps `bin.movedAt` / `bin.movedBy` |
 | DELETE | `/v1/spaces/:spaceId/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$pull`; checks neither id (the repair path); values and records stay as orphan data; `collections/bin` clears the stamps |
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types -H 'Content-Type: application/json' -d '{"name":"Book","xKey":"book"}'
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types/$T/properties \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types -H 'Content-Type: application/json' -d '{"name":"Book","xKey":"book"}'
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$T/properties \
   -H 'Content-Type: application/json' -d '{"name":"Rating","kind":"number","xKey":"rating"}'
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/collections -H 'Content-Type: application/json' -d '{"name":"Reading list","xKey":"reading_list"}'
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/properties/$OBJ/collections/$C
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/collections -H 'Content-Type: application/json' -d '{"name":"Reading list","xKey":"reading_list"}'
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/collections/$C
 ```
 
 Values are keyed by `propId`, never `xKey`. See [Types and properties](../database/types-and-properties.html), [Collections](../database/collections.html) and [Runtime datasets](../database/runtime-datasets.html).
@@ -328,9 +328,9 @@ A change is `{objectId, dataset, recordIds, tags, changeId}`. The cursor is opaq
 | POST | `/v1/files/cache/free` | `{bytes}` | `{freed}` | LRU, never the only copy |
 | POST | `/v1/files/cache/sweep` | — | 204 | |
 
-```bash
+```sh
 curl -X POST -T photo.jpg -H 'Content-Type: image/jpeg' \
-  "http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/files?name=photo.jpg"   # any file attach $SP $OBJ photo.jpg
+  "http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/files?name=photo.jpg"   # any file attach $SPACE $OBJ photo.jpg
 ```
 
 See [Files](../files/index.html).
@@ -392,9 +392,9 @@ See [Sync status](../realtime/sync-status.html) and [Debugging](../operations/de
 | POST | `/v1/processes/:id/finish` | `{status: done\|failed\|cancelled, error?}` | `{subscribers}` | `error` iff failed |
 | POST | `/v1/processes/:id/cancel` | `{identity?}` | `{subscribers}` | `409 process.ambiguous` |
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/events \
-  -H 'Content-Type: application/json' -d '{"type":"ui.open_object","scope":"device","data":{"spaceId":"'$SP'","objectId":"'$OBJ'"}}'
+  -H 'Content-Type: application/json' -d '{"type":"ui.open_object","scope":"device","data":{"spaceId":"'$SPACE'","objectId":"'$OBJ'"}}'
 ```
 
 See [Event bus](../realtime/event-bus.html) and [Processes](../realtime/processes.html).
@@ -445,7 +445,7 @@ Export is a manual copy of selected local collections, including their scope, sp
 
 With the account-scoped `scratch` collection the [CLI example](cli.html#local-store) creates, export it and import the same file back; `DEST` pointed at another authorized server copies it there:
 
-```bash
+```sh
 SOURCE=http://127.0.0.1:2046
 DEST=http://127.0.0.1:2046
 curl --fail --get "$SOURCE/v1/local/export" \

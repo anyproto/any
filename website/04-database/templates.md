@@ -24,7 +24,7 @@ A template holds its type's values at `<typeId>.<propId>` and its body in the ty
 
 Create an object of the target type filed under `template`, edit it as usual, then set `template.version` once the content is in (`$TYPE` here declares the canonical editor part, whose storage collection is `editor_blocks`; a keyed part's is `<typeId>_<key>`):
 
-```bash
+```sh
 TPL=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"type": "'$TYPE'", "collections": ["template"],
@@ -47,7 +47,7 @@ A template for a collection's rows is the same object with that collection in `c
 
 ## Create from a template
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"from": "'$TPL'", "initialProperties": {"any": {"name": "Weekly review — 13 Oct"}}}'
@@ -55,7 +55,9 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
 any object create $SPACE --from $TPL --properties '{"any":{"name":"Weekly review — 13 Oct"}}'
 ```
 
-The new object has the template's type, its collections minus the built-in markers (`template`, `bin`, `miniapp`), its `any.*` values, its declared property values under its type and its own non-marker collections (a collection the request adds brings no values), and a copy of its body and every other dataset its type's parts declare: editor blocks keep their ids, a `records` dataset with derived ids gets fresh ones, stamps are re-derived for the copier. Request values win: `collections` are added to the copied set, and `initialProperties` are written over the copied values (replaced, never cleared — send an empty value, not `null`, and clear it after the create with a `null` patch on `…/set/:ownerId`). `type` is optional and must equal the template's (`400 template.type_mismatch`). `initialProperties.any.type` and `any.collections` are ignored on every create: membership comes from `type` and `collections` only.
+The new object copies the template's type, non-marker collections (dropping `template`, `bin`, `miniapp`), `any.*` fields, declared properties, and every declared dataset body (editor blocks keep their ids; derived-id `records` datasets mint fresh ids; stamps re-derive for the copier).
+
+Request overrides win: `collections` merges additively, `initialProperties` overwrites copied fields (send an empty value rather than `null`, or clear after create via `…/set/:ownerId`), `type` must match the template (`400 template.type_mismatch`), and `initialProperties.any.type` / `any.collections` are ignored.
 
 The row is stamped with what it was made from:
 
@@ -65,21 +67,24 @@ The row is stamped with what it was made from:
 
 A later edit of the template never changes an object made from it. An agent finds the objects behind a template's current version with `{"$and": [{"any.type": "<typeId>"}, {"any.template.id": "<templateId>"}, {"any.template.version": {"$lt": 2}}, {"any.collections": {"$nin": ["template"]}}]}` — the type clause keeps the scan small, the `$nin` keeps out a template copied from the template. There is no merge endpoint, and the stamp names a version, not a change: bringing an object up to date is the client's own write of the template's current values and body over it, then of the stamp — `POST …/properties/$OBJ/set/any` with `{"patch": {"template": {"id": "<templateId>", "version": 2}}}`; `{"patch": {"template": null}}` detaches it.
 
-> **Why it matters.** The copy is one request and the reply comes after the whole of it — open the new object from the `201`, not from a subscription event: the row lands as one change, then each dataset as changes of its own (up to 1000 records each, every one moving `modifiedAt`), nothing on the row marks the copy complete, and a copy that fails midway is deleted (`added`, then `removed`). There is no template format to parse: a template renders, edits and syncs as the object it is.
+Open the new object from the `201` reply rather than from a subscription event: the row lands first, then each dataset in changes of up to 1,000 records (each moving `modifiedAt`), with no "copy complete" flag, and a failed copy rolls back via delete (`added`, then `removed`). A template is just an ordinary object that renders, edits, and syncs like any other.
 
-What a copy does not carry: **files** stay bound to the template (a copy's file links break when the template or the file is deleted — attach the bytes to the copy and rewrite the link to make a file its own); **saved views** live on the template's `dataview` object (copy that object with `from` too, with `initialProperties.dataview.host` set to the new object, or its views show on the template's host as well); a **link to the template itself** keeps pointing at it. A record the source's dataset refuses today (a required field unset since) is `409 template.record_refused`, and the half copy is deleted (a delete that fails too is logged and the object stays). A value of local or account scope, a record field declared local, derived or stamped, and on a dataset that is not `dynamic` a field no definition declares any more, stay behind.
+What a copy omits:
+- **Files & relations:** attached files stay bound to the template (re-attach and rewrite `any://f/` links to decouple), and links pointing at the template keep their target.
+- **Saved views:** copy the template's `dataview` object separately with `initialProperties.dataview.host` set to the new object.
+- **Scope/schema skips:** `local`/`account` properties, `local`/`derived`/stamped record fields, retired schema fields, and invalid records (`409 template.record_refused`, rolling back the half-copy).
 
 ## Duplicate, and save as template
 
 `from` on any other object is a plain duplicate — collections as they are (minus the markers), a stamp it carries kept, so lineage survives:
 
-```bash
+```sh
 any object create $SPACE --from $OBJ
 ```
 
 Save an existing object as a template by copying it into the marker:
 
-```bash
+```sh
 any object create $SPACE --from $OBJ --collection template \
   --properties '{"template":{"title":"Weekly review","version":1}}'
 ```
@@ -90,7 +95,7 @@ The `template` group is admitted only with the marker in `collections` (`400 dat
 
 Templates for a type:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' \
   -d '{"filter": {"$and": [{"any.collections": "template"},

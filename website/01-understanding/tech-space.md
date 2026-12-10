@@ -44,7 +44,7 @@ Fields mix scopes on purpose: `type`, `name`, `description`, `icon`, `remoteStat
 
 `GET /v1/spaces` maps `spaces` rows into `SpaceInfo`, filtering to active rows by default; `GET /v1/spaces?status=one_to_one_pending` or `status=deleted` selects the others. `POST /v1/spaces/query` and `POST /v1/spaces/query/subscribe` expose the raw rows through the same windowed primitive every dataset uses:
 
-```bash
+```sh
 curl -N -X POST http://127.0.0.1:2046/v1/spaces/query/subscribe \
   -H 'content-type: application/json' \
   -d '{"sort":["-createdAt","-id"],"limit":50}'
@@ -85,8 +85,6 @@ Everything here is *about you*: which spaces you are in, what you call your devi
 - **Multi-device for free.** A second device restored from the mnemonic derives the same tech space, pulls it first, and immediately knows every space to join, every device sibling, and every account-scoped value — before any shared space has loaded.
 - **Privacy by construction.** Other members never see your space list, your device names, your read markers or your settings, because those rows never enter a shared tree.
 - **One CRDT.** Account state converges by the same rules as everything else; there is no separate "preferences sync" with its own conflict story.
-
-> **Why it matters.** A hosted backend stores your account profile, device list and per-user preferences in tables only the server can join. any stores them in a space only you can decrypt, replicated by the same protocol as your documents — so "which devices are mine" is a query, and answering it needs no server at all.
 
 ## Further reading
 

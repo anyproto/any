@@ -27,7 +27,7 @@ Every successful operation returns `204 No Content`. `self-remove`, `cancel-join
 
 Pending requests appear on `GET /v1/spaces/:spaceId/members/requests`; pass a row's `recordId` as `requestRecordId`.
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/accept \
   -H 'Content-Type: application/json' -d '{"requestRecordId": "bafy…", "permission": "writer"}'
 
@@ -35,7 +35,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/decline \
   -H 'Content-Type: application/json' -d '{"identity": "A6ux…"}'
 ```
 
-```bash
+```sh
 any acl accept  <spaceId> --record <recordId> [--permission writer]
 any acl decline <spaceId> --identity <identity>
 ```
@@ -50,14 +50,14 @@ A request takes no seat until it is accepted. An accept the owner's plan has no 
 
 ## Changing permissions
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/permissions \
   -H 'Content-Type: application/json' -d '{"changes": [
         {"identity": "A6ux…", "permission": "reader"},
         {"identity": "BcdE…", "permission": "admin"}]}'
 ```
 
-```bash
+```sh
 any acl grant <spaceId> <identity> <permission>
 ```
 
@@ -65,30 +65,28 @@ Members see their own change on `SpaceInfo.ownRole` and on the [members stream](
 
 ## Removing members
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/remove \
   -H 'Content-Type: application/json' -d '{"identities": ["A6ux…", "BcdE…"]}'
 ```
 
-```bash
+```sh
 any acl remove <spaceId> <identity>...
 ```
 
 Removal rotates the space's read key. Content written after the rotation is encrypted under a key the removed accounts never receive.
 
-> **Why it matters.** Removal is enforced by cryptography rather than by a server refusing reads: what a removed member keeps is the ciphertext they already had, and the sync nodes cannot hand them anything newer they could decrypt.
-
 ## Adding by identity
 
 When you hold the account id, add directly instead of passing an invite token:
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/add \
   -H 'Content-Type: application/json' -d '{"accounts": [
         {"identity": "A6ux…", "permission": "writer", "metadata": {"name": "Alice"}}]}'
 ```
 
-```bash
+```sh
 any acl add <spaceId> <identity>[,<identity>...] <permission>
 ```
 
@@ -110,7 +108,7 @@ Accept flips the synced status to active on every device and loads the space; it
 
 ## Ownership and leaving
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/ownership \
   -H 'Content-Type: application/json' -d '{"newOwner": "A6ux…", "oldOwnerPerm": "admin"}'
 
@@ -119,7 +117,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/cancel-join
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/stop-sharing
 ```
 
-```bash
+```sh
 any acl ownership    <spaceId> --new-owner <identity> [--old-owner-perm admin]
 any acl self-remove  <spaceId>
 any acl cancel-join  <spaceId>

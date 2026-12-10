@@ -11,8 +11,8 @@ A page is an object whose type is a **document type**: a type with one part whos
 
 ## The built-in `page`
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"type": "page", "initialProperties": {"any": {"name": "Reading list"}}}'
 ```
@@ -21,12 +21,12 @@ That is the whole declaration: `page` is registered, not created, so there is no
 
 ## Declaring your own type
 
-```bash
-DOC=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SP/types \
+```sh
+DOC=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types \
   -H 'Content-Type: application/json' \
   -d '{"name": "Article", "xKey": "article", "layout": {"type": "page"}}' | jq -r .typeId)
 
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types/$DOC/parts \
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DOC/parts \
   -H 'Content-Type: application/json' \
   -d '{"key": "body", "name": "Body", "ui": {"type": "document"},
        "datasets": [{"module": "editor"}]}'
@@ -49,8 +49,8 @@ The `xKey` must not collide with another type's or collection's handle, nor with
 
 Create an object with the type:
 
-```bash
-OBJ=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects \
+```sh
+OBJ=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"type": "'$DOC'", "initialProperties": {"any": {"name": "Reading list", "tags": ["books"]}}}' \
   | jq -r .objectId)
@@ -60,16 +60,16 @@ To place it in the wiki tree, also send `"collections": ["<wikiCollectionId>"]` 
 
 Then write its body through the editor — the object already holds the storage collection because its type declares the part:
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/editor/editor_blocks/markdown/append \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/editor/editor_blocks/markdown/append \
   -H 'Content-Type: application/json' \
   -d '{"content": "# Reading list\n\n- [ ] Children of Time"}'
 ```
 
 List a space's documents with a filter on the type, most recently edited first. A binned object keeps its type, so exclude the `bin` collection:
 
-```bash
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects/query \
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' \
   -d '{"filter": {"$and": [{"any.type": "'$DOC'"}, {"any.collections": {"$nin": ["bin", "template"]}}]},
        "sort": ["-modifiedAt", "-id"], "limit": 50}'
@@ -79,6 +79,10 @@ The same body against `…/objects/query/subscribe` gives a live document list. 
 
 ## Built-in or bundle
 
-In a local-first system there is no central moment where "the pages type" gets created. Two members working offline would each create one, and the CRDT would faithfully keep both — the space ends up with parallel "Pages" types. The built-in `page` avoids that by being registered: it exists everywhere, but its definition is frozen — no properties, no layout. Registering your own type as a bundle keeps it a plain user type — properties, layout, parts — while the registry converges every device on one id: `POST …/bundles` with the type declared on the root is adopt-or-install, so whoever runs it second adopts the first one's type. Pick `page` for a plain body, a bundle-registered type for a document that is also a record. Well-known document types — a meeting with its notes, summary and transcript — come ready-made from the server's catalog ([Apps](../tutorial/apps.html)), so a client sets those up rather than declaring its own; a journal entry is a page filed under the journal collection.
+In a local-first system there is no central moment where "the pages type" gets created: two offline members creating it would produce competing types in the space.
+
+- **Built-in `page`:** registered globally and identical everywhere, though frozen (no custom properties or layout). Pick `page` when a plain document body is enough.
+- **Bundle-registered types:** declare your own type on a [bundle](../collaboration/bundles.html) root (`POST …/bundles`) so properties, layout, and parts stay customizable while every device adopts the same converged id.
+- **Catalog types:** standard document types such as meetings or journals come ready-made from the server's [Catalog](../collaboration/catalog.html) ([Apps](../tutorial/apps.html)).
 
 > **Note.** A page's body is not part of the type's row. It is the editor storage collection on the same object, which is why an object can be a page with no blocks yet (an empty `records` array on the `editor_blocks` query) and why the body is searchable through the editor chunker under the `basic` scope (see [search](../search/index.html)).

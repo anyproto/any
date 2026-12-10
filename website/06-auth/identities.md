@@ -18,7 +18,7 @@ Account-scoped — these routes sit outside the `/v1/spaces/:spaceId` group.
 | GET | `/v1/identities/:identity/icon` | the avatar behind the row's `iconCid`, as image bytes |
 | GET | `/v1/identities/subscribe` | live directory changes over SSE |
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/identities
 ```
 
@@ -36,7 +36,7 @@ curl -s http://127.0.0.1:2046/v1/identities
 | `name`, `description`, `iconCid` | the last resolved profile — omitted until resolved |
 | `spaceIds` | spaces where the identity is currently seen; pruned when you leave or offload a space |
 
-```bash
+```sh
 any identities list            # alias: any contacts
 any identities get A5k…
 any identities icon A5k… -o alice.png

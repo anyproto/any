@@ -9,7 +9,7 @@ The server is a CGO-free Go binary. Full-text and vector search compile into eve
 
 ## Building
 
-```bash
+```sh
 make build            # bin/any with -tags llamacpp
 make llamacpp         # prebuilt llama.cpp libs into bin/llamacpp (also part of make build)
 make test             # go test ./..., then the local-embedder packages with -tags llamacpp

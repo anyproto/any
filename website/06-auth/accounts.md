@@ -19,7 +19,7 @@ The derivation `index` defaults to **1**, the `any` account index. Index 0 is re
 
 ## First run: `any init`
 
-```bash
+```sh
 any init                                  # create a fresh account, print the mnemonic once
 any init --mnemonic-stdin < phrase.txt    # log in to an existing account (fresh device key)
 any init --mnemonic "w1 … w12" --index 0  # log in to an anytype-derived account
@@ -57,7 +57,7 @@ Creating an account and logging in to one are different paths.
 
 To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<revision>` with the `revision` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a revision the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
 
-```bash
+```sh
 rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
 curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
 ```
@@ -76,7 +76,7 @@ A managed login carries the account key only. The device key — what the peerId
 
 `any run` does not create wallets. When no account resolves from the data dir — a fresh root, several accounts and no `--account` / `ANY_ACCOUNT` selector, or any managed server — the server starts **unauthorized**. Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/login`, and `/v1/local-discovery` returns `401 auth.required`.
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/auth
 ```
 
@@ -91,7 +91,7 @@ A managed server reports every capability `true` and an empty `accounts` list �
 
 `POST /v1/auth` boots the engine in place — no restart. `mnemonic` and `accountId` are mutually exclusive:
 
-```bash
+```sh
 # create
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{}'
 # log in at index 1 (device key freshly generated)
@@ -128,7 +128,7 @@ The same account is always a no-op — a retry never drops your streams, and `al
 
 CLI equivalents:
 
-```bash
+```sh
 any auth login                            # create
 any auth login --mnemonic-stdin           # log in
 any auth login --account A8g1…            # select (standalone)
@@ -157,7 +157,7 @@ Key login and boot errors (see [Errors](../reference/errors.html) for the full c
 
 `POST /v1/account/deletion` asks the any-sync coordinator to delete the account. The coordinator moves every space the account owns into pending deletion and answers the date it deletes them. The network sets the period.
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/account/deletion      # any account delete --yes
 ```
 
@@ -171,7 +171,7 @@ The request changes nothing on the device and does not sign out. Local reads and
 
 `DELETE /v1/account/deletion` cancels the request while it is pending. A space a node had refused, or one created meanwhile, syncs again within about a minute:
 
-```bash
+```sh
 curl -s -X DELETE http://127.0.0.1:2046/v1/account/deletion    # any account revert-deletion
 ```
 
@@ -188,7 +188,7 @@ A device that kept only the account key can still cancel the deletion. Its [logi
 - **The login waits.** `GET /v1/auth` reports the state as `login.deletion`, and `DELETE /v1/account/deletion` answers during the wait: the revert needs the account key and the coordinator, not the account's data. After the revert the login ends on its own.
 - **The login ends.** The account opens and `GET /v1/account` carries `deletion.state: "pending"`.
 
-```bash
+```sh
 any auth login --mnemonic-stdin < phrase.txt
 curl -s http://127.0.0.1:2046/v1/auth           # waiting: "login": { …, "deletion": { "state": "pending", … } }
 any account revert-deletion                     # 200 { "state": "active", … }, waiting or open

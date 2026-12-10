@@ -27,13 +27,11 @@ Writes are purpose-built endpoints, not a generic document PUT: property values 
 
 No write returns the record body. Read it back through [`/query`](reading-data.html).
 
-> **Why it matters.** A write is a local append to the object's change DAG. It succeeds offline, is visible to the next query immediately, and syncs when a peer is reachable. `versionId` is what lets a client order its own writes against remote ones without a server clock. Read `rejections` even on a 200: the request succeeded for everything else.
-
 ## Property values
 
 Values are stored at `record[ownerId][propId]`, the **owner** being the object's type or one of its collections. Write them with the owner-scoped set — `$OWNER` is that id, `$PROP_AUTHOR` / `$PROP_YEAR` a string and a number property declared on it:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/set/$OWNER \
   -H 'Content-Type: application/json' \
   -d '{"patch": {"'$PROP_AUTHOR'": "Frank Herbert", "'$PROP_YEAR'": 1965}}'
@@ -51,7 +49,7 @@ Initial values ride object create instead — `initialProperties` keyed the same
 
 `POST /v1/spaces/:spaceId/modify` is the generic write over one object's dataset — a batch of records, each a list of ops, all landing in one change. Below, `$TYPE` declares an auto-id runtime dataset `notes` with `title`, `n`, `tags` and `draft` fields, `$OBJ` is of that type and `$NOTE` an existing record in it ([Runtime datasets](runtime-datasets.html) builds one).
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/modify \
   -H 'Content-Type: application/json' \
   -d '{
@@ -80,7 +78,11 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/modify \
 
 `path` is a dotted field path (`"style.level"` touches one sub-field; `"style"` replaces the object; the empty path with an object value sets several root fields at once). A record with `id: ""` and `upsert: true` is created with a derived id; a named id with `upsert` creates-or-updates; a named id without `upsert` updates only an existing record and rejects a missing one. `traceIds` are opaque labels stored on the change and filterable in history.
 
-`dataset` is a storage collection name — `<typeId>_<key>` for a runtime dataset — that a part of the object's **type** declares, and the object must have that type — otherwise `400 dataset.not_declared` (a name the space does not serve at all is `400 dataset.unknown`). Collections declare no datasets. Module storage collections (`chat_messages`, `editor_blocks`) are written through their own handlers, which stamp derived fields and enforce authorship; `/modify` is for runtime datasets and other dynamic ones. Runtime-dataset rules are checked before the change enters the DAG: a record the schema refuses (an id outside the pattern, a required field missing from a create, a write-once field, a value below the declared shape) fails the call whole with `400 dataset.validation`, nothing written. Author-only fields, tombstoned ids and strict updates of absent ids are decided at apply and come back in `rejections` — see [Runtime datasets](runtime-datasets.html).
+`dataset` names a storage collection (`<typeId>_<key>` for a runtime dataset) declared on a part of the object's **type** — otherwise `400 dataset.not_declared` (`400 dataset.unknown` if unserved in the space). Collections never declare datasets.
+
+Module collections (`chat_messages`, `editor_blocks`) use their dedicated handlers for stamped fields and authorship checks, while `/modify` serves runtime datasets and dynamic collections:
+- **Pre-apply validation:** Runtime-dataset schema violations (bad id pattern, missing required field, write-once overwrite, wrong field type) fail the entire call with `400 dataset.validation`.
+- **Apply-time rejections:** Author-only conflicts, tombstoned ids, and missing strict-update ids appear in the `200` reply's `rejections` array ([Runtime datasets](runtime-datasets.html)).
 
 On a [shared dataset](runtime-datasets.html#shared-datasets) a record `id` — on `/modify` and `/delete-records` alike — is the plain record id, or the `<objectId>/<recordId>` a read returned for a record of the request's own `objectId`. Another object's record is `400 record.wrong_object`, and `recordIds` in the reply carry the `<objectId>/<recordId>` form.
 
@@ -98,7 +100,7 @@ Constraints (`400 request.schema`): explicit record ids, no `upsert` (local fiel
 
 ## Delete records
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/delete-records \
   -H 'Content-Type: application/json' \
   -d '{"objectId": "'$OBJ'", "dataset": "'$TYPE'_notes", "recordIds": ["'$NOTE'"]}'

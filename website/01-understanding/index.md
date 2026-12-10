@@ -1,10 +1,10 @@
 ---
-title: Understanding any
-description: The three pieces — an encrypted local database, sync between devices and members, and a sandboxed runtime for programs and agents — and how data flows through them.
+title: Understanding Any
+description: The three pieces in Any — an encrypted local database, sync between devices and members, and a sandboxed runtime for programs and agents — and how data flows through them.
 group: Get Started
 order: 0
 ---
-# Understanding any
+# Understanding Any
 
 `any` is a reactive, local-first, end-to-end-encrypted database with Mongo-style queries, built-in chat and editor CRDTs, and a sandboxed Python runtime for jobs and agents that live inside your own data. This section explains the model; the quickstart gets you running in five minutes.
 
@@ -46,8 +46,6 @@ Steps 1–4 happen on your machine, online or not. The background leg runs whene
 ## How a read flows
 
 Reads never leave the device. `POST /v1/spaces/:id/query` runs a filter/sort/limit against the local store and returns a snapshot; `POST /v1/spaces/:id/query/subscribe` returns the same snapshot and then streams `added` / `updated` / `removed` deltas for as long as the connection stays open. See [Reading data](../database/reading-data.html) and [Subscriptions](../realtime/subscribe.html).
-
-> **Why it matters.** Because the database is local, latency is disk latency, not network latency; because sync is a CRDT over an encrypted DAG, the nodes in between hold nothing they can read; and because the runtime lives on the same machine, an agent can work on your data without that data ever being uploaded to anyone.
 
 ## Vocabulary
 

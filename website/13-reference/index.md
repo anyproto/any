@@ -29,7 +29,7 @@ Two binaries, two config files, one API. The `any` CLI is a thin client over the
 ## Conventions used throughout
 
 - Paths are relative to `http://127.0.0.1:2046`; `…` in a path stands for the `/v1/spaces/:spaceId` prefix already shown in that table.
-- `$SP`, `$OBJ`, `$CHAT` in examples are a space id, an object id and a chat object id you substitute.
+- `$SPACE`, `$OBJ`, `$CHAT` in examples are a space id, an object id and a chat object id you substitute.
 - Dates on the wire are instants: `{"$date": "2026-08-05T17:00:00.000Z"}` — a bare string is a different value type and silently matches nothing in a filter.
 - Property values are keyed by `propId`, never by `xKey`; resolve the handle before you write.
 - Dataset writes return `{versionId, changeId, recordIds}`, not the record — read it back through a query or subscription.

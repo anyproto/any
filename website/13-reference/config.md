@@ -1,6 +1,6 @@
 ---
 title: Server configuration
-description: Every any server config key with its env var, flag, default and precedence — data dir, listen address, network, index, files, push, logging.
+description: Every `any` server config key with its env var, flag, default and precedence — data dir, listen address, network, index, files, push, logging.
 order: 50
 ---
 # Server configuration
@@ -65,8 +65,6 @@ CLI-side flags (`--addr`, `--timeout`, `--verbose`, `--control-token` / `ANY_CON
 | `log.levels` | — | `[]` | per-logger overrides, `[{name, level}]`; first match wins |
 
 The passkey is the one secret the server may need at boot: it comes from the env var named by `auth.passkeyEnv`, or from stdin with `--passkey-stdin`. There is no interactive prompt.
-
-> **Why it matters.** Nothing here points at a hosted backend. `dataDir` is the whole database — copy it and you have moved your data; the network config only names the sync nodes that relay ciphertext between your devices. See [Networks](../operations/networks.html) for staging and self-hosted nodeconfs, [Data directory](../operations/data-dir.html) for what the root holds.
 
 ## Search index (`index.*`)
 
@@ -145,7 +143,7 @@ log:
   outputPaths: ["/var/log/any/server.log"]
 ```
 
-```bash
+```sh
 ANY_DATA_DIR=/var/lib/any ANY_LISTEN_ADDR=127.0.0.1:7002 any run
 ```
 

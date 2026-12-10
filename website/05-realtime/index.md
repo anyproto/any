@@ -8,7 +8,7 @@ aliases:
 ---
 # Realtime
 
-Everything live in Any arrives over plain HTTP Server-Sent Events from the local server, plus optional push notifications when the client is away. A subscription is a moving window over a query: one request opens a stream that delivers a snapshot followed by per-change deltas, and the CRDT engine keeps that window correct as writes land from this device or from peers.
+Everything live in Any arrives over plain HTTP Server-Sent Events from the local `any` server, plus optional push notifications when the client is away. A subscription is a moving window over a query: one request opens a stream that delivers a snapshot followed by per-change deltas, and the CRDT engine keeps that window correct as writes land from this device or from peers.
 
 ## One envelope, one reason set
 
@@ -55,8 +55,6 @@ client                          any (127.0.0.1:2046)
   │ ◀───────────────────────────── │
   │  (reopen)                      │
 ```
-
-> **Why it matters.** The subscription engine runs next to the data, on your device. A window is served from the local indexed store, so a subscription costs no network round-trip and keeps working offline — remote changes show up as ordinary `changes` frames when sync brings them in.
 
 ## Why SSE and not WebSocket
 

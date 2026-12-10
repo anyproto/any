@@ -5,7 +5,7 @@ order: 90
 ---
 # anybao.toml
 
-One TOML file configures everything host-side for `anyrt`: which any server to talk to, which space is the agent's home, which repo spaces supply its code, and where and how long traces are kept. CLI flags override file values; secrets never appear in it.
+One TOML file configures everything host-side for `anyrt`: which `any` server to talk to, which space is the agent's home, which repo spaces supply its code, and where and how long traces are kept. CLI flags override file values; secrets never appear in it.
 
 ## Discovery and precedence
 
@@ -19,13 +19,13 @@ Agent config — what programs read through `config.get` — lives in the workin
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `addr` | string | `http://127.0.0.1:7001` | the any server base URL |
+| `addr` | string | `http://127.0.0.1:7001` | the `any` server base URL |
 | `[agent].space` | string | `bao` | working space — chat, memory, `agent_config`, user-authored skills and programs. `bao` is the account's [agent space](../database/spaces.html#the-accounts-agent-space), the row with `anySpaceType: "bao"`; any other value is looked up by name or id. The runtime creates no space |
 | `[agent].name` | string | `bao` | the `agent.name` the agent signs its chat messages with |
 | `[agent].control_port` | u16 | `7010` | loopback control API port |
 | `[overlays].<alias>` | string \| `{space, invite?}` | — | named module sources; values are STRICTLY space ids, never names. `agent` is the shipped programs + skills repo |
 | `[paths].traces` | path | `traces` | JSONL trace directory for the `file` backend; raw blob files (`blobs/`) for either backend |
-| `[traces].backend` | `"any"` \| `"file"` | `"any"` | where `serve` lands traces: the any server's local store, scoped to the working space, or JSONL files under `[paths].traces` |
+| `[traces].backend` | `"any"` \| `"file"` | `"any"` | where `serve` lands traces: the `any` server's local store, scoped to the working space, or JSONL files under `[paths].traces` |
 | `[traces].retain_conversations` | duration \| `"never"` | `"60d"` | how long conversation run bodies are kept (`d`, `h`, `m`, `s` units) |
 | `[traces].retain_jobs` | duration \| `"never"` | `"30d"` | how long every other program's run bodies are kept |
 | `[config]` | table | — | agent-config hard seeds: FLAT quoted dotted keys |

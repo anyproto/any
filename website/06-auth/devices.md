@@ -61,7 +61,7 @@ Account-scoped, behind the `/v1` auth guard.
 | POST | `/v1/devices/activate` | `{app, peerId?}` — write this device's claim for the device `peerId` names, or for this device when absent; a self claim also self-heals `apps.<app>` → `204` |
 | DELETE | `/v1/devices/:peerId` | prune a row → `204` |
 
-```bash
+```sh
 curl -s -X PUT http://127.0.0.1:2046/v1/devices/me \
   -H 'Content-Type: application/json' -d '{"name": "laptop", "apps": {"bao": {"version": "1.2"}}}'
 
@@ -79,7 +79,7 @@ curl -s http://127.0.0.1:2046/v1/devices
   "self": "12D3KooW…" }
 ```
 
-```bash
+```sh
 any devices list
 any devices register --name laptop --app bao=1.2
 any devices register --remove-app bao

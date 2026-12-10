@@ -16,7 +16,7 @@ index:
   embedder: local
 ```
 
-```bash
+```sh
 any run --config ./any-config.yml
 ```
 
@@ -28,7 +28,7 @@ The GGUF downloads on first boot if it is not in the root's model cache; full-te
 2. **Environment** — prefix `ANY_`, underscores map to nested keys (`ANY_LISTEN_ADDR` → `listen.addr`).
 3. **Flags** — override both.
 
-```bash
+```sh
 ANY_LOG_LEVEL=debug any run --config ./any-config.yml --addr 127.0.0.1:7002
 ```
 

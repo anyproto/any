@@ -38,11 +38,9 @@ Not everything belongs in the database. A "open this document" directive, a prog
 
 Network scopes ride any-sync's ephemeral pub/sub: read-key-encrypted, per-message signed, relayed through the responsible sync nodes and directly between LAN peers. `sender.identity` is taken from the message signature — a payload's claims about its sender are discarded, so presence-style signals cannot be spoofed. Members who are offline simply miss the event.
 
-> **Why it matters.** Account and space events are encrypted with the same space read key as the data and signed by the account key, so a relay node forwards ciphertext it cannot read. Cross-device signalling works without a broker that sees your traffic, and within a LAN it works with no server at all.
-
 ## Publish
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/events \
   -H 'Content-Type: application/json' \
   -d '{"type":"ui.open_object","scope":"device",
@@ -94,7 +92,7 @@ es.addEventListener("error", closeStream);
 // Also call es.close() when the view closes.
 ```
 
-```bash
+```sh
 curl -N 'http://127.0.0.1:2046/v1/events/subscribe?type=process.*'
 any events subscribe --type 'process.*' --scope space --space SPACE
 ```

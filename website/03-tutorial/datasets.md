@@ -42,7 +42,7 @@ The rule of thumb: a thing that stands on its own — that you would open, show 
 
 A dataset belongs to a **part** of a type — the display unit a client renders it in. Create a `mailbox` type, then a part with the dataset inline:
 
-```bash
+```sh
 MAILBOX=$(curl -s -X POST $API/spaces/$SPACE/types -H 'content-type: application/json' \
   -d '{"name": "Mailbox", "xKey": "mailbox"}' | jq -r .typeId)
 
@@ -81,7 +81,7 @@ The rules travel with the data: a second device, an offline peer and a member on
 
 The object's type must be the declaring one — no write sets it for you:
 
-```bash
+```sh
 INBOX=$(curl -s -X POST $API/spaces/$SPACE/objects -H 'content-type: application/json' \
   -d '{"type": "'$MAILBOX'", "initialProperties": {"any": {"name": "Inbox"}}}' | jq -r .objectId)
 DS=${MAILBOX}_messages
@@ -91,7 +91,7 @@ DS=${MAILBOX}_messages
 
 `/upsert` is the ingest path for a dataset with user ids. Every record is keyed by the id you give it: absent ids are created, present ones are diffed field by field, identical ones are skipped. Re-running the same batch writes nothing, so an import job can run on a schedule without ever duplicating a message. A request body is capped at 1 MB, so the importer sends the mailbox in batches that fit:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/upsert -H 'content-type: application/json' -d '{
   "objectId": "'$INBOX'", "dataset": "'$DS'", "pageSize": 500,
   "records": [
@@ -115,7 +115,7 @@ Two records so the call runs as written; the real import is the same call 500 re
 
 Each call writes one CRDT change per `pageSize` records (500 by default), not one per email. A record that breaks the schema — no subject, a string where an instant belongs, a write to `importedAt` — comes back in `rejections` with a code and a reason while the rest of the batch lands; a clean batch has no `rejections` key ([Upsert](../database/writing-data.html#batch-upsert)). Mark a message read later with the ordinary record write:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/modify -H 'content-type: application/json' -d '{
   "objectId": "'$INBOX'", "dataset": "'$DS'",
   "records": [{"id": "imap:INBOX:4201",
@@ -128,7 +128,7 @@ The same op against `subject` is refused: write-once.
 
 Dataset reads are the per-object query with the storage collection name. Newest first, one screen at a time:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/query -H 'content-type: application/json' -d '{
   "objectId": "'$INBOX'", "dataset": "'$DS'",
   "filter": {"read": false},
@@ -143,7 +143,7 @@ curl -s -X POST $API/spaces/$SPACE/query -H 'content-type: application/json' -d 
 
 The `search` mapping in the declaration put every message into the space's search index under its subject, sender and body. Search is a separate call, hybrid by default — full-text plus a semantic leg that joins whenever an embedder is available:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/search -H 'content-type: application/json' \
   -d '{"query": "invoice september", "limit": 10}'
 
@@ -156,7 +156,7 @@ A hit names the object, the dataset and the record id, so it leads straight back
 
 Aggregation pipelines run over a dataset the same way queries do:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/aggregate -H 'content-type: application/json' -d '{
   "objectId": "'$INBOX'", "dataset": "'$DS'",
   "pipeline": [

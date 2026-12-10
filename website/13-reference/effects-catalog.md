@@ -39,7 +39,7 @@ In Python, programs call the facades rather than `effect()` directly: `http.get(
 
 ## Route classification
 
-`http.*` is one door, but the host classifies every request by its method and route (the any server is recognized by its base URL), and that classification decides both the kind and the capability:
+`http.*` is one door, but the host classifies every request by its method and route (the `any` server is recognized by its base URL), and that classification decides both the kind and the capability:
 
 | Route | Kind | Cap |
 |---|---|---|
@@ -53,7 +53,7 @@ In Python, programs call the facades rather than `effect()` directly: `http.get(
 A program that only reads can therefore be granted `data.read` and nothing else, and an LLM call is a *read* — replay serves the recorded completion instead of spending tokens again.
 
 ```python
-# a read against the local server — classified data.read
+# a read against the local `any` server — classified data.read
 base = effect("runtime.get", {"key": "any.base_url"})["value"]
 r = http.post(f"{base}/v1/spaces/{space}/objects/query",
               json={"filter": {"any.type": "page"}, "limit": 10})
@@ -75,5 +75,3 @@ A ref with nothing stored fails the call typed `SecretMissing` and the runtime a
 http.get("https://api.example.com/me",
          credential={"ref": "connector.key.example", "header": "Authorization", "prefix": "Bearer "})
 ```
-
-> **Why it matters.** A program never holds a secret and a trace never contains one, so a run can be shared, replayed, or handed to a model for debugging without leaking credentials. See [Credentials](../agents/connectors-and-credentials.html#credentials-and-secret-injection) and [Effects](../agents/effects-and-limits.html).

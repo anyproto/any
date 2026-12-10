@@ -11,7 +11,7 @@ An object is a document in a space: exactly one **type** — what it is — any 
 
 ## Create an object
 
-```bash
+```sh
 OBJ=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"type": "page", "initialProperties": {"any": {"name": "Dune"}}}' \
@@ -21,7 +21,7 @@ OBJ=$(curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
 
 A plain page named Dune, body empty. CLI:
 
-```bash
+```sh
 any object create $SPACE --type page --properties '{"any":{"name":"Dune"}}'
 ```
 
@@ -38,7 +38,7 @@ Any other top-level key answers `400 request.unknown_field` naming the accepted 
 
 A person filed under two facets is one call — `$PERSON` the type, `$CONTACT` and `$INVESTOR` collections, `$STATUS` a property declared on the contact collection:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
   -d '{"type": "'$PERSON'", "collections": ["'$CONTACT'", "'$INVESTOR'"],
@@ -48,7 +48,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
 
 ## Set the type, file under collections
 
-```bash
+```sh
 curl -X POST   http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/type/$TYPE
 curl -X POST   http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/collections/$COLL
 curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/collections/$COLL
@@ -67,7 +67,7 @@ A storage collection — chat messages, editor blocks, a runtime dataset — liv
 
 Every object is one row in the space's `objects` storage collection. Read it back through the cross-object query:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' \
   -d '{"filter": {"id": "'$OBJ'"}}'
@@ -95,7 +95,7 @@ An illustrative row for a page filed under the wiki collection:
 
 A request that names an object also takes a short id, the head of the id: an optional `bafyrei`, then 5 to 52 of the characters that follow it (`[a-z2-7]`). The server finds the object in the space's `objects` rows and proceeds with the full id; replies always carry full ids.
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/$SPACE/objects/${OBJ:7:6}
 # → {"objectId": "bafyrei…", "record": {…}}
 ```
@@ -116,7 +116,7 @@ A short id names whichever object carries it now, so it is for the request at ha
 
 The space's tree is the catalog usecase `wiki`: a hidden **collection** whose three columns place any object filed under it. There is no built-in tree type, nothing is stamped on create, and there is no tree endpoint. Set it up once per space and keep the reply — every client, device and member lands on the same ids:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/catalog/wiki/setup \
   -H 'Content-Type: application/json' \
   -d '{"spaceId": "'$SPACE'"}'
@@ -136,9 +136,9 @@ curl -X POST http://127.0.0.1:2046/v1/catalog/wiki/setup \
 | `pos` | string | A lexid ordering key among siblings — allocated by the client. |
 | `folder` | boolean | `true` for a folder. |
 
-An object is in the tree only while it is filed under the wiki collection; its placement is ordinary property values at `<wikiCollectionId>.<propId>`. A page in the tree has `page` as its type for the body and the wiki collection for its place; a folder is the same create with `folder` true. What type a tree object has is up to you — the wiki collection only places it. A Library row (Recents, every type or every collection placed in the tree) is not an object: it is a record of the `library-rows` usecase, keyed by the page and placed by the same `parentId` / `pos`, so it never reaches a page list or a search. The contract is the server's `docs/28-well-known-bundles.md` § Library rows.
+An object is in the tree only while it is filed under the wiki collection; its placement is ordinary property values at `<wikiCollectionId>.<propId>`. A page in the tree has `page` as its type for the body and the wiki collection for its place; a folder is the same create with `folder` true. What type a tree object has is up to you — the wiki collection only places it. A Library row (Recents, every type or every collection placed in the tree) is not an object: it is a record of the `library-rows` usecase, keyed by the page and placed by the same `parentId` / `pos`, so it never reaches a page list or a search ([Catalog](../collaboration/catalog.html)).
 
-```bash
+```sh
 # $WIKI, $PARENT_ID, $POS, $FOLDER: collectionId and properties.* from the setup reply
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
   -H 'Content-Type: application/json' \
@@ -154,7 +154,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects \
 
 List a node's children in order (`""` as the parent lists the top level), one read per level ([Reading data](reading-data.html#paging)). The membership clause is not decoration: an unfiled object keeps its orphan `parentId`, and a binned one keeps its collections.
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' \
   -d '{"filter": {"$and": [
@@ -170,7 +170,7 @@ The columns are plain properties: unindexed on the `objects` storage collection 
 
 A drag-and-drop move is one property write in the wiki collection's namespace — both fields land in a single change (`$NEW_PARENT` is the destination, `""` for the top level); a reorder inside the same parent patches `pos` alone:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/set/$WIKI \
   -H 'Content-Type: application/json' \
   -d '{"patch": {"'$PARENT_ID'": "'$NEW_PARENT'", "'$POS'": "a1"}}'
@@ -182,7 +182,7 @@ The server never allocates a position. Clients compute every `pos` with the lexi
 
 The server keeps a link index next to its search index: every `any://` reference in editor blocks, chat messages and link-bearing property values becomes an edge with a source place, a kind and a canonical target. Three reads serve a contextual panel:
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/backlinks
 # → {"object": [edge…], "parts": [edge…]}
 curl http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/links
@@ -195,7 +195,7 @@ An edge is `{"source": {spaceId, objectId, dataset, recordId, typeId?}, "kind": 
 
 ## Delete an object
 
-```bash
+```sh
 curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ   # → 204
 ```
 

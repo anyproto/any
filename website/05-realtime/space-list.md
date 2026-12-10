@@ -23,7 +23,7 @@ Both take the standard snapshot body (`filter` / `sort` / `limit` / `offset` / `
 
 The allowlist is closed: any other name is `400 request.invalid_field`. The same index object hosts the identities directory, whose rows carry a synced decryption key — that dataset is deliberately unreachable here and is read through `GET /v1/identities` instead (see [Identities](../auth/identities.html)).
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/query \
   -H 'Content-Type: application/json' \
   -d '{"filter":{"spaceType":"any.onetoone"},"sort":["-createdAt","-id"],"limit":50,"includeTotal":true}'
@@ -59,7 +59,7 @@ Because these are plain row fields, changes to them arrive as ordinary `updated`
 - **A settings change on another device** (muting a space, say) updates `settings`.
 - **A deletion** on any device sets `remoteStatus` to a deleted marker (`deleted`; `oneToOneDeleted` / `guestDeleted` for one-to-one and guest spaces) — the row stays as a tombstone, so it arrives as an `updated` event, or as `removed` with `reason: "filtered-out"` when your filter excludes deleted rows. Consumers holding derived per-space state (caches, indexes) purge on it.
 
-```bash
+```sh
 curl -N http://127.0.0.1:2046/v1/spaces/query/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"sort":["-createdAt","-id"],"limit":100}'
@@ -67,8 +67,6 @@ curl -N http://127.0.0.1:2046/v1/spaces/query/subscribe \
 any space subscribe --sort -createdAt,-id --limit 100 \
   | jq 'select(.event=="changes") | .data[] | .updated[]? | {id, ownRole: .doc.ownRole}'
 ```
-
-> **Why it matters.** There is no directory service answering "which spaces do I have". The list is CRDT data owned by the account, so every device converges on the same rows — offline joins, renames on a phone, a demotion by a co-owner — without a central lookup, and the list stays readable with no network at all.
 
 ## Space metadata is elsewhere
 

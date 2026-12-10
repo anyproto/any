@@ -32,8 +32,6 @@ any editor edit "$SPACE" "$OBJ" --old '- [ ] Draft release notes' --new '- [x] D
 3. **Full replacement (`PUT`) with `ifVersion`:** When rewriting most of a page, send the `version` from your `GET` as `ifVersion`. If another change landed in between, the server refuses with `409 markdown.conflict` carrying the current `content` and `version`.
 4. **Append-only logs:** `POST …/editor/editor_blocks/markdown/append` adds blocks at the tail in O(appended size) without reading the existing body.
 
-> **Why it matters.** Quoting `oldText` on `PATCH` or sending `ifVersion` on `PUT` guarantees an agent never silently clobbers edits a user made on another device while the agent was thinking.
-
 ## Searching and traversing links
 
 Use `POST /v1/spaces/:spaceId/search` (`any search`) to find relevant notes, chat threads, or records:

@@ -11,7 +11,7 @@ An object is a row in the space's `objects` storage collection. In the simplest 
 
 ## Create one
 
-```bash
+```sh
 OBJ=$(curl -fsS "$API/spaces/$SPACE/objects" -H 'content-type: application/json' \
   -d '{"type": "page", "initialProperties": {"any": {"name": "Groceries", "description": "for Saturday"}}}' \
   | jq -er .objectId)
@@ -32,7 +32,7 @@ The create body has four keys: `type` — **required** unless `from` names an ob
 
 Reads are POSTs with a Mongo-style body against the space's `objects` storage collection:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/json' \
   -d '{"filter": {"id": "'$OBJ'"}}'
 ```
@@ -53,7 +53,7 @@ curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/j
 
 Make a few more objects, then list them newest first:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/json' \
   -d '{"sort": ["-modifiedAt", "-id"], "limit": 20, "includeTotal": true}'
 ```
@@ -64,13 +64,13 @@ Filters use the same grammar throughout the system — `{"any.name": "Groceries"
 
 Every query has a live twin. Same body, sibling path, and the response is a server-sent event stream. The stream blocks this terminal, so first print the variables you will need in the second one:
 
-```bash
+```sh
 printf 'API=%s\nSPACE=%s\nOBJ=%s\n' "$API" "$SPACE" "$OBJ"
 ```
 
 Then start the stream in your current terminal:
 
-```bash
+```sh
 curl -s -N -X POST $API/spaces/$SPACE/objects/query/subscribe -H 'content-type: application/json' \
   -d '{"sort": ["-modifiedAt", "-id"], "limit": 20}'
 ```
@@ -85,7 +85,7 @@ data: {"records":[{"id":"bafyreib…", "any": {"name": "Groceries", …}}]}
 
 Leave it open. From another terminal (paste the three assignments first), rename the object — a property write on the `any` group:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/properties/$OBJ/set/any -H 'content-type: application/json' \
   -d '{"patch": {"name": "Groceries (Saturday)"}}'
 ```
@@ -101,8 +101,6 @@ data: [{"versionId":"…",
 
 That is the whole reactive model: a snapshot, then `added` / `updated` / `removed` entries for as long as the connection is open — each batch carries only the lists that have something in them. Renames from your other devices, and from every member of the space, arrive on the same stream ([Subscribe](../realtime/subscribe.html)).
 
-> **Why it matters.** The write above returned before any network traffic happened. It landed in the object's change log on this device, the query saw it immediately, and sync to other devices runs in the background whenever a peer is reachable ([Local-first](../understanding/local-first.html)). Nothing in this part changes when you are offline.
-
 ## What a write returns
 
 No write echoes the record. Create answers with the new `objectId`, as above, delete with no content, and every property and dataset write returns the same small receipt:
@@ -117,7 +115,7 @@ No write echoes the record. Create answers with the new `objectId`, as above, de
 
 Back in the terminal that holds `OBJ` (Ctrl-C the stream first):
 
-```bash
+```sh
 curl -s -X DELETE $API/spaces/$SPACE/objects/$OBJ     # → 204
 ```
 

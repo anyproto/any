@@ -21,7 +21,7 @@ A type is properties plus **parts**. A part is a display unit the client renders
 
 Giving the mailbox a notes body is one more part on the type:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/types/$MAILBOX/parts -H 'content-type: application/json' \
   -d '{"key": "notes", "name": "Notes", "pos": "a1", "ui": {"type": "document"},
        "datasets": [{"module": "editor"}]}'
@@ -38,13 +38,11 @@ Two rules keep this flat rather than a hierarchy:
 - **Types never inherit from types.** An object has exactly one type, and that type's parts are the object's parts. There is no chain to resolve and no primary-type contest.
 - **An editor dataset with no key is the same body everywhere.** It lives in the module's canonical storage collection, `editor_blocks` — the one the built-in `page` uses too. Retype an object from `mailbox` to `page` and its notes are still there, because both parts name the same place ([Modules](../modules/index.html)).
 
-> **Why it matters.** The modules are the shapes that are hardest to get right as CRDTs — a block document, a messenger — shipped once and inherited everywhere. Your type gets a real collaborative body by naming a module; the merge rules run on every peer and never reach a server.
-
 ## Telling the client what to render
 
 The server never renders anything, but the type carries the hints a client keys on:
 
-```bash
+```sh
 curl -s -X PATCH $API/spaces/$SPACE/types/$MAILBOX -H 'content-type: application/json' \
   -d '{"layout": {"type": "table"}}'
 
@@ -72,7 +70,7 @@ The `mailbox` type from Part 3 has a problem you cannot see on one machine. Set 
 
 A **bundle** fixes that. It is one root object registered in the space under a permanent id, with the whole type declared on it, and the registry converges every device on one root — whoever installs second adopts the first one's type. Declare the mailbox as a bundle (the space already holds the hand-made type under the handle `mailbox`, so the bundle takes its own):
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/bundles -H 'content-type: application/json' -d '{
   "id": "mail/v1", "name": "Mail", "xKey": "mail", "layout": {"type": "table"},
   "properties": [ {"xKey": "address", "name": "Address", "kind": "string", "xFormat": {"type": "email"}} ],
@@ -96,7 +94,7 @@ curl -s -X POST $API/spaces/$SPACE/bundles -H 'content-type: application/json' -
   "installed": true }
 ```
 
-```bash
+```sh
 any bundle ensure $SPACE --body @mail-bundle.json
 ```
 
@@ -122,7 +120,7 @@ A space is, to its user, a list of apps. Being in the sidebar is a categorisatio
 
 The sidebar is one subscription (it blocks the terminal — Ctrl-C before the pin examples below):
 
-```bash
+```sh
 curl -s -N -X POST $API/spaces/$SPACE/objects/query/subscribe -H 'content-type: application/json' -d '{
   "filter": {"$and": [{"any.collections": "miniapp"},
                       {"any.collections": {"$nin": ["bin"]}},
@@ -132,7 +130,7 @@ curl -s -N -X POST $API/spaces/$SPACE/objects/query/subscribe -H 'content-type: 
 
 A row with `miniapp.bundle` is an installed app and the bundle id says what to run — `mail/v1` opens your mailbox UI, `system:wiki/v1` the wiki. A row without one is an object the user pinned, rendered as the object it is. Pinning the Part 3 inbox:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$SPACE/properties/$INBOX/collections/miniapp     # pin
 curl -s -X POST $API/spaces/$SPACE/properties/$INBOX/set/miniapp \
   -H 'content-type: application/json' -d '{"patch": {"pos": "a2"}}'
@@ -145,7 +143,7 @@ The marker obliges nothing. A plain-text notebook you wrote yourself, declared a
 
 The server ships a catalog of well-known bundles grouped into **usecases**, and installs one into a space with a single call, dependencies included:
 
-```bash
+```sh
 curl -s $API/catalog                                    # the usecases
 curl -s -X POST $API/catalog/wiki/setup -H 'content-type: application/json' \
   -d '{"spaceId": "'$SPACE'"}'

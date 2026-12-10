@@ -11,13 +11,13 @@ The lexical leg of the index is a BM25 full-text index over each document's text
 
 `hybrid` is the default; pass `"mode": "fts"` when you want lexical ranking only — exact terms, identifiers, error strings, names.
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
   -H 'content-type: application/json' \
   -d '{"query": "index.embedder_unavailable", "mode": "fts"}'
 ```
 
-```bash
+```sh
 any search $SPACE "index.embedder_unavailable" --mode fts
 ```
 
@@ -36,7 +36,7 @@ The `query` string is parsed by the full-text engine, so four operators work inl
 | `require` | body array | every listed term (any of the forms above) must be present |
 | `exclude` | body array | no listed term may be present |
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
   -H 'content-type: application/json' \
   -d '{"query": "\"zeppelin disaster\" hind*",
@@ -44,7 +44,7 @@ curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
        "exclude": ["fiction"]}'
 ```
 
-```bash
+```sh
 any search $SPACE '"zeppelin disaster" hind*' --require 1937 --exclude fiction
 ```
 
@@ -63,7 +63,7 @@ Every `hybrid` and `fts` reply opens with the objects whose **name** matches the
 | `phrase` | contains them in order | `"mario ka"*` |
 | `words` | holds every word, any order | `"mario" "ka"*` |
 
-```bash
+```sh
 any search $SPACE "mario ka" --mode fts --limit 5
 ```
 
@@ -88,7 +88,7 @@ A title hit is the object's name doc — `dataset: "prop"`, `recordId: "name"`, 
 
 `"mode": "title"` runs the title block alone, one hit per object, and is the call a search box makes on every keystroke; it takes no `scopes` and no `passages` (`400 request.invalid_field`). `require` and `exclude` bind a title hit against the name alone — a term that occurs only in bodies empties the title block while the bodies still answer as content — and `filter` binds it like any hit. The block is not capped: a one-word query that names hundreds of objects answers titles only, and another typed word narrows it. The costly keystroke is a one-letter last word: the engine walks every posting of every term starting with that letter, body text included, and the name scope only decides which of them score; a client may wait for the second letter.
 
-```bash
+```sh
 any search $SPACE "mario ka" --mode title
 ```
 
@@ -111,7 +111,7 @@ A small English stop-word list is stripped from the FTS-leg query before it runs
 
 Property values are self-describing entries — `"Publisher: Gollancz"`, `"Score: 9"` — so searching by property *name* works too, and bare numbers carry context. A content-only search passes `scopes` without `props`.
 
-```bash
+```sh
 any search $SPACE "gollancz" --scopes props --mode fts
 ```
 

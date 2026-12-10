@@ -234,7 +234,7 @@ run(stop.signal).catch(e => { if (!stop.signal.aborted) console.error(e); });
 
 From the shell, `curl -N` shows the raw frames, and the CLI prints one JSON object per frame (`{"event": …, "data": …}`) so the stream pipes through `jq`. `--properties` opens the cross-object stream; an object id plus `--dataset` opens a per-object one; `--all-objects` plus `--dataset` opens a shared dataset's:
 
-```bash
+```sh
 curl -N http://127.0.0.1:2046/v1/spaces/SPACE/objects/query/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"filter":{"any.type":"page"},"sort":["-modifiedAt","-id"],"limit":20}'

@@ -27,7 +27,11 @@ curl http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/editor/editor_blocks/ma
 
 Returns `{"content": "<markdown>", "version": "<version>"}`: every top-level block rendered to its canonical markdown and joined with a blank line, plus the version of that state ([Saving an edited body](#saving-an-edited-body--ifversion)). Block `text` holds inline markdown only; block-level structure (headings, list items, checkboxes) comes from the block's `type` and `style`. A code block renders with a backtick fence one longer than the longest run of three or more backticks in its text, and three at least, so no line of its text closes it.
 
-Front matter — a first line exactly `---`, then lines that are each blank or YAML-shaped — a key line (a bare key of letters and digits in any script, `_`, `.` and `-`, no spaces, or a quoted key, then `:` and a space or the end of the line), a `- ` list item, or an indented line — the first of them a key line, up to a line exactly `---` or `...`, with at most 64 KiB between the delimiters — is one `front_matter` block whose `text` is the lines between the delimiters, verbatim; it renders between two `---` lines, so a `...` closer reads back as `---`. Only a whole-document write (`PUT`, `PATCH`) recognises it, and only on the first line: anywhere else, with any other line before the closer (a heading, a list or quote marker, a table row, prose, a fence; a blank second line makes the `---` a divider), without a closer, over the size, or in content appended to a page that already has blocks those lines are ordinary markdown. A `front_matter` block that is not first, or whose text would not read back as front matter, renders as a `yaml` code block, and the next whole-document save of that rendering stores it as one. A page whose first block opens with `---` but is not front matter renders a lone `---` block that would close it as `***`. Its GET can still read back as front matter when the rendering is YAML-shaped up to a later line that is exactly `---` or `...` — a list item written `* x` renders as `- x`, a paragraph `---\na: b\n---` becomes the first block once the block above it is deleted. Re-saving that GET converts those blocks into one `front_matter` block once; after that it is stable.
+Front matter is parsed only when a whole-document write (`PUT` or `PATCH`) opens with a specific YAML block:
+
+- **Recognition:** line 1 is exactly `---`, followed by up to 64 KiB of blank lines, YAML key lines (`key:` or `"key":`), `- ` list items, or indented lines (with a key line first), closed by `---` or `...`. That prefix becomes one `front_matter` block storing the inner lines verbatim, and renders between `---` lines (`...` normalizes to `---`).
+- **Fallback:** content appended to an existing page, missing a closer, over 64 KiB, or containing non-YAML lines parses as ordinary markdown (a blank second line turns `---` into a horizontal rule).
+- **Round-trip stability:** a `front_matter` block that is not first or is no longer YAML-shaped renders as a `yaml` code block. Conversely, if deleting top blocks turns a regular `---` divider and subsequent YAML lines into the document opening, `GET` renders `***` for the lone divider when needed, or converts that valid prefix once on the next whole-document `PUT`.
 
 ## Import — `PUT`
 
@@ -99,8 +103,6 @@ Matching rules:
 | `markdown.no_match` | `oldText` not in the current rendering — `GET` and quote the exact text (`details.editIndex`) |
 | `markdown.ambiguous_match` | more than one occurrence without `replaceAll` — add context or set `replaceAll` (`details.editIndex`, `occurrences`) |
 | `markdown.overlapping_edits` | two edits matched intersecting text — merge them (`details.editIndices`) |
-
-> **Why it matters.** `PATCH` replaces the client-side `GET → string-replace → PUT` read-modify-write. Because the match runs against the current state on the server, a stale quote fails loudly instead of silently reverting someone else's concurrent edit elsewhere in the document — and the caller ships O(edit) bytes, not O(document).
 
 ## Append — `POST …/append`
 

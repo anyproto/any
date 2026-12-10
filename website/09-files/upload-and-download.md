@@ -17,12 +17,12 @@ Attaching a file is a single `POST` whose **raw request body is the file** — n
 
 ```sh
 curl -X POST -T photo.jpg -H 'Content-Type: image/jpeg' \
-  "http://127.0.0.1:2046/v1/spaces/$SP/objects/$OBJ/files?name=photo.jpg"
+  "http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/files?name=photo.jpg"
 ```
 
 ```sh
-any file attach $SP $OBJ photo.jpg            # name defaults to basename; server resolves mime (--name, --mime override)
-cat photo.jpg | any file attach $SP $OBJ -    # stdin
+any file attach $SPACE $OBJ photo.jpg            # name defaults to basename; server resolves mime (--name, --mime override)
+cat photo.jpg | any file attach $SPACE $OBJ -    # stdin
 ```
 
 Metadata rides outside the body:
@@ -41,8 +41,6 @@ The reply is a `FileInfo` JSON object containing `fileId` (per-attach handle), `
 - **DAG (≥ 4096 bytes):** bytes are encrypted, chunked into a content-addressed DAG, stored locally as one CARv2 per `rootCid`, and queued for background backup (`durable: false` unless those bytes are already durable in the space). Attach never blocks on the network; peers over LAN or P2P can fetch local bytes immediately, and the persistent backup queue retries across restarts.
 - **Per-space deduplication:** attaching identical bytes in the same space shares one local CAR (`rootCid`) under distinct `fileId`s.
 
-> **Why it matters.** Attach is offline-first: registration completes in the local CRDT immediately, while network backup catches up asynchronously without failing offline writes.
-
 ### Referencing files in data
 
 Store `fileId` (plus denormalized `name`, `mime`, and `size` for instant UI rendering) in records, or embed an [`any://f/` link](../modules/links.html) in markdown or chat attachments:
@@ -54,14 +52,14 @@ Store `fileId` (plus denormalized `name`, `mime`, and `size` for instant UI rend
 ## Downloading content
 
 ```sh
-curl -o photo.jpg "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/content"
-curl -o thumb.jpg "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/content?variant=thumb"
+curl -o photo.jpg "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/content"
+curl -o thumb.jpg "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/content?variant=thumb"
 ```
 
 ```sh
-any file download $SP $FILE > photo.jpg      # raw bytes on stdout
-any file download $SP $FILE -o photo.jpg     # writes file, prints JSON receipt
-any file download $SP $FILE --variant thumb
+any file download $SPACE $FILE > photo.jpg      # raw bytes on stdout
+any file download $SPACE $FILE -o photo.jpg     # writes file, prints JSON receipt
+any file download $SPACE $FILE --variant thumb
 ```
 
 The endpoint serves verified plaintext with the stored `Content-Type`, `Content-Disposition: inline; filename=…`, `Content-Length`, and seekable **`Range` / 206** mapped directly to DAG offsets so `<img>` and `<video>` tags stream and scrub without downloading prefixes.
@@ -82,8 +80,8 @@ Two read paths serve different UI needs:
 ## Deleting files
 
 ```sh
-curl -X DELETE "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE"   # → 204
-any file delete $SP $FILE --yes
+curl -X DELETE "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE"   # → 204
+any file delete $SPACE $FILE --yes
 ```
 
 Deleting a file removes its `payloads` CRDT row in one synced change:

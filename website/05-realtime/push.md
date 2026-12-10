@@ -64,7 +64,7 @@ Two account-private knobs, each `all` / `mentions` / `none`, resolved as **`chat
 | per-space default | `PATCH /v1/spaces/:spaceId/settings` | `SpaceInfo.settings` on `GET /v1/spaces[/:id]`; live on the [space list stream](space-list.html) |
 | per-chat override | `POST /v1/spaces/:s/properties/:chatObjectId/set/chat` with `{"patch": {"notifyMode": "none"}}` | `chat.notifyMode` on the chat object's row from `/objects/query` |
 
-```bash
+```sh
 curl -X PATCH http://127.0.0.1:2046/v1/spaces/SPACE/settings \
   -H 'Content-Type: application/json' \
   -d '{"set":{"notifyMode":"mentions"}}'          # → 204
@@ -87,7 +87,7 @@ Account-scoped, behind the `/v1` auth guard. Every route answers `409 push.disab
 | DELETE | `/v1/push/token` | revoke; the local delete wins even if the node is unreachable → `204` |
 | GET | `/v1/push/subscriptions` | `{subscriptions: [{spaceKey, topic}]}` — the account's server-held topic set, unsigned |
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/push/token \
   -H 'Content-Type: application/json' \
   -d '{"platform":"android","token":"<FCM token>"}'
@@ -100,7 +100,7 @@ The platform enum has no desktop entry: desktop and headless servers are **send-
 
 ## Receiver-side keys
 
-A push arrives when the app, and the server inside it, may not be running. The notification extension therefore needs the key material cached natively. any exposes it as the `push` field on every space row:
+A push arrives when the app, and the server inside it, may not be running. The notification extension therefore needs the key material cached natively. Any exposes it as the `push` field on every space row:
 
 ```json
 { "id": "spc_…",

@@ -74,7 +74,7 @@ otherwise                                   → resume from the stored cursor
 
 Without that check a cursor could name a position the feed will never report again: `ChangedSince` would return nothing, forever, with no error, and the index would silently freeze. The [search index is derived state](../operations/data-dir.html) either way — deleting `<account-dir>/index/` with the server stopped is safe: the next start finds no cursor and re-indexes every space from the change feed.
 
-> **Why it matters.** A hosted backend migrates a table once, on the server, under a maintenance window. any has as many copies of every row as the account has devices, no server to run a script on, and no window in which nobody writes. The only migration that can be correct on every copy is the one the data model already performs on every apply — so that is the only one any performs.
+> **Why it matters.** A hosted backend migrates a table once, on the server, under a maintenance window. Any has as many copies of every row as the account has devices, no server to run a script on, and no window in which nobody writes. The only migration that can be correct on every copy is the one the data model already performs on every apply — so that is the only one Any performs.
 
 ## Further reading
 

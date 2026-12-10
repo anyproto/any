@@ -1,6 +1,6 @@
 ---
 title: Android
-description: Embed the any server inside an Android app process with any.aar — start it on a loopback port, read the bound address, and talk HTTP to it from the app.
+description: Embed the Any server inside an Android app process with any.aar — start it on a loopback port, read the bound address, and talk HTTP to it from the app.
 order: 60
 ---
 # Android
@@ -11,7 +11,7 @@ On Android the server does not run as a separate process — it is a library. `a
 
 Every release publishes `any.aar` (arm64-v8a) alongside the desktop tarballs, with its sha256 in the release notes. Build it yourself with an Android NDK on the path:
 
-```bash
+```sh
 make build-android            # → dist/android/any.aar
 ```
 
@@ -126,5 +126,3 @@ New codes are only ever added: treat a code you don't know like `3`. Codes `4` a
 - **Background limits.** Use `stopNow()` from a deadline-bounded callback; `stop()` drains open streams with a 10 s ceiling.
 - **Memory.** `stop()` returns the server's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `stopNow()`, that happens only when the teardown ends. From `onTrimMemory`, call `trim()` on a worker thread while the server runs.
 - **Push.** Pass the push node to `startWithResult` and cache each space's `SpaceInfo.push` keys in the Keystore so a notification extension can decrypt while the server is not running ([Push](../realtime/push.html)).
-
-> **Why it matters.** The phone holds the whole database. There is no "mobile API" that returns less than the desktop one, no offline cache to invalidate, and no request that fails because the network is down — the app talks to `127.0.0.1` and sync happens whenever it can.

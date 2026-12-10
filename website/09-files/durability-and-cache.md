@@ -23,15 +23,15 @@ Another writer device that downloads an `inflight` file in full queues the backu
 ## Reading status and local transitions
 
 ```sh
-curl "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/status"   # {fileId, objectId, state, cached, attempts?, lastErr?}
-curl "http://127.0.0.1:2046/v1/spaces/$SP/files/stats"           # {total, durable, inflight, limited}
-any file status $SP $FILE
-any file stats $SP
+curl "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/status"   # {fileId, objectId, state, cached, attempts?, lastErr?}
+curl "http://127.0.0.1:2046/v1/spaces/$SPACE/files/stats"           # {total, durable, inflight, limited}
+any file status $SPACE $FILE
+any file stats $SPACE
 ```
 
-Hold `GET /v1/spaces/:spaceId/files/subscribe` (`any file subscribe $SP`) to stream local state changes (`event: ready`, `status`, `lagged`, `closed`). On `lagged` or after reconnecting from `closed`, re-read `stats` rather than maintaining client-side counters.
+Hold `GET /v1/spaces/:spaceId/files/subscribe` (`any file subscribe $SPACE`) to stream local state changes (`event: ready`, `status`, `lagged`, `closed`). On `lagged` or after reconnecting from `closed`, re-read `stats` rather than maintaining client-side counters.
 
-`POST /v1/spaces/:spaceId/files/:fileId/retry` (`any file retry $SP $FILE` → `204`) schedules pending backup work immediately — useful after freeing storage quota for `limited` files.
+`POST /v1/spaces/:spaceId/files/:fileId/retry` (`any file retry $SPACE $FILE` → `204`) schedules pending backup work immediately — useful after freeing storage quota for `limited` files.
 
 > **Note.** `GET …/files/subscribe` reports **local transitions only**. To learn when another member's upload becomes durable and fetchable over the read base, watch `POST …/objects/:objectId/files/query/subscribe` for `networkSign` landing on the payload row (or re-read `GET …/files/:fileId` for `durable: true`).
 
@@ -40,16 +40,14 @@ Hold `GET /v1/spaces/:spaceId/files/subscribe` (`any file subscribe $SP`) to str
 Once a file is durable, local bytes can be fetched proactively or dropped safely:
 
 ```sh
-curl -X POST "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/pin"       # background fetch to cached: true (204)
-curl -X POST "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/offload"   # drop local bytes while keeping row (204)
-any file pin $SP $FILE
-any file offload $SP $FILE
+curl -X POST "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/pin"       # background fetch to cached: true (204)
+curl -X POST "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/offload"   # drop local bytes while keeping row (204)
+any file pin $SPACE $FILE
+any file offload $SPACE $FILE
 ```
 
 - `pin` persists across restarts and emits a `status` frame once `cached: true`.
 - `offload` fails with `409 file.not_durable` if the local copy is still the only durable backup (peer availability alone does not satisfy this check), is a no-op on inline files, and drops bytes for every deduplicated `fileId` sharing that `rootCid` in the space (all remain refetchable).
-
-> **Why it matters.** Because remote copies stay encrypted under the space key, offloading local bytes on mobile or constrained devices reclaims disk safely without trusting a server with plaintext.
 
 ## Account-wide cache controls
 

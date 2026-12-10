@@ -11,7 +11,7 @@ aliases:
 
 ## The default call
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
   -H 'content-type: application/json' \
   -d '{"query": "what did we decide about the reranker?",
@@ -19,7 +19,7 @@ curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
        "limit": 10}'
 ```
 
-```bash
+```sh
 any search $SPACE "what did we decide about the reranker?" --scopes chat,basic --limit 10
 ```
 
@@ -80,13 +80,13 @@ The query embedding is bounded by `index.search.queryEmbedTimeout` (default 5 s)
 
 `filter` keeps only hits whose host object matches, in the [objects query](../database/reading-data.html) filter grammar verbatim — `any.type`, `any.collections`, `<ownerId>.<propId>`, `modifiedAt`, `id`. It binds every mode, like `require` / `exclude`, and checks the object's live row, so a property write counts at once. `limit` still counts matching records.
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/search \
   -H 'content-type: application/json' \
   -d '{"query": "reranker", "filter": {"any.collections": {"$nin": ["bin", "template"]}}}'
 ```
 
-```bash
+```sh
 any search $SPACE reranker --filter '{"any.collections": {"$nin": ["bin", "template"]}}'
 ```
 
@@ -94,8 +94,6 @@ Two replies need care:
 
 - A filter no object matches answers `hits: []` without running a leg: `mode` echoes the request, and `vectorStatus` reads `skipped` (`disabled` on a server without an embedder).
 - `truncated: true` means a leg's read budget ran out under the filter while the page held fewer than `limit` records. The index may hold more matches, so a short page is not exhaustive — narrow the filter or the query. Without a filter the field is absent.
-
-> **Why it matters.** The embedder is the one moving part that can be absent or temporarily down — a model still downloading, an API outage, a laptop without the shared libraries. Degrading to full-text keeps search answering; reporting it lets the caller decide how much to trust a thin result.
 
 ## Weighting knobs
 

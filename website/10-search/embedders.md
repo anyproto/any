@@ -24,7 +24,7 @@ index:
   embedder: local
 ```
 
-```bash
+```sh
 ANY_INDEX_EMBEDDER=none any run      # FTS-only server
 ```
 
@@ -32,9 +32,13 @@ Switching from `none` to an embedder later is not a rebuild: on the next start e
 
 ## `local` — llama.cpp in a child process
 
-The default model is **EmbeddingGemma 2 (Q8_0)**: 768-dimensional, mean pooling, L2-normalized vectors; queries and documents carry the model's task prompts, and a document's prompt names the object it belongs to. The GGUF (310 MB, sha256-pinned) downloads into `<data-dir>/models/` on first boot — resumable, with progress in the server log and as the `index.model_download` [process](../realtime/processes.html) — and never blocks boot. Until it lands the embedder reports unavailable and full-text keeps answering. Servers of different accounts under one data dir share the file: one downloads it under an OS lock on `models/<model>.gguf.lock`, the others wait for it, and if that server dies another takes the download over where it stopped. A transfer that sends nothing for 2 minutes is cut and retried, so a stalled connection never blocks the others. A source that twice serves a whole file failing the checksum is not fetched again until the next start; the `index.model_download` process ends failed.
+The default model is **EmbeddingGemma 2 (Q8_0)**: 768-dimensional, mean pooling, L2-normalized vectors, with task prompts on queries and documents (document prompts include the object name). The sha256-pinned GGUF (310 MB) downloads into `<data-dir>/models/` on first boot without blocking startup, reporting progress in logs and as the `index.model_download` [process](../realtime/processes.html).
 
-Decoding never runs inside the server. On the first embed call, or, on a Mac with the Neural Engine, when documents are waiting at boot, the server re-executes its own binary as a hidden `any run embedder` child and talks to it over stdin/stdout; one child serves every space. The bindings are pure Go (no CGO); the child loads the prebuilt llama.cpp shared libraries at runtime from `index.local.libDir`, default `llamacpp/` next to the binary. `make build` fetches them; the release tarballs ship them. Nothing is loaded into memory until the child starts (the model file is mmapped, plus a ~200 MB context, once it has). A child that serves nothing for 5 minutes is stopped, which returns all of its memory; on a Mac with the Neural Engine it is kept while a batch of documents is being worked through, even one that waits for a function to load; the next call starts it again, about a second when the model is still in the page cache.
+While downloading, semantic search reports unavailable and FTS stays responsive. Multi-account processes under one data dir coordinate the download via an OS lock on `models/<model>.gguf.lock`: idle transfers abort after 2 minutes for retry, and if two full transfers fail checksum verification, downloads halt until the next server start.
+
+Decoding runs out-of-process, never inside the main server. On the first embed call (or on Apple Silicon with Neural Engine support when documents wait at boot), the server spawns its own binary as an `any run embedder` child communicating over stdin/stdout (one shared child across spaces, pure Go bindings loading `index.local.libDir`, default `<exe-dir>/llamacpp`).
+
+The model stays unloaded until the child starts (mmapping the model plus ~200 MB of context) and shuts down after 5 minutes of idle time to free memory — staying resident on Neural Engine Macs across active document batches and function loads. Respawn takes roughly a second from page cache.
 
 The child exists so a llama.cpp fault costs a round of embedding, not the server: a GPU device loss or an internal assertion kills only the child, the batch's documents stay `pending`, and the next round respawns it (with backoff). A frame that outlives `requestTimeout` counts as the same fault — a wedged GPU stops answering rather than failing. A search query takes the child ahead of queued document batches, so a busy re-index delays it by at most the decode in flight, and the child runs at lower scheduling priority (`niceness`) so a full re-index yields to interactive work.
 
@@ -51,7 +55,10 @@ Key `index.local.*` options (see [Configuration reference](../reference/config.h
 
 **GPU offload** is automatic: the bundles carry Metal (macOS arm64) and Vulkan (Linux, Windows — NVIDIA/AMD/Intel) backends alongside the CPU variants, and a backend whose driver is missing simply does not register. Full offload of the default model takes ~2 GB of VRAM; set `gpuLayers: 0` if the embedder should not have it. CUDA/ROCm builds are not bundled — point `libDir` at your own llama.cpp build to use them.
 
-**The Neural Engine** takes over on an Apple Silicon Mac (macOS 15 or later) when the model is `embeddinggemma-2`. The embedder child then also runs the model's Core ML package, whose functions take 128, 256, 512, 1,024 or 2,048 tokens: a text runs on the smallest loaded function that holds it. llama.cpp embeds a text longer than 2,048 tokens and a query no loaded function holds; a document whose function is still loading waits for it, for at most ten minutes from the first time a document waited for that function (the documents of the first function have by then waited for it up to ten minutes already), while the documents that fit a loaded function are embedded. The bound is per function: one that fails hands its documents to the next larger function, and they wait for that one under a bound of its own. Both runtimes write the same index. The package is a second sha256-pinned download into the model cache, compiled once on the machine; its licence texts are fetched beside it. The smallest function stays loaded for queries; a larger one loads on the first text that needs it and is released five minutes after its last use. Embedding of documents waits for the package's download, for at most thirty minutes, and then for the first function, for at most ten; a search does not wait. The first load of a function on a machine can take minutes, later ones a few seconds. A function is used as soon as it loads and predicts. A virtual machine has no Neural Engine, so `auto` leaves it on llama.cpp.
+**The Neural Engine** accelerates `embeddinggemma-2` on Apple Silicon Macs (macOS 15+, excluding VMs where `auto` stays on llama.cpp). The Core ML package provides 128-, 256-, 512-, 1,024-, and 2,048-token functions: each document uses the smallest loaded function that fits, while longer documents or queries whose function isn't loaded fall back to llama.cpp.
+
+- **Packaging & warm-up:** Core ML files and licenses download once beside the model cache and compile locally. Document embedding waits up to 30 minutes for the download and 10 minutes per loading function; queries never wait. The 128-token function stays resident for queries, while larger functions unload 5 minutes after last use (all five loaded concurrently take ~2.0 GB wired memory alongside llama.cpp, or 1.4 GB up to 1,024 tokens).
+- **Failure fallback:** Any function that fails to load or predict falls back to the next larger function or llama.cpp for the lifetime of that child process, regardless of `contextSize`.
 
 ```yaml
 index:
@@ -104,5 +111,3 @@ There is no boot-time probe. Whenever an embedder is *configured*, text-bearing 
 "Model still downloading" and "GPU died mid-run" both ride the same path: affected documents stay `pending`. A child that crashes with GPU offload active also moves the server to CPU decoding for the rest of the run; the next start tries the GPU again, so a driver fix recovers on its own.
 
 To skip the download, point `index.local.modelPath` at an existing compatible GGUF; to run with no model at all, `index.embedder: none` keeps full-text search working.
-
-> **Why it matters.** The embedder is the only component of search that might live outside the process. Making it optional, swappable and outage-tolerant keeps the encrypted data searchable on every device — including one that never installs a model or never goes online.

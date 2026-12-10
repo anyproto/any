@@ -63,8 +63,6 @@ The system prompt combines `_soul` (verbatim identity), system skills, user skil
 
 Turn summaries persist to `agent_turns` (`bao/log/v1` under the general chat bundle) carrying `traceRef`; full trace bodies remain device-local (`anyrt trace ls --addr http://127.0.0.1:2046 --program toolcaller`). Loop programs (`toolcaller@v1`, `llm@v1`, `history@v1`, `autorecall@v1`) ship in the `agent` overlay — customizing the loop is just deploying a program.
 
-> **Why it matters.** Lean turn records and summaries sync across your devices, while heavy trace bodies stay local on the device that executed the run — keeping synced spaces fast without sacrificing full replayability.
-
 ## Tools and skills
 
 Aside from `run_cell` / `bash`, capabilities are Python programs loaded with `use()`. Any module marked `__any_tool__ = True` enters the prompt as its docstring plus `name(sig) [kind] — summary` lines for public `@span` methods (`agent:name@vN` pins the overlay explicitly, unqualified `name@vN` checks the working space first).

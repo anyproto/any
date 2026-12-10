@@ -36,7 +36,7 @@ The dataset lives on the hidden `agent_trigger` type (`idRule: user`, `dynamic: 
 
 Event triggers are live-only, like cron: a message that arrives while the owner is down does not fire later. Reactions and edits never fire, and neither do agent messages under the serving agent's own name or with no name.
 
-```bash
+```sh
 # create a reminder — one record write
 TRIGGERS=$(curl -s http://127.0.0.1:2046/v1/spaces/$BAO/datasets \
   | jq -r '.datasets[].name | select(endswith("_agent_triggers"))')
@@ -93,7 +93,7 @@ The `anyrt serve` control API (`127.0.0.1:7010` by default) exposes the registry
 | POST | `/triggers/:id/enable` | — | record; resets the breaker |
 | POST | `/triggers/:id/disable` | — | record |
 
-```bash
+```sh
 curl -s http://127.0.0.1:7010/triggers | jq '.[] | {id, kind, owner, enabled, lastStatus}'
 curl -X POST http://127.0.0.1:7010/triggers/remind-standup/disable
 ```

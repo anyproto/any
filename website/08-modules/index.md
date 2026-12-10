@@ -16,9 +16,9 @@ A module is not a type. A **type** is properties plus **parts** — the display 
 
 Parts are a **type's** alone. A collection — what an object is filed under — carries property definitions and nothing else, so it never brings a body, a chat or a records dataset with it ([Collections](../database/collections.html)).
 
-```bash
+```sh
 # a document type: one part with the editor module's canonical dataset
-curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types/$DOC/parts \
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$DOC/parts \
   -H 'Content-Type: application/json' \
   -d '{"key": "body", "datasets": [{"module": "editor"}]}'
 ```
@@ -32,8 +32,6 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types/$DOC/parts \
 The dataset's `key` decides the storage collection. A module dataset with **no key**, or keyed by the module's canonical name, is the module's **canonical** storage collection: every type that declares the editor this way writes the same body, so retyping an object from one document type to another keeps its body instead of stranding it. **Any other key** is a **namespaced** dataset (`<typeId>_<key>`) that belongs to one type — a meeting's `summary` editor next to its notes. Chat admits its canonical dataset only; `records` has no canonical storage collection, so a records dataset always names a key. An object holds a storage collection only while its type declares the part that owns it: a write without it is `400 dataset.not_declared`, and no write sets a type for you.
 
 The `any://` link grammar is not a type, but it is the glue between them: a mention in a chat message, an image in a document and a citation of a property value are all `any://` URIs in markdown link destinations.
-
-> **Why it matters.** A hosted backend gives you a `messages` table and lets you figure out concurrent edits, reactions and unread counts yourself — on a server you trust with plaintext. Here every message is an encrypted CRDT record: two members reacting at the same instant cannot corrupt each other, an edit made offline merges when the device reconnects, and unread state is computed on-device and never leaves your account.
 
 ## One read path, one wire shape
 

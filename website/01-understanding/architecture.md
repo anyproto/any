@@ -97,5 +97,3 @@ curl -fsS http://127.0.0.1:2046/v1/health
 ```
 
 Loopback is the trust boundary: no TLS and no per-caller auth; a managed server gates lifecycle routes behind a control token ([Security model](../operations/security-model.html)). Every client — the web UI, CLI, language bindings, external agents, and the `anyrt` companion runtime — talks to this same HTTP API.
-
-> **Why it matters.** In a hosted backend, the database, auth, business logic, and sync live on a server you rent. Here, the sync network relays ciphertext while the database, auth, and logic run on your device. Content leaves your device in plaintext only when you explicitly configure an external service such as an online embedder (`index.openai.apiKey` or `ollama`) or an agent's LLM provider.

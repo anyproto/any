@@ -19,7 +19,7 @@ In the block example `$OBJ` is an object whose type declares `editor_blocks` —
 
 All three are POST because a filter does not fit a query string. Each has a `/subscribe` sibling with the same body — see [Subscribe](../realtime/subscribe.html) — and an `/aggregate` sibling for pipelines — see [Aggregation](aggregation.html).
 
-```bash
+```sh
 # plain pages outside the bin, newest edits first
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
   -H 'Content-Type: application/json' \
@@ -128,7 +128,10 @@ Instants filter as instants. Wrap the literal in `{"$date": …}`:
 
 ## Sort
 
-`sort` is an array of dotted paths, `-` prefix for descending, applied left to right (anything else, or a key that does not parse, is `400 request.invalid_field` with `details.field: "sort"`): `["<wikiCollectionId>.<parentIdPropId>", "<wikiCollectionId>.<posPropId>", "id"]` (the wiki tree's columns — [Objects](objects.html)). On `/subscribe`, `sort` is required whenever `limit > 0` so the window is well-defined. `{"sort": ["-modifiedAt", "-id"]}` is "recently modified first"; `["-createdAt", "-id"]` is creation order. A sort that can tie ends in `id`, in the direction of the key before it — tied rows have no specified order. A row that lacks a sort field, or holds `null` there, sorts lowest: first ascending, last descending. An array sorts on its smallest element ascending and its largest descending; an empty array sorts as itself, above every scalar (`null < number < string < false < true < array < object`). Re-apply the same sort client-side after each `changes` batch — a map's insertion order is not query order.
+`sort` is an array of dotted paths (`-` prefix for descending), applied left to right — invalid paths answer `400 request.invalid_field` (`details.field: "sort"`). For example, the wiki tree sorts by `["<wikiCollectionId>.<parentIdPropId>", "<wikiCollectionId>.<posPropId>", "id"]` ([Objects](objects.html)), recently modified by `["-modifiedAt", "-id"]`, and creation order by `["-createdAt", "-id"]`. On `/subscribe`, `sort` is required whenever `limit > 0`.
+
+- **Tiebreaks and nulls:** End every sort that can tie with `id` in the same direction as the preceding key. Absent or `null` values sort lowest (first ascending, last descending); arrays sort by min element ascending / max element descending, with empty arrays sorting above scalars (`null < number < string < false < true < array < object`).
+- **Client ordering:** Re-apply the same sort client-side after each SSE `changes` batch — map insertion order does not preserve query order.
 
 ## Paths
 
@@ -197,8 +200,6 @@ The cursor holds for a key with one value per row, of one kind across rows; a li
 
 `includeTotal` counts every filter match, ignoring `limit` and `offset`, from the same read as the page; `hasNext` is `offset + len(records) < total`. For counts per group, use a `$count` / `$group` [aggregation](aggregation.html).
 
-> **Why it matters.** Every query runs against a local database, so the cost of a read is disk, not network. Always set a `limit` anyway: an omitted or zero limit is unbounded, an unbounded read builds a huge snapshot, and on a subscription it can overflow the mailbox.
-
 ## Tombstones
 
 A deleted record is a tombstone: its content is wiped, its id is burned, and every read skips it. A per-object `/query` snapshot with `"includeDeleted": true` returns tombstones next to live rows, told apart by `_deletedAt` — the probe a writer of caller-supplied ids uses to find the highest id ever used (`"sort": ["-id"], "limit": 1`). The flag is refused on `/subscribe` (`400 request.invalid_field`) and unknown on `objects/query` (`400 request.unknown_field`), where a deleted object leaves no row.
@@ -207,7 +208,7 @@ A deleted record is a tombstone: its content is wiped, its id is burned, and eve
 
 `any query-subscribe` is the CLI form of all three scopes — it prints one JSON object per SSE frame, so the `snapshot` frame is the one-shot read, and it keeps listening until you stop it:
 
-```bash
+```sh
 any query-subscribe $SPACE $OBJ --dataset editor_blocks --sort nav.pos,id
 any query-subscribe $SPACE --properties --filter '{"any.type": "page"}' --sort -modifiedAt,-id --limit 20
 any query-subscribe $SPACE --all-objects --dataset $HOURS --sort -start,-_objectId,-id --limit 48

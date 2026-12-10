@@ -19,7 +19,7 @@ Most problems are one of four things: the server is not up or not authorized, a 
 
 ## Is the server up and authorized?
 
-```bash
+```sh
 any status
 curl -s http://127.0.0.1:2046/v1/health
 ```
@@ -46,7 +46,7 @@ Add `--verbose` to any CLI command to see the HTTP exchange on stderr. Without `
 
 `/sync-status` is the production read for sync state; it has a rollup per space, a per-object variant, and SSE streams ([Sync status](../realtime/sync-status.html)).
 
-```bash
+```sh
 any sync-status space $SPACE
 any sync-status object $SPACE $OBJECT
 any space sync $SPACE          # force a head-sync round now instead of waiting ~30s
@@ -54,7 +54,7 @@ any space sync $SPACE          # force a head-sync round now instead of waiting 
 
 The **debug** endpoints go one level deeper and are diagnostic only — fields may move.
 
-```bash
+```sh
 any debug space $SPACE                 # GET /v1/spaces/:spaceId/debug
 any debug object $SPACE $OBJECT        # GET /v1/spaces/:spaceId/debug/objects/:objectId
 curl -s http://127.0.0.1:2046/v1/debug/p2p
@@ -90,11 +90,13 @@ Go runtime profiles are also mounted on loopback at `/debug/pprof/` (standard `n
 
 Long-running index work shows up in the process view:
 
-```bash
+```sh
 any process list                       # GET /v1/processes
 ```
 
-`index.fts.<spaceId>` is the change backlog (done counts changes, total unknown), `index.embed.<spaceId>` the vector drain with done/total, `index.links_backfill.<spaceId>` a rebuild of the link index, `index.model_download` the model fetch in bytes. Indexing announces itself only past three seconds of work, so ordinary edits never appear. On a search reply, `vectorStatus: "unavailable"` means the embedder is down, the model is still downloading, or the model embeds at another dimension than the index; `disabled` means this server has none ([Hybrid ranking](../search/hybrid.html)). An index the build refuses (schema-version or chunk-target mismatch, a configured `index.vector.dim` that contradicts it, another embedder than the one that built it, an older on-disk format, or damage met while opening it: a broken header, an integrity-check failure after a crash, or a page that fails its checksum) is removed and rebuilt by the boot itself; after that, as after removing `<account-dir>/index/` by hand, every space re-indexes from the beginning, visible as the processes above ([How indexing works](../search/indexing.html)). A dimension learned from a new model is not a boot matter ([Dimension pinning](../search/vector.html#dimension-pinning)).
+Long-running index tasks appear after three seconds of work: `index.fts.<spaceId>` (changes done), `index.embed.<spaceId>` (`done`/`total`), `index.links_backfill.<spaceId>`, and `index.model_download` (bytes). On search replies, `vectorStatus: "unavailable"` indicates the embedder is down, downloading, or mismatched in dimension (`disabled` means no embedder is configured — see [Hybrid ranking](../search/hybrid.html)).
+
+If the server rejects an index on boot (schema/chunker mismatch, conflicting `index.vector.dim`, switched embedder, older format, or DB corruption/checksum failure), it drops and rebuilds `<account-dir>/index/` automatically from scratch, surfacing the rebuild as those processes ([How indexing works](../search/indexing.html)). A dimension learned from a new model is handled at runtime rather than boot ([Dimension pinning](../search/vector.html#dimension-pinning)).
 
 ## Reading an error
 
@@ -131,7 +133,7 @@ No write sets a type or files a collection as a side effect — a value or datas
 
 One log stream for the whole process, to stderr, level `info` by default.
 
-```bash
+```sh
 any run --log-level debug
 ANY_LOG_LEVEL=debug any run
 ```
@@ -149,7 +151,7 @@ log:
 
 Every subscription is SSE, and the CLI prints one JSON object per frame, so the fastest way to see what a client sees is to attach the same stream:
 
-```bash
+```sh
 any query-subscribe $SPACE $CHAT --dataset chat_messages --sort=-_ver.id,-id --limit 20
 any events subscribe --scope space --space $SPACE
 any sync-status subscribe

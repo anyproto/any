@@ -66,7 +66,7 @@ A `wallet.key` directly at the root is the legacy flat layout: it acts as the de
 
 Back up the **mnemonic**, not `wallet.key`. Copying `wallet.key` to another machine duplicates the device key, which collides peer ids and breaks realtime sync between the two. The supported second-device flow is:
 
-```bash
+```sh
 any init --mnemonic-stdin < phrase.txt     # same account id, fresh device key
 any run
 ```
@@ -79,7 +79,7 @@ The local store never syncs; it moves by hand. `any local export --out local.any
 
 Which account a standalone `any run` boots is decided in this order: `auth.walletPath` / `--wallet`, then `account:` / `ANY_ACCOUNT` / `--account`, then the root `wallet.key`, then a sole `<root>/<id>/`. With several accounts and no selector the server starts unauthorized and `POST /v1/auth` picks one. `GET /v1/auth` lists the accounts a root holds. A managed server resolves nothing from disk: its host names the account over `POST /v1/auth` on every launch.
 
-```bash
+```sh
 any auth status
 ```
 
@@ -91,7 +91,9 @@ An account's data only makes sense on the any-sync network that wrote it. The fi
 
 ## Storage upgrades are one-way
 
-On boot, an `sdk.db` in an on-disk format older than the one the server's storage engine writes is replaced by a copy in that format before anything reads it. The copy needs room for a second `sdk.db`, and nothing else may open `sdk.db` during that boot: a tool that has it open stays on the replaced file. When the copy cannot be made or put in place (no room, a local-store index that does not build again) the old file stays and the next boot tries again. An `index.db` in a format older than the indexer reads is removed and rebuilt. A build pinned to an older storage engine refuses a database in the newer format, older ones as damaged; the file is intact, the old code just does not recognize the format. Keep a copy of the data dir if you need the option to downgrade.
+On boot, an `sdk.db` in an older on-disk format is upgraded automatically by writing a converted copy before opening anything (requiring free disk space for a second `sdk.db`, and exclusive access — no other tool may hold `sdk.db` open). If the copy fails, the old file stays intact and the next boot retries. Older `index.db` files are dropped and rebuilt instead.
+
+Because builds pinned to an older storage engine refuse newer database formats (reporting them as damaged even though intact), back up `<data-dir>` before upgrading if you may need to downgrade later.
 
 ## Mobile
 

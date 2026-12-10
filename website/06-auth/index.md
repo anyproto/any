@@ -6,7 +6,7 @@ order: 0
 ---
 # Auth
 
-There is no login form, no password database and no session cookie. An **account** is a keypair derived from a mnemonic, a **device** is a keypair minted on each machine, and every request to the local server runs as the one account the server booted. This section covers how those keys come to exist, how they are named on the network, and how other people see you.
+There is no login form, no password database and no session cookie. An **account** is a keypair derived from a mnemonic, a **device** is a keypair minted on each machine, and every request to the local `any` server runs as the one account the server booted. This section covers how those keys come to exist, how they are named on the network, and how other people see you.
 
 ## The three identities
 
@@ -25,13 +25,11 @@ mnemonic (12 words)
 
 The account id is what other people address — it goes into an ACL grant, a mention, a one-to-one space derivation. The peer id is what the sync network routes to. Keeping them separate is what lets you add a second laptop with the same twelve words and have both sync as the same person without fighting over one network identity.
 
-> **Why it matters.** With a hosted backend, identity is a row in someone else's user table. Here the account *is* the key: nothing on a server can impersonate you, revoke you, or read the profile you publish unless you handed it the decryption key through an encrypted channel. The cost is that the mnemonic is the only recovery path — there is no "forgot password".
-
 ## How a server becomes authorized
 
 A **standalone** server (`any run`, the default) boots the account it can resolve from the data dir (a single wallet, or the one named by `--account`). A **managed** server (`any run --mode managed`, spawned by a desktop or mobile host) resolves nothing from disk: its host supplies the recovery phrase on every launch. Whenever no account is running the server is **unauthorized**: every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/login`, and `/v1/local-discovery` answers `401 auth.required` until a client posts to `/v1/auth` and the engine boots in place.
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/auth
 # {"revision": "…", "authorized": false, "mode": "standalone", "capabilities": {...}, "accounts": [...]}
 

@@ -28,7 +28,7 @@ Bundle ids carry a slash — the version suffix is part of the id (`favorites/v1
 
 ## Ensure: adopt or install
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles \
   -H 'Content-Type: application/json' -d '{"id": "notes/v1", "name": "Notes", "xKey": "notes", "hidden": true,
        "parts": [{"key": "body", "datasets": [{"module": "editor"}]}]}'
@@ -95,17 +95,19 @@ First-party apps (`wiki`, `general-chat`, `bookmarks`, `overview`, `collections`
 
 ## Children
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/notes%2Fv1/children \
   -H 'Content-Type: application/json' -d '{"seed": "settings", "type": "page", "collections": ["'$WIKI'"]}'
 # → { "objectId": "bafy…" }
 ```
 
-A child is a setup object derived under the bundle's current winner: `type` is required and set on first materialization, `collections` the child lacks are added on every call. It is deterministic per (space, root, seed), materialized on the first call, the same id on every device — a restored device reaches the whole install from the winner alone. Seeds are permanent and ≤256 B. Under a created root the child binds to the parent's tree and cascade-deletes with it; on a member whose copy of the winner has not landed, the call is `409 bundle.not_ready`, unless the child itself has already synced (then its id comes back). Under a derived root the child binds by seed instead — same ids everywhere, and the cascade is moot on a root that can never be deleted.
+A child is a setup object derived under the bundle's current winner: `type` is required and set on first materialization, while any missing `collections` are added on every call. Seeds are permanent (≤ 256 B) and derive the same id on every device, so a restored device reaches the full install from the winner alone.
+
+Under a created root, the child binds to the parent tree and cascade-deletes with it (`409 bundle.not_ready` if a peer's winner tree hasn't synced yet, unless the child already synced locally). Under a derived root, children bind by seed instead — same ids everywhere, and the root can never be deleted.
 
 ## Reads
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/bundles
 curl -s http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/notes%2Fv1     # 404 bundle.not_found
 ```
@@ -116,7 +118,7 @@ Rows are also readable through the ordinary dataset surface — `POST /v1/spaces
 
 `losers` is the live conflict set: claimed roots that are neither the winner nor already deleted. Non-empty means two devices installed concurrently and the loser may hold real content. Cleanup is the client's call — merge what matters out of the losing root and its children, then:
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/notes%2Fv1/resolve \
   -H 'Content-Type: application/json' -d '{"loserRootId": "bafy…"}'
 # → 204
@@ -140,9 +142,13 @@ Resolving an already-resolved root returns 204 — the call is idempotent.
 
 ## Uninstall
 
-`DELETE …/bundles/:bundleId` deletes the install: every losing root, then the winner, and only once every one of them is on this device, so a refusal deletes nothing. The claim set is add-only, so deleting the winner object alone also reads as uninstalled but leaves its live losers claimed, and the next install inherits them as losers for a client's fork merge to bring back. Losers go first, so a device that sees the bundle as uninstalled never finds a loser left behind, and the next ensure mints a fresh root with no losers. Idempotent: 204 for a bundle whose winner is already gone, with its losers swept, so call it without a `GET` first: a row whose winner died through the object route reads 404 on `GET` and 204 here. An uninstall discards, so unlike resolve it has no grace. A member without write permission gets `403 space.read_only`; then the registry gate: `409 bundle.not_ready` until the space's registry has reached this device; a bundle the registry does not list is `404 bundle.not_found`. While a loser's tree has not reached this device the call is `409 bundle.loser_not_ready`; while the winner's has not, `409 bundle.not_ready`; retry either.
+`DELETE …/bundles/:bundleId` removes an install (every losing root first, then the winner) only once all of their trees exist locally, so a refusal deletes nothing:
 
-```bash
+- **Safe ordering:** Losers delete before the winner so a device observing the uninstall never finds an orphaned loser behind, and the next ensure mints a fresh root with no losers. (Deleting only the winner via `/objects` leaves live losers claimed for the next install to merge.)
+- **Idempotency & timing:** Unlike `resolve`, uninstall has no grace period. Calling `DELETE` when the winner is already gone sweeps remaining losers and still returns `204`.
+- **Guards:** Returns `403 space.read_only` without write access, `409 bundle.not_ready` until the registry and winner arrive, `404 bundle.not_found` if unregistered, and `409 bundle.loser_not_ready` if a loser's tree hasn't synced yet.
+
+```sh
 curl -s -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/bundles/notes%2Fv1
 # → 204
 ```

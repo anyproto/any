@@ -11,7 +11,7 @@ A space is the unit of sharing and encryption: one read key, one member list, on
 
 ## Create a space
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces \
   -H 'Content-Type: application/json' \
   -d '{"name": "Project Phoenix", "description": "shared notes + chat"}'
@@ -40,7 +40,7 @@ Every single-space response (`POST /v1/spaces`, `GET /v1/spaces/:spaceId`) retur
 
 ## List spaces
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces               # active spaces only
 curl 'http://127.0.0.1:2046/v1/spaces?status=all'  # every row, tombstones included
 curl 'http://127.0.0.1:2046/v1/spaces?status=invite_pending'
@@ -50,7 +50,7 @@ curl 'http://127.0.0.1:2046/v1/spaces?status=invite_pending'
 
 For a filterable, sortable or live view use the query primitive over the raw space rows — `POST /v1/spaces/query` and `POST /v1/spaces/query/subscribe` take the standard [query body](reading-data.html). Rows there carry `createdAt` as an instant, so `{"sort": ["-createdAt", "-id"]}` is newest-first. See [Space list](../realtime/space-list.html).
 
-```bash
+```sh
 any space query --sort -createdAt,-id --limit 10
 any space subscribe
 ```
@@ -59,25 +59,25 @@ any space subscribe
 
 The account's agent space is the space whose row carries `anySpaceType: "bao"`. Find it in the space list: the active row with that value. With more than one, a regular space comes before a derived one (`derived: true`), and among regular spaces the earliest `createdAt` wins (the lower `id` on a tie). Apply the rule to the list as it changes: the choice moves when a row that comes first arrives.
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/spaces | jq '[.spaces[] | select(.anySpaceType == "bao")]'
 ```
 
 With no such row the account has no agent space. Create it:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces \
   -H 'Content-Type: application/json' \
   -d '{"name": "Bao", "anySpaceType": "bao"}'
 ```
 
-The create needs no network, and the space's [bundles](../collaboration/bundles.html) work at once. Creating it is an explicit act: the create-account flow, or a user's "set up" action on an account that has none, never a boot step. A device that logged in has synced the space list once, so a list without such a row means no device had set one up by then, or the server is about to mark the account's derived space (below). On a later start the list is what the device held when it stopped: the account opens without waiting for the network, and a row another device created meanwhile arrives with the tech space's next sync. Offer the create only while the list has no such row and the tech space reads `state: "synced"` (`GET /v1/spaces/<techSpaceId>/sync-status`, with `techSpaceId` from `GET /v1/account`), and keep watching the list: a row from a device that was offline can still arrive.
+Creation works offline, and the space's [bundles](../collaboration/bundles.html) become usable right away. Create an agent space explicitly during onboarding or user setup, never blindly on boot: wait until the tech space reaches `state: "synced"` (`GET /v1/spaces/<techSpaceId>/sync-status`, reading `techSpaceId` from `GET /v1/account`) before checking if a row already exists, and keep watching the space list in case another device created one while offline.
 
-An account that set up its agent space as a **derived space** (`derived: true`, computed deterministically from the account keys with seed `any/space/bao/v1`) keeps it. The server creates no derived space and exposes no creation route, and automatically writes `anySpaceType: "bao"` on an unmarked derived `bao` row at boot or when it arrives from another device. While the device holds that space, creating another with `anySpaceType: "bao"` answers `409 space.derived_exists` (`details.spaceId` names the existing space). Because its id is deterministic, a derived space belongs to its account alone (invites, guest key, and direct add answer `409 space.derived_unshareable`) and cannot be deleted (`409 space.derived_undeletable`).
+Accounts that previously set up a **derived** agent space (`derived: true`, computed deterministically from account keys with seed `any/space/bao/v1`) keep it: Any creates no new derived spaces, automatically marks an unmarked derived `bao` row with `anySpaceType: "bao"` at boot or sync, and returns `409 space.derived_exists` (`details.spaceId`) if you create a second. Derived spaces belong strictly to one account (`409 space.derived_unshareable` on invites or adds) and cannot be deleted (`409 space.derived_undeletable`).
 
 ## Read one space
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/$SPACE
 any space get $SPACE
 ```
@@ -86,7 +86,7 @@ Only active spaces are materialised on read. A pending or deleted row is served 
 
 ## Update metadata
 
-```bash
+```sh
 curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE \
   -H 'Content-Type: application/json' \
   -d '{"name": "Phoenix", "description": ""}'
@@ -101,7 +101,7 @@ The write lands in the space and replicates to every member. Each peer mirrors t
 
 Settings are yours alone: they sync across your own devices and are invisible to other members.
 
-```bash
+```sh
 curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/settings \
   -H 'Content-Type: application/json' \
   -d '{"set": {"notifyMode": "mentions"}, "unset": ["oldKey"]}'
@@ -114,7 +114,7 @@ Keys are single-level strings other than `anySpaceType`, values are scalars (str
 
 ## Sync now
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/sync   # → 204
 any space sync $SPACE
 ```
@@ -123,7 +123,7 @@ Forces an immediate head-sync round against the network instead of waiting for t
 
 ## Delete a space
 
-```bash
+```sh
 curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE   # → 204
 any space delete $SPACE --yes
 ```

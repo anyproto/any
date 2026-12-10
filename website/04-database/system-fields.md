@@ -1,6 +1,6 @@
 ---
 title: System fields
-description: The fields any stamps for you — `_ver`, `_addSeq`, `_deletedAt`, `createdAt` / `modifiedAt`, `author` / `modifiedBy`, and the built-in `any.*` properties.
+description: The fields Any stamps for you — `_ver`, `_addSeq`, `_deletedAt`, `createdAt` / `modifiedAt`, `author` / `modifiedBy`, and the built-in `any.*` properties.
 order: 140
 ---
 # System fields
@@ -53,8 +53,6 @@ Both instants are the **author's clock** and are written in the `{"$date": …}`
 The `any` type's property listing (`GET …/types/any/properties`) carries the stamps as derived properties — `modifiedBy` appears there as "Modified by" — but their values sit at the row root. Filter and sort by the bare name; `any.modifiedBy` matches nothing.
 
 Runtime datasets get the same trio on demand through `stamp: creator` / `createTime` / `modifyTime` fields ([Runtime datasets](runtime-datasets.html)); chat messages carry `creator` / `createdAt` / `modifiedAt`.
-
-> **Why it matters.** There is no server clock to trust. Every stamp is whichever device wrote the change, and the CRDT converges on *a* value, not the *true* time. Sort and display on these freely; never use them as a fence for "has everything before T arrived" — that is what [sync status](../realtime/sync-status.html) is for.
 
 ## Built-in properties on objects
 

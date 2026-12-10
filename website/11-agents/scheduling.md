@@ -91,8 +91,6 @@ A `once` fires at most once: it disables itself (`enabled: false`) and stamps `l
 
 Each runtime registers `apps.bao` on `PUT /v1/devices/me` and polls `GET /v1/devices` every 10 s (`active.bao`). Move the active role manually with `POST /v1/devices/activate {"app":"bao","peerId":"<target>"}`. Standby devices pause `chat-watch` and standing jobs, **but continue firing triggers pinned to their own `peerId`**. Up to one 10 s poll window of overlap is possible on handoff, so make periodic programs idempotent.
 
-> **Why it matters.** Pins let an always-on server or home box own scheduled jobs while your laptop handles interactive chat — using the same encrypted dataset without a central scheduler.
-
 ## Runs and monitoring
 
 Every run appends a synced summary to `agent_runs` on `bao/runs/v1` (keyed by `runId`, ordered by `startedAt`, carrying `triggerId`, `device`, `status`, `errorType`, `tokens`, `costUsd`, `model`) and stamps scheduler state (`lastRunAt`, `lastStatus`, `consecutiveFailures`) back on the trigger row.

@@ -5,7 +5,7 @@ order: 60
 ---
 # anyrt CLI
 
-`anyrt` is the anybao runtime binary: a Rust host with the sandboxed CPython kernel compiled in. `serve` runs the agent next to an any server; `run` executes one program; `deploy` publishes programs and skills into a space; `trace` reads the runs every execution leaves behind.
+`anyrt` is the anybao runtime binary: a Rust host with the sandboxed CPython kernel compiled in. `serve` runs the agent next to an `any` server; `run` executes one program; `deploy` publishes programs and skills into a space; `trace` reads the runs every execution leaves behind.
 
 Logs go to stderr through `tracing` (filter with `RUST_LOG`, default `info`); stdout is reserved for command output — `run` prints exactly one JSON line. Host defaults come from `anybao.toml` ([anybao.toml](anybao-toml.html)); flags override the file.
 
@@ -30,7 +30,7 @@ anyrt run <spec> [--args JSON] [--kernel PATH] [--programs DIR] [--traces-dir DI
 | `--secrets-file` | — | dotenv-style `ref=value` lines; `.connectors.env` beside the config file is also read, the flag wins on duplicate refs |
 | `--timeout-s` | `120` | wall-clock limit |
 | `--from-space` | — | resolve `use()` from this space's deployed programs (name or id) instead of the local dir — serve's resolver, one-shot. A space with the agent's config store gets read-through `config.get` / `config.set` like serve |
-| `--addr` | config `addr` | any server base URL (a `--config` `any.base_url` key wins) |
+| `--addr` | config `addr` | `any` server base URL (a `--config` `any.base_url` key wins) |
 | `--config-file` | `./anybao.toml` when present | host config for overlays and `--from-space` |
 
 Output is one JSON line; the process exits 1 when `status` is not `ok`:
@@ -39,7 +39,7 @@ Output is one JSON line; the process exits 1 when `status` is not `ok`:
 {"status":"ok","traceRef":"run_3f1c…","durationMs":412,"fuelUsed":18234,"value":{"hello":"world"},"error":null}
 ```
 
-```bash
+```sh
 anyrt run hello@v1 --args '{"name":"any"}'
 anyrt run agent:rollup@v1 --from-space bao
 ```
@@ -58,7 +58,7 @@ anyrt serve [--addr URL] [--space NAME] [--agent-name NAME] [--kernel PATH]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--addr` | config `addr` (`http://127.0.0.1:7001`) | any server base URL |
+| `--addr` | config `addr` (`http://127.0.0.1:7001`) | `any` server base URL |
 | `--space` | config `agent.space` (`bao`) | working space name (chat, memory, your edits) |
 | `--agent-name` | config `agent.name` (`bao`) | display name the agent signs its messages with |
 | `--kernel` | embedded | dev override |
@@ -99,12 +99,12 @@ anyrt deploy [--source DIR] [--target SPACE_ID|OVERLAY_NAME] [--addr URL] [--spa
 |---|---|---|
 | `--source` | `.` | repo folder: `<src>/programs/`, `<src>/skills/`, `README.md` |
 | `--target` | the working space | an overlay name from `[overlays]` or a raw space id; strict — never creates |
-| `--addr` | config `addr` | any server base URL |
+| `--addr` | config `addr` | `any` server base URL |
 | `--space` | config `agent.space` | working space name for the no-target default |
 
 Each program and skill reports `created`, `updated` or `unchanged`:
 
-```bash
+```sh
 anyrt deploy --source repos/_agent --target agent
 # deploy → {"autorecall@v1": "unchanged", "toolcaller@v1": "updated", …}
 # skills → {"_core": "unchanged", …}
@@ -115,7 +115,7 @@ Details: [Modules and overlays](../agents/programs.html#modules-and-overlays).
 
 ## `anyrt trace`
 
-Trace tooling. With `--addr`, a subcommand reads the trace storage collections a serve keeps in that any server's local store (`--space` names the agent space, default `bao`); without it, it reads a JSONL traces directory — what `anyrt run` and the `file` backend write. A bare run id resolves against `traces/`, so `trace ls` output feeds straight into `show`.
+Trace tooling. With `--addr`, a subcommand reads the trace storage collections a serve keeps in that `any` server's local store (`--space` names the agent space, default `bao`); without it, it reads a JSONL traces directory — what `anyrt run` and the `file` backend write. A bare run id resolves against `traces/`, so `trace ls` output feeds straight into `show`.
 
 ```
 anyrt trace ls [DIR] [--addr URL] [--space NAME] [--program SUBSTR] [-n N]
@@ -143,7 +143,7 @@ anyrt trace import [DIR] --addr URL [--space NAME] [--dest-dir DIR]
 | `--boot` | dump the boot window — the messages fed to the model before turn 1's user text |
 | `--seq N` | dump one record by seq, blob-resolved, pretty-printed |
 
-```bash
+```sh
 anyrt trace ls --addr http://127.0.0.1:2046 --program toolcaller
 anyrt trace show --addr http://127.0.0.1:2046 run_3f1c2a9d0b4e7f61 --stats
 anyrt trace follow --addr http://127.0.0.1:2046 --program rollup

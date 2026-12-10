@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Every any command group with its flags — a command that works on the server's data is one HTTP call to it, a few work without HTTP, JSON on stdout.
+description: Every `any` command group with its flags — a command that works on the server's data is one HTTP call to it, a few work without HTTP, JSON on stdout.
 order: 20
 ---
 # CLI
@@ -88,7 +88,7 @@ any search <spaceId> <query> [--scopes basic,chat,props] [--limit N]
            [--max-data N] [--passages N] [--filter J]
 ```
 
-`any space settings` writes the account-private per-space settings object; push reads `notifyMode` from it: `any space settings $SP --set notifyMode=mentions`. `any search` defaults to `hybrid` and degrades to FTS when the server has no embedder — the reply's `mode` says which ran; `--limit` counts records, `--max-data` bounds each hit's text window (default 512 runes, `-1` = whole chunk), `--passages` adds up to 10 further matching chunks per record, `--filter` keeps hits whose host object matches an objects-query filter (inline JSON, `@FILE` or `-`).
+`any space settings` writes the account-private per-space settings object; push reads `notifyMode` from it: `any space settings $SPACE --set notifyMode=mentions`. `any search` defaults to `hybrid` and degrades to FTS when the server has no embedder — the reply's `mode` says which ran; `--limit` counts records, `--max-data` bounds each hit's text window (default 512 runes, `-1` = whole chunk), `--passages` adds up to 10 further matching chunks per record, `--filter` keeps hits whose host object matches an objects-query filter (inline JSON, `@FILE` or `-`).
 
 Space create and list have no dedicated subcommand — use `curl` against `POST /v1/spaces` and `GET /v1/spaces`; join with `any join --token T` below.
 
@@ -119,8 +119,8 @@ any bundle child   <spaceId> <bundleId> --seed SEED --type T [--collection C]...
 
 `catalog setup` prints every bundle it touched with its `typeId` or `collectionId` — whichever kind the bundle declares — and its xKey → propId `properties`, so the ids a client writes with come from the reply, never from minting a definition by xKey.
 
-```bash
-any catalog setup wiki $SP
+```sh
+any catalog setup wiki $SPACE
 ```
 
 ## Reads and writes
@@ -141,8 +141,8 @@ any links     <spaceId> <objectId> [--record R] [--dataset D] [--prop P] [--kind
 
 `query-subscribe` prints the `ready` → `snapshot` → `changes` → `closed` frames as JSON lines; a window (`--limit` above 0) needs `--sort`. `--kind` takes `mention`, `link`, `card`, `embed` or `relation`.
 
-```bash
-any query-subscribe $SP $CHAT --dataset chat_messages --sort=-_ver.id,-id --limit 50 \
+```sh
+any query-subscribe $SPACE $CHAT --dataset chat_messages --sort=-_ver.id,-id --limit 50 \
   | jq 'select(.event=="changes") | .data[]'
 ```
 
@@ -160,8 +160,8 @@ any editor edit          <spaceId> <objectId> --edits '<json>'|@FILE|- [--collec
 
 `--collection` names the editor collection (default `editor_blocks`; a namespaced `<typeId>_<key>` for a part with its own editor). `editor edit` is `PATCH …/editor/:collection/markdown`: each `oldText` must match the current rendering exactly (whole-line fuzzy fallback for unicode punctuation and trailing whitespace) and, without `--all`, exactly once. The example needs `- [ ] buy milk` in the document; once it applies, running it again answers `markdown.no_match`.
 
-```bash
-any editor edit $SP $DOC --old '- [ ] buy milk' --new '- [x] buy milk'
+```sh
+any editor edit $SPACE $DOC --old '- [ ] buy milk' --new '- [x] buy milk'
 ```
 
 ## Chat
@@ -194,11 +194,11 @@ any object collection detach <spaceId> <objectId> <collectionId>
 
 `set` and `attach` pre-flight the id (`404 type.not_found` / `404 collection.not_found`, `410 object.deleted` for a deleted one, `400 type.not_a_type` / `400 collection.not_a_collection` when it names the other surface); `detach` pre-flights nothing, so it can repair a row that already carries a bogus id.
 
-```bash
-any object create $SP --type page --collection $WIKI
-any object create $SP --type $PERSON --collection $CONTACT --properties '{"any":{"name":"Ada"}}'
-any object collection attach $SP $OBJ bin     # to the bin
-any object collection detach $SP $OBJ bin     # restore
+```sh
+any object create $SPACE --type page --collection $WIKI
+any object create $SPACE --type $PERSON --collection $CONTACT --properties '{"any":{"name":"Ada"}}'
+any object collection attach $SPACE $OBJ bin     # to the bin
+any object collection detach $SPACE $OBJ bin     # restore
 ```
 
 ## Types and properties
@@ -235,10 +235,10 @@ any type part dataset index add    <spaceId> <typeId> <defId> --index '<json>'|@
 any type part dataset index remove <spaceId> <typeId> <defId> <indexId>
 ```
 
-```bash
-any type property add $SP $T --name Stage --xkey stage --kind array --x-format '{"type":"choice"}'
-any type property patch $SP $T $P --set '{"xFormat.options.high.name":"High","xFormat.options.high.color":"red"}'
-any type property option set $SP $T $P high --name High --color red --pos a0    # same write, sugar
+```sh
+any type property add $SPACE $T --name Stage --xkey stage --kind array --x-format '{"type":"choice"}'
+any type property patch $SPACE $T $P --set '{"xFormat.options.high.name":"High","xFormat.options.high.color":"red"}'
+any type property option set $SPACE $T $P high --name High --color red --pos a0    # same write, sugar
 ```
 
 ## Collections
@@ -263,10 +263,10 @@ A collection is what an object is filed under; a type is what it is. A collectio
 
 `--xkey` is required on create, unique across the space's types and collections together, and never a handle the usecase catalog declares (`409 type.xkey_conflict`). `collection list` omits hidden collections (the built-in `miniapp` / `bin` / `template`, and any you marked hidden) without `--include-hidden`; `collection get` resolves them always. A registered built-in refuses a metadata write (`400 collection.registered`).
 
-```bash
-any collection create $SP --name Clients --xkey client
-any collection property add $SP $C --name Company --xkey company --kind string
-any collection update $SP $C --hidden=false --meta pinned=true
+```sh
+any collection create $SPACE --name Clients --xkey client
+any collection property add $SPACE $C --name Company --xkey company --kind string
+any collection update $SPACE $C --hidden=false --meta pinned=true
 ```
 
 ## Files
@@ -308,7 +308,7 @@ any local import  FILE                               # - reads stdin
 
 Without `--space` a local storage collection is account-scoped; with it, bound to that space. `export` with neither scope nor names takes every local collection. Nothing here syncs.
 
-```bash
+```sh
 any local ensure scratch --index k,-at
 any local insert scratch --doc '[{"id":"a","k":1},{"k":2}]'
 any local query scratch --filter '{"k":{"$gt":0}}' --sort -k,-id --limit 50 --total
@@ -316,7 +316,7 @@ any local query scratch --filter '{"k":{"$gt":0}}' --sort -k,-id --limit 50 --to
 
 With that collection on an authorized server, export and re-import it:
 
-```bash
+```sh
 any local export --scope account --names scratch --out scratch.anyenc.gz &&
 any local import scratch.anyenc.gz
 ```
@@ -378,8 +378,8 @@ any debug neural-engine [--function s128]           # no server: Core ML plan, l
 any local-discovery [on|off]                        # mDNS announce+browse switch (works before auth)
 ```
 
-```bash
-any events publish --type ui.open_space --data '{"spaceId":"'$SP'"}'
+```sh
+any events publish --type ui.open_space --data '{"spaceId":"'$SPACE'"}'
 any events subscribe --type 'ui.*'
 ```
 

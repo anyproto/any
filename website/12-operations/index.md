@@ -1,6 +1,6 @@
 ---
 title: Operations
-description: Running the any server — lifecycle, configuration, the data directory, networks, the security model, release builds, debugging, and end-to-end testing.
+description: Running the `any` server — lifecycle, configuration, the data directory, networks, the security model, release builds, debugging, and end-to-end testing.
 group: Operations & Reference
 order: 0
 aliases:
@@ -27,7 +27,7 @@ any run                      foreground, 127.0.0.1:2046
 
 ## Day-one commands
 
-```bash
+```sh
 any init                     # create an account, print the mnemonic once (back it up)
 any run                      # serve in the foreground
 any status                   # GET /v1/health
@@ -35,7 +35,7 @@ any stop                     # SIGTERM the server holding the account lock — g
 any version
 ```
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/health
 ```
 
@@ -50,8 +50,6 @@ curl -s http://127.0.0.1:2046/v1/health
   "crdtVersion": { "supported": 2, "stored": 2, "newer": false }
 }
 ```
-
-> **Why it matters.** There is no hosted control plane to log into. The operator's whole surface is one local process, one directory on disk, and one YAML file — and the same holds on a phone, where the server runs embedded in the app.
 
 ## Where things are decided
 

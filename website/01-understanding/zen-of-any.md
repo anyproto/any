@@ -1,9 +1,9 @@
 ---
-title: The zen of any
+title: The zen of Any
 description: The invariants the API keeps — one HTTP surface, reads through query/subscribe, writes through handlers, endpoints 1:1 with the SDK, loopback-only, uniform errors — and the reasoning behind each.
 order: 50
 ---
-# The zen of any
+# The zen of Any
 
 The API is small on purpose. Every rule below is something the server refuses to bend, so a client can rely on it without reading the source.
 
@@ -21,7 +21,7 @@ The server refuses to bind anything but a loopback address and does not authenti
 
 Every dataset — objects, chat messages, editor blocks, files, devices, the space list — is read through the same two POSTs with the same body (`filter` / `sort` / `limit` / `offset` / `includeTotal` / `projection`) and the same SSE frame set (`ready` → `snapshot` → `changes` → `closed`). One read path per dataset, one wire shape per snapshot.
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query \
   -H 'content-type: application/json' \
   -d '{"objectId":"'$OBJ'","dataset":"chat_messages","sort":["-_ver.id","-id"],"limit":50}'

@@ -7,7 +7,7 @@ aliases:
 ---
 # Links
 
-Every reference from inside any to something else inside any is an `any://` URI: an object, a chat message, a member, a space, a property value, a file. One grammar, self-describing (a reader can tell *what* a URI points at without a lookup), extensible without a version bump, and small enough to sit unescaped inside a markdown link destination.
+Every reference from inside Any to something else inside Any is an `any://` URI: an object, a chat message, a member, a space, a property value, a file. One grammar, self-describing (a reader can tell *what* a URI points at without a lookup), extensible without a version bump, and small enough to sit unescaped inside a markdown link destination.
 
 ## The grammar
 

@@ -64,8 +64,6 @@ Note that dedup, extraction, and summarization send their inputs to the configur
 | `bao/brain/v1` | `agent_memory_items` (scope `agent`), `agent_job_state`, `agent_roi_injections` | guest (`any@v1`) |
 | `bao/log/v1` *(on chat bundle)* | `agent_turns` (`seq`, `userText`, `replies`, `traceRef`, `llm`, scope `history`), `agent_chunks` | guest (`any@v1`) |
 
-> **Why it matters.** Because agent memory and history are ordinary runtime datasets inside your encrypted space, you can query, audit, export, or delete any item without vendor lock-in.
-
 ### Querying datasets directly over HTTP
 
 Guest code passes store keys (like `"agent_memory_items"`) to `any@v1`. External callers resolve the derived child object (`bao/brain/v1` or `bao/log/v1`) and match the suffixed storage collection (`<typeId>_<key>`):

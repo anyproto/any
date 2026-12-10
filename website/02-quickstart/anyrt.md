@@ -12,7 +12,7 @@ order: 80
 - An `any` server running on `127.0.0.1:2046` with an account ([Install](install.html)).
 - The anybao repo, built:
 
-```bash
+```sh
 git clone https://github.com/anyproto/anybao && cd anybao
 nix develop                 # canonical environment (or: direnv allow)
 uv sync
@@ -45,7 +45,7 @@ traces = "traces"                     # local trace folder: anyrt run traces, tr
 
 `agent.space = "bao"` names the account's agent space: the space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). The runtime finds it in the account's space list and creates no space on its own — create it once per account against the running `any` server before starting `anyrt`:
 
-```bash
+```sh
 curl -fsS -X POST http://127.0.0.1:2046/v1/spaces \
   -H 'content-type: application/json' \
   -d '{"name":"Bao","anySpaceType":"bao"}'
@@ -67,7 +67,7 @@ On every `serve` start each ref is written through to the agent's secrets store 
 
 Programs and skills load from spaces, not the filesystem. With the `agent` overlay configured, the agent's own programs come from that repo space and there is nothing to publish first:
 
-```bash
+```sh
 # If you omitted [overlays], publish the agent's built-in repo into your working space once:
 # anyrt deploy --source repos/_agent
 
@@ -91,7 +91,7 @@ def main(args):
     return {"ok": True}
 ```
 
-```bash
+```sh
 anyrt run hello@v1 --programs myrepo/programs --args '{"name":"you"}'
 anyrt trace ls --program hello                       # newest first
 anyrt trace show <run_id> --stats                    # per-turn tokens, cells, effects
@@ -99,7 +99,7 @@ anyrt trace show <run_id> --stats                    # per-turn tokens, cells, e
 
 Publish it to the working space so a trigger can run it. `deploy` without `--target` writes to the working space and creates no space:
 
-```bash
+```sh
 anyrt deploy --source myrepo
 ```
 
@@ -107,7 +107,7 @@ anyrt deploy --source myrepo
 
 A schedule is a record in the `agent_triggers` dataset on the working space's trigger anchor object. The anchor is the `bao/triggers/v1` child of the `bao/v1` bundle, typed with the harness's hidden `agent_trigger` type — resolve both, never search by name. The child route requires the `type`, and the dataset's storage collection is `<typeId>_agent_triggers`; read the name from the space's dataset listing:
 
-```bash
+```sh
 API=http://127.0.0.1:2046/v1
 BAO=$(curl -s $API/spaces | jq -er '[.spaces[] | select(.anySpaceType=="bao")] | sort_by(.derived == true, .createdAt, .id)[0].id')
 TRG=$(curl -s "$API/spaces/$BAO/types?includeHidden=true" \
@@ -121,7 +121,7 @@ TRIGGERS=$(curl -s $API/spaces/$BAO/datasets \
 
 Upsert the trigger record — `kind`, `spec`, `program`, `args`, `enabled`:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$BAO/modify -H 'content-type: application/json' -d '{
   "objectId": "'$ANCHOR'", "dataset": "'$TRIGGERS'",
   "records": [{ "id": "hello-every-10m", "upsert": true, "ops": [
@@ -134,7 +134,7 @@ curl -s -X POST $API/spaces/$BAO/modify -H 'content-type: application/json' -d '
 
 Within one 5-second tick the running `serve` on the account's active device adopts the record, stamps its peer id into `owner`, and schedules the first fire `every_s` ahead. A `once` trigger is `{"kind":"once","spec":{"at": <epoch seconds>}}`; a cron expression is `{"cron": "0 8 * * *"}`, evaluated in UTC. The record carries only scheduler state:
 
-```bash
+```sh
 curl -s -X POST $API/spaces/$BAO/query -H 'content-type: application/json' \
   -d '{"objectId":"'$ANCHOR'","dataset":"'$TRIGGERS'","limit":10}' \
   | jq '.records[] | {id, owner, lastStatus, lastRunAt, consecutiveFailures}'

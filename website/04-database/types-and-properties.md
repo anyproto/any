@@ -13,7 +13,7 @@ A **collection** is what an object is **filed under**: property definitions and 
 
 ## Create a type
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types \
   -H 'Content-Type: application/json' \
   -d '{"name": "Book", "xKey": "book", "description": "things I read"}'
@@ -21,17 +21,16 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types \
 any type create $SPACE --name Book --xkey book
 ```
 
-Body: `{name?, description?, iconCid?, xKey, layout?, hidden?, meta?}`. **`xKey` is required** — it is the stable programmatic handle a type resolves by; the display `name` is not a resolution key and may be renamed freely. Clients derive it as a slug of the name; when that slug is taken — a handle of the space or one the usecase catalog declares — they append a suffix until it is free (`task_2`, `task_3`). An empty xKey is `400 type.xkey_required`; one that collides with an existing **type's or collection's** xKey *or id* in the same space is `409 type.xkey_conflict` (`details: {xKey, existingTypeId}`, or `existingCollectionId` when a collection holds the handle — the two surfaces share one namespace). A handle a [usecase catalog](../collaboration/bundles.html) bundle declares (`task`, `project`, `person`, …) is refused the same way, with `details: {xKey, catalogBundleId, usecase, spaceId}`, whether or not the usecase is set up: holding it would block that setup.
+Body: `{name?, description?, iconCid?, xKey, layout?, hidden?, meta?}`. **`xKey` is required** as the stable programmatic handle (display `name` can change freely without breaking lookups; clients typically slugify names and add suffixes on collision).
 
-Property definitions are not part of the create body — a `properties` key, like any unknown key, is `400 request.unknown_field`. Create the type, then add properties one by one.
-
-Create a type only when the thing needs a layout or a part of its own; whatever only adds columns is a collection, and the objects filed under it keep their own type ([Collections](collections.html)).
+- **Conflict checks:** Empty `xKey` answers `400 type.xkey_required`. Colliding with an existing type's or collection's `xKey` or id in the space (types and collections share one namespace) answers `409 type.xkey_conflict` (`details: {xKey, existingTypeId | existingCollectionId}`). Using a handle reserved by the [usecase catalog](../collaboration/catalog.html) fails with `details: {xKey, catalogBundleId, usecase, spaceId}` even before that usecase is set up.
+- **No inline properties:** Passing `properties` on create answers `400 request.unknown_field` — create the type first, then add properties. Use a type when the item needs a layout or parts; use a collection when it only adds columns ([Collections](collections.html)).
 
 Well-known definitions — the `profile`, `task` and `meeting` types, the `person`, `organization` and `deal` collections — are not created here: the server's usecase catalog installs them (`POST /v1/catalog/:usecaseId/setup`) so every client and member lands on one definition ([Bundles](../collaboration/bundles.html)). A definition that already holds a catalog handle — written by a device that admits it, or through a raw objects write — still blocks that usecase's setup with `409 type.xkey_conflict`, whose message names the rename that frees the handle.
 
 ## List and read types
 
-```bash
+```sh
 curl http://127.0.0.1:2046/v1/spaces/$SPACE/types
 any type list $SPACE
 ```
@@ -52,7 +51,7 @@ Two more flags live on the type: `hidden` keeps it out of `GET …/types` (pass 
 
 ## Add a property
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties \
   -H 'Content-Type: application/json' \
   -d '{"name": "Author", "xKey": "author", "kind": "string"}'
@@ -72,8 +71,6 @@ The same body on `POST …/collections/$COLL/properties` adds a column to a coll
 | `meta` | `meta.index` only: the search scope, or `"none"`. |
 
 The `propId` is derived from the creation change (`base58(xxh3-64(changeId))`, up to 11 chars — `propId` for bundle/catalog properties is derived from `(rootId, xKey)` instead, so two devices installing apart mint one column, not two). `GET …/types/:typeId/properties` returns `{properties: [{id, name, description?, xKey, kind, scope, meta?, xFormat?}]}` — resolve `xKey → propId` here before writing, and sort a property list by `xFormat.pos`, then `id`.
-
-> **Why it matters.** Definitions are synced records. A rename, a reorder via `xFormat.pos` or a new choice option written on one device converges on every member's device through the same CRDT as the data, with no schema-migration step.
 
 ## Pinned fields, validation, and read tolerance
 
@@ -96,7 +93,7 @@ Three rules connect values to definitions:
 
 A `choice` property stores an array of option keys — one element unless `xFormat.config.multiple` is on. Options live under `xFormat.options.<key>` as `{name, color, pos, meta?}`, and the key is the value an object stores. Declare them at create or manage them through PATCH, one leaf at a time:
 
-```bash
+```sh
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties \
   -H 'Content-Type: application/json' \
   -d '{"name": "Priority", "xKey": "priority", "kind": "array",
@@ -116,7 +113,7 @@ Membership is not enforced on value writes: deleting an option leaves existing v
 
 `PATCH …/types/:typeId/properties/:propId` is a generic per-path `{set, unset}`; every op lands in one change and each leaf merges per path. `PATCH …/collections/:collectionId/properties/:propId` is the same call on a collection's column.
 
-```bash
+```sh
 any type property patch $SPACE $TYPE $PROP --set '{"name": "Priority"}'
 any type property patch $SPACE $TYPE $PROP --set '{"xFormat.config.multiple": true}'
 any type property patch $SPACE $TYPE $PROP --unset xFormat.options.low
@@ -132,7 +129,7 @@ Other failures: unknown path or wrong leaf type → `400 request.invalid_field`;
 
 ## Remove a property
 
-```bash
+```sh
 curl -X DELETE http://127.0.0.1:2046/v1/spaces/$SPACE/types/$TYPE/properties/$PROP   # → 204
 any type property remove $SPACE $TYPE $PROP
 ```

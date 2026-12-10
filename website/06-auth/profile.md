@@ -9,7 +9,7 @@ Your profile is the name, description and icon attached to your account id. You 
 
 ## Reading your account
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/account
 ```
 
@@ -31,13 +31,13 @@ curl -s http://127.0.0.1:2046/v1/account
 
 ## Updating the profile
 
-```bash
+```sh
 curl -s -X PUT http://127.0.0.1:2046/v1/account/metadata \
   -H 'Content-Type: application/json' -d '{"name": "Alice", "description": "writer, reader, occasional debugger"}'
 # → 204
 ```
 
-```bash
+```sh
 any account set-metadata --name "Alice" [--description "..."]
 ```
 
@@ -49,7 +49,7 @@ At least one of `name` / `description` must be set; an all-empty body returns `4
 
 The image is the raw request body, like a [file upload](../files/upload-and-download.html). Its type is read from the bytes, not from the header: it must be a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image, animated variants included — not SVG, which can carry script (`415 account.icon_not_image`) — and at most 1 MiB (`413 account.icon_too_large`):
 
-```bash
+```sh
 curl -s -X PUT "http://127.0.0.1:2046/v1/account/icon?name=me.png" \
   -H "Content-Type: image/png" --data-binary @me.png
 # → {"name": "Alice", "iconCid": "bafy…"}
@@ -67,8 +67,6 @@ The image is stored as a file in your account's tech space, encrypted with its o
 
 The bytes pushed to the network are encrypted with an account-derived key that is shared with a contact only through an already-encrypted channel: a shared space's ACL metadata, or a one-to-one invite. A peer who has not received the key sees your **account id only**, with empty `name` / `description` / `iconCid`, until the key arrives and their background fetch resolves the profile.
 
-> **Why it matters.** Publishing a display name on a hosted service means the service knows it. Here the relay stores ciphertext; the set of people who can read your name is exactly the set of people you have shared data with.
-
 On the receiving side this shows up in two places, both of which must tolerate an empty name:
 
 | Surface | What it shows |
@@ -84,7 +82,7 @@ The picture behind a row's `iconCid` comes from `GET /v1/identities/:identity/ic
 
 An alpha invite code raises the account's limits. The server signs `{purpose, ownerAnyId, code, ts}` with the account key and posts it to the invite service configured as `access.redeemUrl`, so the key never leaves the server and the client never talks to that service:
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/account/access-code -H 'Content-Type: application/json' -d '{"code": "K7QX-4MDP-…"}'
 # → {"status": "accepted", "redemptionId": "…"}
 
@@ -107,7 +105,7 @@ any account redeem K7QX-4MDP-…
 
 The any-sync network grants each account a file-storage pool and a number of shared spaces it may own. `GET /v1/account/limits` reads both:
 
-```bash
+```sh
 curl -s http://127.0.0.1:2046/v1/account/limits
 any account limits
 ```
@@ -137,8 +135,6 @@ The file nodes answer `storage` and the coordinator answers `sharedSpaces`. The 
 A request waits for the network at most five seconds, and not at all while the network is failing or slower than that, so give it a longer timeout than five seconds. A part the network has not answered is its last answer.
 
 A part is missing when the network never answered for it on this device: a device that has never been online, or one that runs with no network, reads `{}`. `storage` is also missing on a network that has no file nodes or keeps no account pool. The route answers `200` in every one of these cases.
-
-> **Why it matters.** On a hosted backend a quota is a gate in front of the database. Here the limits bound only what the network stores and shares for the account: every read, write and query runs on the device without them, so this route answers with no network at all.
 
 ## Related
 

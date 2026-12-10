@@ -20,13 +20,13 @@ The peer's identity is the `id` from their `GET /v1/account`, exchanged out of b
 
 ## Reach out
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/one-to-one \
   -H 'Content-Type: application/json' -d '{"otherIdentity": "A5k…"}'
 # → 201 SpaceInfo  (status "active", spaceType "any.onetoone")
 ```
 
-```bash
+```sh
 any one-to-one start <otherIdentity>      # aliases: any 1-1, any direct
 ```
 
@@ -65,43 +65,41 @@ Because the ACL is immutable there is nothing to accept *cryptographically*. "Ap
 
 **Incoming.** The other side learns about a request in one of two ways: automatically, through the coordinator inbox notifier the server starts when a coordinator is configured; or out of band, by the app calling `register-incoming` with the peer's identity and an optional display hint. Either way a pending row appears.
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/one-to-one/register-incoming \
   -H 'Content-Type: application/json' -d '{"peerIdentity": "A5k…", "displayHint": {"name": "Alice", "iconCid": "…"}}'
 # → 204, idempotent — no-op when a row already exists
 ```
 
-```bash
+```sh
 any one-to-one register <peerIdentity> [--name ...] [--description ...] [--icon-cid CID]
 ```
 
 **Accept / decline** by the pending row's space id — the server reads the peer identity off the row, so you never re-derive it:
 
-```bash
+```sh
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/one-to-one/accept    # → 200 SpaceInfo
 curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/one-to-one/decline   # → 204
 ```
 
-```bash
+```sh
 any one-to-one accept  <spaceId>
 any one-to-one decline <spaceId>
 ```
 
 Accept is equivalent to re-running the open call with the peer's identity and is idempotent. Decline writes a synced sticky marker; only an explicit later `POST /v1/spaces/one-to-one` with that identity un-declines.
 
-> **Why it matters.** Nothing is downloaded before you accept. A pending row is just an id and a display hint; reading it never pulls the space ciphertext, so an unsolicited request costs you no storage and leaks nothing about whether you looked.
-
 ## Discovery
 
 There is no bespoke inbox endpoint. Pending requests are rows in the space list, hidden from the active-only default like deleted spaces:
 
-```bash
+```sh
 curl -s "http://127.0.0.1:2046/v1/spaces?status=one_to_one_pending"        # snapshot
 curl -s -N -X POST http://127.0.0.1:2046/v1/spaces/query/subscribe \
   -H 'Content-Type: application/json' -d '{"filter": {"spaceType": "any.onetoone", "remoteStatus": null}, "sort": ["-createdAt", "-id"], "limit": 50}'   # live
 ```
 
-```bash
+```sh
 any one-to-one pending
 ```
 

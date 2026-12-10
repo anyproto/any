@@ -1,6 +1,6 @@
 ---
 title: Install
-description: Get the `any` binary from a release tarball or build it from source, pick a data root and network, create your first account, and start the server.
+description: Install the `any` binary from a release tarball or build it from source, pick a data root and network, create your first account, and start the server.
 order: 10
 aliases:
   - /understanding/dev-workflow.html
@@ -32,7 +32,7 @@ manifest.json    # { version, os, arch, llamacpp_version, sha256: {path: hash} }
 
 Extract it somewhere on your `PATH`, keeping `llamacpp/` next to the binary — the local embedder looks for it at `<dir-of-any>/llamacpp` by default. The embedding model itself (~310 MB) is not bundled; it downloads on first boot into `<data-dir>/models/` without blocking the server.
 
-```bash
+```sh
 mkdir -p "$HOME/.local/opt/any" "$HOME/.local/bin"
 tar -xzf any-*-linux-x86_64.tar.gz -C "$HOME/.local/opt/any"
 ln -s "$HOME/.local/opt/any/any" "$HOME/.local/bin/any"
@@ -46,7 +46,7 @@ On Linux arm64 or macOS substitute your tarball's name; on Windows add the extra
 
 Requires Git, Go 1.27.1 or newer, and `make`.
 
-```bash
+```sh
 git clone https://github.com/anyproto/any
 cd any
 make build              # → bin/any  (also fetches bin/llamacpp)
@@ -60,7 +60,7 @@ Run the `PATH` line in every terminal you use below, or put the repo's `bin` on 
 
 Everything below runs in a dedicated data root with the local embedder, so an experiment never touches `~/.any/` and never sends text to an online embedding provider:
 
-```bash
+```sh
 export ANY_DATA_DIR="$HOME/.any-demo"
 export ANY_INDEX_EMBEDDER=local
 ```
@@ -73,7 +73,7 @@ Environment variables override the config file and flags override both ([Configu
 
 Same terminal, same exports:
 
-```bash
+```sh
 any init
 ```
 
@@ -90,7 +90,7 @@ The wallet lands at `$ANY_DATA_DIR/<accountId>/wallet.key` — plain JSON unless
 
 The mnemonic is the only way to restore the account on another device; there is no server-side recovery ([Encryption](../understanding/encryption.html)). To add a second device later:
 
-```bash
+```sh
 any init --mnemonic-stdin < phrase.txt    # same account id, fresh device key
 ```
 
@@ -98,7 +98,7 @@ That is a login: the next `any run` keeps the account closed until it has synced
 
 ## Start the server
 
-```bash
+```sh
 any run
 ```
 
@@ -108,7 +108,7 @@ LISTENING 127.0.0.1:2046
 
 Leave it in the foreground; it stops on Ctrl-C, or on `any stop --data-dir "$HOME/.any-demo"` from a terminal without the exports. In a second terminal (export `ANY_DATA_DIR="$HOME/.any-demo"` there too so CLI commands find the custom account's `server.addr`, or pass `--verbose` to inspect the HTTP exchange):
 
-```bash
+```sh
 any status
 curl -fsS http://127.0.0.1:2046/v1/auth | jq -e '.authorized == true'
 ```
