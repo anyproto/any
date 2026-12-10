@@ -105,6 +105,10 @@ type SpaceInfo struct {
 	// them with 409 space.derived_undeletable. Absent on created /
 	// joined / 1-1 spaces.
 	Derived bool `json:"derived,omitempty"`
+	// UpgradeRequired marks a space containing changes written by a newer
+	// Any release; synced writes in this space answer 409 sdk.crdt_version_newer
+	// until this server is upgraded, while untouched spaces stay writable.
+	UpgradeRequired bool `json:"upgradeRequired,omitempty"`
 }
 
 // SpacePushKeys is the per-space key material a push RECEIVER caches —

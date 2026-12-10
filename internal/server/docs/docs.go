@@ -3991,6 +3991,10 @@ const docTemplate = `{
                     },
                     "type": {
                         "type": "string"
+                    },
+                    "upgradeRequired": {
+                        "description": "UpgradeRequired marks a space containing changes written by a newer\nAny release; synced writes in this space answer 409 sdk.crdt_version_newer\nuntil this server is upgraded, while untouched spaces stay writable.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"

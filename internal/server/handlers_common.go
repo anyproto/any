@@ -428,9 +428,7 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	// read-only until this server is upgraded (GET /v1/health reports
 	// the versions).
 	if errors.Is(err, space.ErrCRDTVersionNewer) {
-		return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
-			"the account's data was written by a newer version — this server is read-only until it is upgraded",
-			crdtVersionDetails(err, details))
+		return crdtVersionNewerError(c, err, details)
 	}
 	// A write to a storage collection the object's type does not declare:
 	// no write sets a type, the caller sets a declaring type first.
@@ -531,16 +529,36 @@ func filterParseError(c echo.Context, pe *query.ParseError, details map[string]a
 	return writeError(c, http.StatusBadRequest, "filter.invalid", msg+": "+pe.Reason, details)
 }
 
-// crdtVersionDetails adds the stored/supported CRDT versions carried
-// by a space.CRDTVersionNewerError to an error's details.
+func crdtVersionNewerError(c echo.Context, err error, details map[string]any) error {
+	var newer *space.CRDTVersionNewerError
+	if errors.As(err, &newer) && newer.SpaceId != "" {
+		return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
+			"this space's data was written by a newer version — this space is read-only until this server is upgraded",
+			crdtVersionDetails(err, details))
+	}
+	return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
+		"the account's data was written by a newer version — this server is read-only until it is upgraded",
+		crdtVersionDetails(err, details))
+}
+
+// crdtVersionDetails adds the stored/supported CRDT versions (and space scope when applicable)
+// carried by a space.CRDTVersionNewerError to an error's details.
 func crdtVersionDetails(err error, details map[string]any) map[string]any {
 	var newer *space.CRDTVersionNewerError
 	if !errors.As(err, &newer) {
 		return details
 	}
-	out := make(map[string]any, len(details)+2)
+	out := make(map[string]any, len(details)+4)
 	maps.Copy(out, details)
-	out["stored"] = newer.Stored
+	if newer.SpaceId != "" {
+		out["spaceId"] = newer.SpaceId
+		out["scope"] = "space"
+		if newer.Stored > 0 {
+			out["stored"] = newer.Stored
+		}
+	} else {
+		out["stored"] = newer.Stored
+	}
 	out["supported"] = newer.Supported
 	return out
 }

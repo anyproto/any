@@ -928,6 +928,17 @@ joiner whose access is still pending. Full receiver contract — cache
 rules, keystore placement, decrypt steps — in docs/20-push.md
 § Receiver-side keys.
 
+`SpaceInfo.upgradeRequired` (`true` when set, omitted otherwise) marks a
+space containing changes written by a newer release: reads keep serving
+and other spaces stay editable, while synced writes in that space answer
+`409 sdk.crdt_version_newer` (`details.scope: "space"`,
+`details.spaceId`) until the server is upgraded. Present on
+`GET /v1/spaces`, `GET /v1/spaces/:spaceId`, and
+`POST /v1/spaces/query[/subscribe]` (updating live over the space-list
+stream). Clients must suppress automatic background writes (such as chat
+read markers) in an `upgradeRequired` space instead of toasting or
+retrying `409` in a loop.
+
 #### Derived spaces
 
 A derived space is a per-account space whose id is computed from the
