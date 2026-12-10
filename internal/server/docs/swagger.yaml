@@ -3327,6 +3327,12 @@ components:
           type: string
         type:
           type: string
+        upgradeRequired:
+          description: |-
+            UpgradeRequired marks a space containing changes written by a newer
+            Any release; synced writes in this space answer 409 sdk.crdt_version_newer
+            until this server is upgraded, while untouched spaces stay writable.
+          type: boolean
       type: object
     api.SpaceJoinRequest:
       properties:

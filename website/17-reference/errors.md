@@ -276,7 +276,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `sdk.not_implemented` | 501 | placeholder route (sync-status peers) |
 | `sdk.not_found` | 404 | the engine reports no such target (unknown object, property or definition) |
-| `sdk.crdt_version_newer` | 409 | the account's data was written by a newer release (`details.stored` > `details.supported`): booting it refuses, a running server turns read-only until upgraded (`GET /v1/health` → `crdtVersion`) |
+| `sdk.crdt_version_newer` | 409 | data was written by a newer release: either the account's data version is ahead (`details.stored` > `details.supported`: booting refuses, a running server turns read-only account-wide; `GET /v1/health` → `crdtVersion`), or one space contains newer-version changes (`details.scope: "space"`, `details.spaceId`, `SpaceInfo.upgradeRequired: true`: only that space is read-only until upgraded) |
 | `sdk.store_corrupt` | 500 | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); booting it refuses and it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
 | `storage.no_space` | 507 | the device has no disk space left — `POST /v1/auth` could not create the account dir, write the device key or open a store; free space and retry |
 | `server.unavailable` | 503 | request cancelled / server shutting down |

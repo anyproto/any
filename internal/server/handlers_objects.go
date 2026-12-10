@@ -231,9 +231,7 @@ func (d *deps) objectDelete(c echo.Context) error {
 			return resp
 		}
 		if errors.Is(err, space.ErrCRDTVersionNewer) {
-			return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
-				"the account's data was written by a newer version — this server is read-only until it is upgraded",
-				crdtVersionDetails(err, details))
+			return crdtVersionNewerError(c, err, details)
 		}
 		if errors.Is(err, space.ErrObjectDeleted) {
 			return writeError(c, http.StatusGone, codeObjectDeleted, "object is deleted", details)

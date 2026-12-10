@@ -722,6 +722,13 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 		return writeError(c, http.StatusConflict, "space.derived_undeletable",
 			"derived spaces are permanent and cannot be deleted", details)
 	}
+	if errors.Is(err, space.ErrCRDTVersionNewer) {
+		var details map[string]any
+		if spaceID != "" {
+			details = map[string]any{"spaceId": spaceID}
+		}
+		return crdtVersionNewerError(c, err, details)
+	}
 	details := map[string]any{}
 	if spaceID != "" {
 		details["spaceId"] = spaceID
@@ -735,19 +742,20 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 
 func spaceInfoToAPI(info space.SpaceInfo) api.SpaceInfo {
 	out := api.SpaceInfo{
-		Id:           info.Id,
-		Type:         info.Type,
-		SpaceType:    info.SpaceType,
-		AnySpaceType: info.AnySpaceType,
-		Author:       info.Author,
-		Name:         info.Name,
-		Description:  info.Description,
-		IconCID:      info.IconCID,
-		Status:       spaceStatusString(info.Status),
-		OwnRole:      spacePermissionString(info.OwnRole),
-		CreatedAt:    info.CreatedAt,
-		Settings:     info.Settings,
-		Derived:      info.Derived,
+		Id:              info.Id,
+		Type:            info.Type,
+		SpaceType:       info.SpaceType,
+		AnySpaceType:    info.AnySpaceType,
+		Author:          info.Author,
+		Name:            info.Name,
+		Description:     info.Description,
+		IconCID:         info.IconCID,
+		Status:          spaceStatusString(info.Status),
+		OwnRole:         spacePermissionString(info.OwnRole),
+		CreatedAt:       info.CreatedAt,
+		Settings:        info.Settings,
+		Derived:         info.Derived,
+		UpgradeRequired: info.UpgradeRequired,
 	}
 	if pk := info.PushKeys; pk != nil {
 		out.Push = &api.SpacePushKeys{
