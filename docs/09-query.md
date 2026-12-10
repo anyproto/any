@@ -6,7 +6,7 @@ so the filter / sort language is mongo-style: operator filters, array
 matching, multi-key sort, and live windowed subscriptions.
 
 There are three endpoints; all POST (the filter / sort body doesn't fit a query
-string) and all have a `/subscribe` SSE twin (`docs/04-events.md`). For
+string) and all have a `/subscribe` SSE twin (`docs/04-subscriptions.md`). For
 counts per group, rollups and tag distributions, every scope also takes
 MongoDB-style aggregation pipelines at the sibling `…/aggregate` endpoints
 (snapshot-only) — [`docs/14-aggregation.md`](14-aggregation.md).
@@ -50,7 +50,7 @@ Records are the stored documents (per-object storage collections) or object rows
 independent of `limit` / `offset`, and `hasNext` is `offset + len(records)
 < total`. On `/subscribe` both ride the snapshot frame only and are
 counted in the snapshot's own read. `/subscribe` frames are documented
-in `docs/04-events.md`.
+in `docs/04-subscriptions.md`.
 
 ## Projection
 
@@ -301,7 +301,7 @@ not the next free id once anything was deleted, so the probe is
 purged wholesale, there is no tombstone row).
 
 Live streams never carry a tombstone row: on `/subscribe` a deletion of
-either kind is `removed: [{id, reason: "deleted"}]` (`docs/04-events.md`
+either kind is `removed: [{id, reason: "deleted"}]` (`docs/04-subscriptions.md`
 § Contract that clients must respect). The stream says *what just went
 away*; the tombstone-inclusive snapshot says *which ids were ever used*.
 

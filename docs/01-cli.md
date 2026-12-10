@@ -415,7 +415,7 @@ any query-subscribe $SPID --properties --sort -modifiedAt,-id --limit 50 \
 ```
 
 `--timeout` does not apply (streams are long-lived). Cancel with
-Ctrl-C. See `04-events.md` for the contract.
+Ctrl-C. See `04-subscriptions.md` for the contract.
 
 #### `--projection`
 

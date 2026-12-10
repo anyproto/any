@@ -138,7 +138,7 @@ data: {"reason":"server_shutdown"}
 - `closed` — terminal frame with a `reason`:
   - `server_shutdown` — the server is exiting.
   - `deauthorized` — the account was logged out or switched in place
-    (`04-events.md` contract item 2).
+    (`04-subscriptions.md` contract item 2).
   - `overflow` — this subscriber fell too far behind (its 16-deep buffer
     filled) and was dropped; reconnect for a fresh stream.
 

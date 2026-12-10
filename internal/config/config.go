@@ -291,8 +291,8 @@ type Index struct {
 	Search          IndexSearch `yaml:"search"`
 }
 
-// IndexSearch tunes hybrid search ranking (chunker-hybrid-search-report
-// § 5). Zero values pick the defaults.
+// IndexSearch tunes hybrid search ranking (docs/search/README.md).
+// Zero values pick the defaults.
 type IndexSearch struct {
 	// FtsWeight / VectorWeight fix each leg's reciprocal-rank-fusion
 	// weight in hybrid mode (k 60; an unset one is 1). Both unset and

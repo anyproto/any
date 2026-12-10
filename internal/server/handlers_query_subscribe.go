@@ -22,7 +22,7 @@ import (
 // Windowed live view over the per-space `objects` collection. The
 // request body matches POST /objects/query plus the Subscribe-only
 // QueryOpts (mailboxCapacity, driftBudgetPercent). Response is an SSE
-// stream — see docs/04-events.md.
+// stream — see docs/04-subscriptions.md.
 //
 //	@Summary	Subscribe to a windowed objects query (SSE)
 //	@Tags		objects

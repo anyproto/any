@@ -244,4 +244,4 @@ with writes. The policy:
 
 - `03-api.md` § Bundles → Tech-space bundles
 - `08-clients.md` § 12 (account-level bundles recipe)
-- `09-query.md` (filters, sort, paging), `04-events.md` (subscribe frames)
+- `09-query.md` (filters, sort, paging), `04-subscriptions.md` (subscribe frames)

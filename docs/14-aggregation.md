@@ -11,7 +11,7 @@ reducing client-side.
 
 **Snapshot-only.** There is no `/aggregate/subscribe`; re-run the
 pipeline to refresh. For live windows over raw records use
-`/query/subscribe` (`docs/04-events.md`).
+`/query/subscribe` (`docs/04-subscriptions.md`).
 
 ## Endpoints
 

@@ -144,6 +144,14 @@ SDK call and the SDK result back into a response body. When the SDK
 lacks a method an endpoint needs, the change goes into the SDK, not
 around it here.
 
+## Agent data
+
+Agent operational state (conversation turns, memory, config, secrets,
+triggers) is harness-owned userspace data: `anybao` declares it as
+runtime datasets (`03-api.md` § Runtime dataset schemas) on derived
+objects and owns the record shapes, validation, and search mappings
+end to end. Nothing agent-specific is compiled into the `any` server.
+
 ## Docs index
 
 | File | Governs |
@@ -152,12 +160,11 @@ around it here.
 | [01-cli.md](01-cli.md) | CLI commands, flags, input formats, exit codes |
 | [02-server.md](02-server.md) | modes, startup, shutdown, instance lock, data dir, health |
 | [03-api.md](03-api.md) | HTTP endpoint catalog, body shapes, middleware |
-| [04-events.md](04-events.md) | subscriptions (SSE) — contract, frames, lifecycle |
+| [04-subscriptions.md](04-subscriptions.md) | subscriptions (SSE) — contract, frames, lifecycle |
 | [05-config.md](05-config.md) | config file, env vars, flags, first run |
 | [06-errors.md](06-errors.md) | error shape, HTTP statuses, error codes |
 | [08-clients.md](08-clients.md) | client call patterns |
 | [09-query.md](09-query.md) | any-store query guide — filters, sort, paging, projection, paths |
-| [11-agent-memory.md](11-agent-memory.md) | agent data as harness-owned runtime datasets |
 | [13-index.md](13-index.md) | search and link index — chunkers, indexer, embedders, `/search` |
 | [14-aggregation.md](14-aggregation.md) | aggregation pipelines — stages, pushdown, limits |
 | [16-chat.md](16-chat.md) | chat client guide — rendering, liveness, read tracking |

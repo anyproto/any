@@ -128,7 +128,7 @@ account is standalone-only — a managed login with its phrase lands in
    per-space convergence stays on `/sync-status`.
    The search indexer has a background bootstrap of its own, not covered
    by `bootstrapping`: it discovers spaces, opens each on a goroutine of
-   its own and aligns its persisted cursor (`13-index.md` § Phase 2).
+   its own and aligns its persisted cursor (`13-index.md` § Indexer).
    Until a space's worker is up, searches read its index as it stood at
    shutdown.
    SDK `Open` checks the account's **CRDT version mark** first: the tech

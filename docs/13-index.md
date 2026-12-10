@@ -442,7 +442,7 @@ chunker streams ascending past the cursor. Rows never stamped with
 contract as `Changes().ChangedSince`. Filters are built with the typed
 `any-store/v2/query` package; static pieces are built once.
 
-## Phase 2 — the indexer (`internal/indexer`)
+## Indexer (`internal/indexer`)
 
 The consumer of the chunker feed: a background service started with the
 account engine when `index.enabled` (default true), holding one
@@ -806,9 +806,7 @@ tokens (rounded down to a 256-token block, at least 256). Texts are
 truncated to that bound, so a wider batch never fails a decode — it
 embeds less of each text; the server logs a warning when the bound falls
 below `contextSize`. On a mixed record stream width buys nothing once
-the bound is held equal (GTX 1080 / Vulkan: 10.1 docs/s at
-`batchDocs: 1` vs 9.2 at 4; 32-core CPU: 2.16 vs 2.14). Batched and
-single decodes produce identical vectors
+the bound is held equal. Batched and single decodes produce identical vectors
 (`TestLocal_BatchedMatchesSingle`).
 
 ### The embedder child process
@@ -941,10 +939,7 @@ with `contextSize`). `index.local.gpuLayers: 0` forces CPU-only
 inference: it turns llama.cpp's op offload off (since `n_gpu_layers`
 only places the weights and a registered GPU would otherwise still run
 the matmuls) and hides Vulkan devices (`GGML_VK_VISIBLE_DEVICES=""`) so
-model load does not initialize an unusable Vulkan device. Measured on a
-GTX 1080 (478 editor windows, ~330 tokens each, `batchDocs: 16`):
-CPU ≈ 2.0 docs/s at ~14 cores vs Vulkan ≈ 8.5 docs/s with the CPU idle.
-An integrated GPU can be slower than the CPU (§ Tuning).
+model load does not initialize an unusable Vulkan device. GPU offload speeds up doc throughput without loading the CPU; an integrated GPU can be slower than CPU decoding (§ Tuning).
 
 **A GPU child that fails to start or dies mid-run does not take the server
 down.** The server demotes itself to CPU for the rest of the process: every
@@ -1553,70 +1548,26 @@ the request takes one of two paths (`internal/indexer/host_filter.go`):
    milliseconds, and the store's reader slots are per process, so
    that many concurrent filtered searches queue behind each other.
 
-### Tuning (measured — `internal/indexer/bench_test.go`)
+### Tuning (`internal/indexer/bench_test.go`)
 
-Defaults in `indexer.Options`, picked from file-backed benchmarks:
+Defaults in `indexer.Options`, grounded in benchmark runs (`docs/search/README.md`):
 
 | Dial | Default | Why |
 |---|---|---|
-| `BatchLimit` (ChangedSince page = write tx) | 256 | FTS insert throughput plateaus at 256 docs/tx (~65k docs/s vs ~52k at 16); one page ≈ 4 ms. Bigger pages add latency, not throughput. |
-| `EmbedBatch` (texts per EmbedDocs call) | 64 | Ollama embeddinggemma: 54 / 72 / 76.5 / 78.6 texts/s at 8 / 32 / 64 / 128 — ≥97% of max at 64, half the per-call latency of 128. The embedder is the bottleneck by ~3 orders of magnitude (vs ~30k vecs/s IVF-SQ insert), which is why embedding lives off the advance path. |
-| `Debounce` (dirty → advance) | 250 ms | A no-op advance is sub-ms; the dial only coalesces write bursts into one page. |
-| `RetryBackoff` / `PendingEvery` | 5 s / 1 min | Failure paths: advance retry, embed catch-up tick. |
+| `BatchLimit` (ChangedSince page = write tx) | 256 | FTS insert throughput plateaus around 256 docs/tx; larger pages add write-tx latency without gain. |
+| `EmbedBatch` (texts per EmbedDocs call) | 64 | Reaches near-peak throughput (~≥97% of max) at half the per-call latency of 128. The embedder is the bottleneck by ~3 orders of magnitude relative to IVF-SQ insert, which is why embedding lives off the advance path. |
+| `Debounce` (dirty → advance) | 250 ms | Coalesces write bursts into one page; a no-op advance is sub-ms. |
+| `RetryBackoff` / `PendingEvery` | 5 s / 1 min | Failure paths: advance retry and embed catch-up tick. |
 
-Search at 10k docs (dim 768): FTS ≈ 1.9 ms, vector ≈ 1.0 ms per query.
+Key query-cutoff and scheduling properties (`BenchmarkCutoff`, `TestIteratorEarlyCloseNoLeak`, `TestWorkerEmbedder_RealChild_QueryLatency`):
 
-Reading past a fixed `Limit` (`BenchmarkCutoff`, file-backed, dim 256,
-one term matching ~half the corpus; medians of `-count 3 -benchtime
-100x` on an idle Ryzen 9 9950X, run-to-run spread 1–2%; `rows` = rows
-pulled before `Close`):
+- **Lexical leg (`$text`):** BM25 accumulation and the full sort are paid before returning the first row, regardless of `Limit`, so a `Limit` saves only per-row fetch cost.
+- **Vector leg (`$knn`):** Reach is bounded by probed IVF cells; an early `Close` saves per-row fetch cost and releases pinned iterator memory immediately (`TestIteratorEarlyCloseNoLeak`).
+- **Query priority:** Under saturated doc embedding, an interactive search query takes the embedder child ahead of queued doc frames (bounded to roughly one in-flight decode wait; capped at 8 consecutive query turns before letting a doc frame run).
 
-| leg | 10k docs | 100k docs |
-|---|---|---|
-| `$text` `Limit(30)`, drained | 1.01 ms | 13.7 ms |
-| `$text` no `Limit`, closed after 30 rows | 1.01 ms | 13.5 ms |
-| `$text` no `Limit`, closed after 300 rows | 1.26 ms | 13.9 ms |
-| `$text` no `Limit`, closed after 1000 rows | 1.79 ms | 14.8 ms |
-| `$text` no `Limit`, drained (5077 / 49835 rows) | 9.7 ms | 105 ms |
-| `$knn` K=30 / 120 / 480 / 1000 | 0.09 / 0.13 / 0.43 / 0.52 ms (600 rows at K=1000) | 0.17 / 0.22 / 0.59 / 1.15 ms |
-| `$knn` K=1000 with a scope residual | 0.53 ms (316 rows) | 1.43 ms (633 rows) |
-| `$knn` K=1000, closed after 30 rows | 0.24 ms | 0.55 ms |
-
-A `Limit` buys nothing on the lexical leg — BM25 accumulation and the
-full sort are paid before the first row either way (the same 7.5 MB/op
-at 100k) — and each extra row pulled costs ~1 µs over the first thousand,
-~2 µs deep into a drain. The vector leg's reach is the probed IVF cells
-(K=1000 returns 600 rows at 10k docs); an explicit `ef` of 10000 changes
-nothing, and an early `Close` saves only the per-row fetch. An open
-iterator pins ~0.7 MiB (`$text`) / 0.2 MiB (`$knn`) and releases it all
-on `Close` (`TestIteratorEarlyCloseNoLeak`). End to end on the same
-corpus plus five 17-chunk records and one short record sharing a rare
-term, `limit 10` answers the six matching records in 0.19 ms (fts) and
-ten records in 0.42 ms (hybrid, 10k) / 0.51 ms (100k). Timings drift 2–3×
-on a busy machine; re-measure idle with
-`ANY_CUTOFF_BENCH_SIZES=10000,100000 go test -run '^$'
--bench BenchmarkCutoff -benchmem -benchtime 100x -count 3
-./internal/indexer`.
-
-Query embedding while the local child is saturated (three workers
-looping 2000-rune frames — `TestWorkerEmbedder_RealChild_QueryLatency`,
-Qwen3-Embedding-0.6B Q8, 20 jittered queries): the wait is half a doc
-decode on average, never more than one.
-
-| Hardware / mode | doc decode under load | query p50 / p90 / max |
-|---|---|---|
-| Ryzen 9 9950X, CPU 16 threads | 297 ms (3.3 frames/s) | 214 / 318 / 352 ms |
-| Ryzen 9 9950X, iGPU (RADV, Vulkan) | 755 ms (0.9/s) — slower than its CPU | 710 / 825 / 836 ms |
-| Ryzen 9 3900X, CPU 23 threads (default) | 383 ms (1.2/s) | 345 / 496 / 600 ms |
-| Ryzen 9 3900X, CPU 12 threads | 470 ms (1.1/s) | 479 / 720 / 753 ms |
-| GeForce GTX 1080, Vulkan | 181 ms (5.6/s) | 107 / 186 / 199 ms |
-
-End to end on the 9950X CPU (server + 360-chunk backlog draining, 110
-hybrid `/search` calls over HTTP): p50 212 ms, p90 306 ms, max 446 ms,
-every reply `mode=hybrid` / `vectorStatus=used`. Re-measure the
-`Options` dials with `go test ./internal/indexer
--bench . -benchtime 30x` (`ANY_BENCH_OLLAMA=1` adds the real-embedder
-run).
+Re-measure on your target machine:
+- Cutoff & residual probes: `ANY_CUTOFF_BENCH_SIZES=10000,100000 go test -run '^$' -bench BenchmarkCutoff -benchmem -benchtime 100x -count 3 ./internal/indexer`
+- `Options` throughput dials: `go test ./internal/indexer -bench . -benchtime 30x` (`ANY_BENCH_OLLAMA=1` adds a live embedder run).
 
 ### Known limits
 
@@ -1656,78 +1607,4 @@ run).
 
 ## Tests
 
-- `internal/index/stream_test.go` — `RecordsSince` chains the
-  IncludeDeleted projection + `_applySeq` window + sort, parses the seq,
-  stops and closes on a yield error; `IsDeleted`.
-- `internal/index/prop_test.go`, `internal/index/schema_test.go` — the
-  prop and schema chunkers.
-- `internal/indexer/host_filter_test.go` — the search filter's paths:
-  residual, batched post-filter with one lookup per object, the
-  materialize-and-continue rescue, truncation, hybrid sharing one set,
-  the empty set; `internal/indexer/store_test.go::TestStore_ObjectIdResidual`
-  — the `objectId` index and a residual on the lexical cursor;
-  `internal/server/handlers_search_test.go::TestSearch_Filter` — over
-  HTTP in every mode, bin in / out, a tombstoned objects row inside the
-  probe window, the 400s.
-- `internal/editor/chunker_test.go`, `internal/chat/chunker_test.go` —
-  text extraction including the tombstone case.
-- `anyuri/links_test.go`, `internal/index/links_test.go`,
-  `internal/editor/links_test.go`, `internal/chat/links_test.go` — the
-  link scanner, canonical targets, marker resolution, the card / embed
-  rules, chat attachments; `internal/indexer/links_store_test.go` — the
-  link sink (replace / rewrite / eviction / backfill stamp), untagged;
-  `internal/server/handlers_links_test.go` — the index end to end over
-  HTTP; `internal/e2e/multipeer_links_test.go` — a joiner's index sees
-  the owner's block link and its deletion.
-- `internal/server/handlers_index_test.go::TestIndexChunkers_FullFlow` —
-  the chunkers in-process against a live SDK: creation, cursor advance,
-  tombstones.
-- `internal/server/handlers_indexer_test.go` — the indexer end to end:
-  cold sync, tail catch-up, owner-loss and object-delete eviction,
-  editor coalescing and embed reuse, embedder outage, realtime updates,
-  type definitions excluded, default-on props;
-  `handlers_index_schema_test.go` — the schema chunker.
-- `internal/indexer` unit tests — store round-trips (FTS + vector +
-  pending lifecycle + purge/drop, in-memory any-store), chunking
-  (`chunk_test.go`), RRF fusion and record grouping (`rrf_test.go`),
-  snippets, generation re-index, spawn retry, the HTTP embedder clients
-  against `httptest` servers, the `auto` fallback breaker.
-- `internal/indexer/search_terms_test.go` — `require` / `exclude` in
-  every mode, chunk windows + `maxData`, and
-  `TestIndexer_SearchLimitCountsRecords`: a 17-chunk record whose every
-  chunk outranks a short exact match, `limit 10` in fts / hybrid /
-  vector → both records, passages on the long one.
-- `internal/indexer/cutoff_leak_test.go` — an any-store `$text` (with and
-  without `Limit`) and `$knn` iterator closed after a few rows, 500
-  times: no goroutine, no retained heap, reader slots released, a write
-  and the DB close go through afterwards.
-- `internal/indexer/embed_local_test.go` — local embedder factory and
-  pre-ready errors (no libs/model needed), token truncation (EOS
-  preservation), `l2Normalize`, Matryoshka dim; plus a gated integration
-  test (`ANY_TEST_LOCAL_EMBEDDER=1` + `ANY_INDEX_LOCAL_MODEL_PATH`)
-  running the real model: dims, unit norms, relevance ordering,
-  truncation, concurrency under `-race`.
-- `internal/indexer/embed_local_download_test.go` — the download manager
-  against `httptest`: happy path, sha256 mismatch, Range resume,
-  progress strings, `Close` during a retry backoff (the goroutine is
-  joined and the process row ends cancelled), a lock held by another
-  process (no request, no `.part`) and its takeover once released, a
-  stalled transfer cut by the watchdog, the waiting row's counters, a
-  takeover restarting the retry backoff, and every install path ending
-  at the file's size.
-- `internal/indexer/embed_worker_test.go` — the child supervisor against
-  a helper process (the test binary re-exec'd, speaking the frame
-  protocol in place of a model): per-frame batching, a query jumping the
-  doc queue, abandoned callers keeping the child, crash → CPU demotion,
-  request timeout, spawn backoff, an installed model spawning while the
-  downloader still reports a wait, `SetThreads` idle/busy, idle
-  retirement (also after a slot held without a frame), a request and a
-  `Close` racing it, `Close` mid-request and mid-spawn; plus a gated
-  real-child comparison against the in-process model.
-- `internal/indexer/search_budget_test.go` — the query-embedding budget
-  in `Search`: hybrid degrades to fts / `unavailable`, vector fails as
-  embedder-unavailable, a cancelled caller gets its own cancellation.
-- `internal/server/handlers_search_test.go` — in-process SDK + in-memory
-  store + deterministic fake embedder: every mode end to end, scope
-  filtering, deletion purge, degraded / disabled errors, and the
-  asynchronous worker path (`Start` + poll).
+Run `make test` for the full untagged and `-tags llamacpp` suites across `internal/index`, `internal/indexer`, `internal/editor`, `internal/chat`, `internal/server`, and `internal/e2e`. Set `ANY_TEST_LOCAL_EMBEDDER=1` with `ANY_INDEX_LOCAL_MODEL_PATH` to run the gated real-model integration tests.

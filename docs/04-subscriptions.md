@@ -1,4 +1,4 @@
-# Events / Subscriptions
+# Subscriptions (SSE)
 
 Live reads go over Server-Sent Events. Dataset reads use the
 **windowed query/subscribe** primitive: one POST opens a stream that

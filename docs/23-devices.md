@@ -123,7 +123,7 @@ or away from `self`. The UI works off the same endpoint and the same
 |--------|------|---------|
 | GET    | `/v1/devices` | `{devices, active, self}` — mapped rows + `active` (per-slug winner peer id) + `self` (this server's peer id) |
 | POST   | `/v1/devices/query` | raw windowed snapshot (standard query body, dataset fixed to `devices`; body optional) |
-| POST   | `/v1/devices/query/subscribe` | raw windowed live view (SSE, standard frames — `04-events.md`) |
+| POST   | `/v1/devices/query/subscribe` | raw windowed live view (SSE, standard frames — `04-subscriptions.md`) |
 | PUT    | `/v1/devices/me` | `Spaces.SetDevice` — self-row only: `{name?, apps?}`; only present fields are written, `apps` merges per slug, `"apps": {"slug": null}` uninstalls (204) |
 | POST   | `/v1/devices/activate` | `Spaces.ClaimActive` — `{app, peerId?}`; writes this device's claim for `peerId`, or for this device when absent; a self claim also self-heals `apps.<app>` (204) |
 | DELETE | `/v1/devices/:peerId` | `Spaces.DeleteDevice` — prune a row (204) |

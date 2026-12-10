@@ -243,12 +243,11 @@ server unreachable. When the server is down, print "start it with
 | `docs/01-cli.md` | CLI commands, flags, input formats, exit codes |
 | `docs/02-server.md` | modes, startup, shutdown, instance lock, data dir, health |
 | `docs/03-api.md` | HTTP endpoint catalog, body shapes, middleware, idempotency |
-| `docs/04-events.md` | subscriptions (SSE): contract, frames, lifecycle |
+| `docs/04-subscriptions.md` | subscriptions (SSE): contract, frames, lifecycle |
 | `docs/05-config.md` | config file, env vars, flags, first run |
 | `docs/06-errors.md` | error shape, HTTP statuses, error codes |
 | `docs/08-clients.md` | client call patterns and recipes |
 | `docs/09-query.md` | query guide: filters, sort, paging, projection, paths, dates |
-| `docs/11-agent-memory.md` | agent data as harness-owned runtime datasets |
 | `docs/13-index.md` | search and link index: chunkers, indexer, embedders, `/search`, the local embedder build |
 | `docs/14-aggregation.md` | aggregation pipelines: stages, pushdown, limits |
 | `docs/16-chat.md` | chat client guide: rendering, liveness, read tracking |

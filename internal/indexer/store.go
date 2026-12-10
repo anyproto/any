@@ -1610,7 +1610,7 @@ func (s *Store) searchVector(ctx context.Context, spaceId string, vec []float32,
 	// non-positive similarity (cosine distance >= 1 — orthogonal or
 	// worse): such hits carry no signal and only pollute fusion when
 	// nothing real matched. minSim raises the floor above 0 when
-	// configured (chunker-hybrid-search-report § 5.3).
+	// configured (docs/search/README.md).
 	floor := max(0.0, minSim)
 	out := hits[:0]
 	for _, h := range hits {

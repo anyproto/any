@@ -4,7 +4,7 @@ The `any` wrap of the SDK's files-v2 subsystem: file payloads stored
 as **space data** — same sync, same ACL, same encryption as every
 other record. This doc covers the model; the endpoint catalog
 lives in [`03-api.md` § Files](03-api.md#files-files-v2), the SSE
-frames in [`04-events.md`](04-events.md), the CLI in
+frames in [`04-subscriptions.md`](04-subscriptions.md), the CLI in
 [`01-cli.md`](01-cli.md), config in [`05-config.md`](05-config.md),
 and the client recipe in [`08-clients.md`](08-clients.md).
 

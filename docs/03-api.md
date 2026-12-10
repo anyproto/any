@@ -1,5 +1,7 @@
 # HTTP API
 
+> **Contract scope.** `internal/server/docs/swagger.json` (`GET /v1/openapi.json`) is the machine-checked wire schema for endpoints and fields; this document records behavioural contracts, error codes, and invariants.
+
 ## Table of Contents
 
 - [Conventions](#conventions)
@@ -397,7 +399,7 @@ decided**, so the reply while an account is running follows one table:
   be a phrase-to-account oracle.
 - **Switching is opt-in.** `replace` tears the running engine down
   (every stream ends with `closed{reason: deauthorized}`, see
-  `04-events.md`) and boots the target; a boot failure after the
+  `04-subscriptions.md`) and boots the target; a boot failure after the
   teardown leaves the server **unauthorized** and returns the boot
   error — re-read `GET /v1/auth`. `replace` is meaningless outside
   managed (the 403 stands), and `replace` with `{}` is
@@ -755,7 +757,7 @@ space; there is no cross-space role rollup. See
 `GET /v1/identities/subscribe` streams directory changes as
 `event: identities` frames carrying `{added, updated, removed}` batches
 (same `ready` → … → `closed` envelope and reason set as the sync-status
-streams — see [events](04-events.md)).
+streams — see [events](04-subscriptions.md)).
 
 ### Spaces
 
@@ -1129,7 +1131,7 @@ takes the same shape (`{"$gte": {"$date": "…"}}`). The mapped
 `SpaceInfo.createdAt` on `GET /v1/spaces` is a plain RFC 3339 string.
 The subscribe frame set and `closed` reasons are identical to the
 per-object `…/query/subscribe` (§ Subscribe (Server-Sent Events),
-`docs/04-events.md`); a space joined on another device or head-synced
+`docs/04-subscriptions.md`); a space joined on another device or head-synced
 in arrives as an `added` change.
 
 #### Dataset schema discovery
@@ -2338,7 +2340,7 @@ include the full block as `doc` plus its per-field ops; `updated`
 records carry the post-apply doc and the ops that triggered the
 change; `removed` carries `{id, reason}`. The same events fire whether
 the change originated from a `…/blocks` call or a `…/markdown`
-rewrite. See `04-events.md`.
+rewrite. See `04-subscriptions.md`.
 
 #### Create an object
 
@@ -2490,7 +2492,7 @@ patches `pos` alone.
 storage collection, so it disappears from `objects/query` and leaves every
 `objects/query/subscribe` window as a `removed` entry with
 `reason: "deleted"` — the signal subscribers use to drop the id from
-local state. See `04-events.md`.
+local state. See `04-subscriptions.md`.
 
 Deleting a collection's own object deletes the collection; its
 members keep the id (§ Collections).
@@ -2631,7 +2633,7 @@ addressing them are rejected):
 All six take POST (the filter/sort body doesn't fit a query string).
 The bare `…/query` returns a point-in-time snapshot;
 `…/query/subscribe` returns the same snapshot plus a live SSE stream of
-windowed transitions. See `04-events.md` for the subscribe contract.
+windowed transitions. See `04-subscriptions.md` for the subscribe contract.
 
 `modifiedAt` and `modifiedBy` are stamped from **one** change — the
 object's latest by DAG order, whatever dataset it landed on (a
@@ -2860,7 +2862,7 @@ for at most 2s while the SDK validates the request and the server
 reads and encodes the snapshot; a slower open commits the 200 stream,
 sends `: keepalive` comments until the snapshot is encoded, and
 reports a failure after that point as `closed{open_failed}` with the envelope's `status`, `code`
-and `message` (`04-events.md` § Contract, item 3).
+and `message` (`04-subscriptions.md` § Contract, item 3).
 
 Wire format:
 
@@ -3091,7 +3093,7 @@ Scope with `dataset` and `recordIds` (comma-separated; requires
 `kind` is one of `added` / `removed` / `changed` / `deleted`. Field
 diffs are leaf-level; an absent side is omitted (`added` has no
 `before`). Peer-local bookkeeping (`_ver` and friends) never appears
-— consistent with [`_ver` staying off the event stream](04-events.md).
+— consistent with [`_ver` staying off the event stream](04-subscriptions.md).
 
 ### Types
 
@@ -4283,7 +4285,7 @@ the oldest `limit` and new messages would never appear. Always set a
 New incoming messages arrive in `added`; edits and reaction toggles in
 `updated`; deletes in `removed` (`reason: "deleted"`), next to the
 oldest message sliding out as `displaced`. `added.doc` carries the full
-message body — no follow-up read needed. See `04-events.md`.
+message body — no follow-up read needed. See `04-subscriptions.md`.
 
 #### Message wire shape (read path)
 
@@ -4759,7 +4761,7 @@ account-global and carries no rights.
 frames carrying `{kind, member, previous}` — `kind` is `added` /
 `changed` / `removed`, `previous` the pre-change row (`null` on
 `added`). Same `ready` → `lagged` → `closed` envelope as the
-sync-status streams (`04-events.md` § Members stream).
+sync-status streams (`04-subscriptions.md` § Members stream).
 
 ### Invites
 
@@ -5042,7 +5044,7 @@ access). A space can be `synced` with `networkPeers: 0` when it
 converged entirely over the LAN or over the global layer.
 
 The two `/subscribe` endpoints are SSE streams. Wire shape and
-lifecycle are documented in `04-events.md` § Sync-status streams —
+lifecycle are documented in `04-subscriptions.md` § Sync-status streams —
 short version: `event: ready`, then one `event: status` per state
 transition (carrying the GET body), `event: lagged {total}` when frames
 were dropped (re-GET), and a terminal `event: closed` with the shared

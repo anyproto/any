@@ -151,7 +151,7 @@ The reply comes after the whole copy: open the new object from the
 dataset follows in changes of its own, up to 1000 records each, every
 one moving the row's `modifiedAt`, and nothing on the row marks the
 copy as complete — so a subscriber, here or on a peer, sees the typed,
-named row and then its body in pieces ([`04-events.md`](04-events.md)
+named row and then its body in pieces ([`04-subscriptions.md`](04-subscriptions.md)
 § Datasets and how clients should consume them). A copy that fails
 midway is deleted: `added`, then `removed` with `reason: "deleted"`.
 A later edit of the template never changes an object made from it.

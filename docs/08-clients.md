@@ -1,7 +1,9 @@
 # Client recommendations
 
+> See [Best practices](../website/13-reference/best-practices.md) for the concise public summary; this file keeps the detailed internal client contract.
+
 The call patterns that keep a client correct and cheap on top of the
-contract in `03-api.md` (endpoints + bodies) and `04-events.md` (SSE
+contract in `03-api.md` (endpoints + bodies) and `04-subscriptions.md` (SSE
 lifecycle). Read those for the wire shapes; read this for *how to use
 them*.
 
@@ -141,7 +143,7 @@ them off `GET /v1/spaces/:id/datasets` or the type's `…/parts`); the
 cross-object firehose is `POST /v1/spaces/:id/objects/query[/subscribe]`.
 Body shape (filter / sort / limit / offset / includeTotal / projection /
 mailboxCapacity / driftBudgetPercent) is in `03-api.md`; SSE frame
-lifecycle is in `04-events.md`.
+lifecycle is in `04-subscriptions.md`.
 
 - **Prefer `query` over `subscribe`.** Use the one-shot snapshot whenever you
   don't need live updates. It's cheaper, has no mailbox/drift lifecycle to
@@ -288,7 +290,7 @@ direction — see the live-tail reasoning below.
 **Open a chat view** — just subscribe. Don't `query` first and then
 subscribe: the subscribe stream's `snapshot` frame *is* your initial
 newest-N load (the windowed engine emits it atomically with registration —
-see `04-events.md` § Contract that clients must respect). A separate up-front `query`
+see `04-subscriptions.md` § Contract that clients must respect). A separate up-front `query`
 refetches the same rows and opens a gap/dup race against the first
 `changes` frame. Use a one-shot `query` (below) only when you *don't* want
 live updates.
@@ -354,7 +356,7 @@ accumulate. Treat it as one and the lifecycle stays simple.
 
 - **Recover from a `closed` stream by resubscribing, not reconciling.** Every
   `closed` reason is terminal; all but `object_deleted` (the object is gone,
-  drop the view) mean "open a fresh POST" (see `04-events.md`
+  drop the view) mean "open a fresh POST" (see `04-subscriptions.md`
   § Contract that clients must respect). For the two load-shedding reasons, the reopened
   snapshot *already* reflects current state — rebuilding it from a giant delta
   is the expensive path the engine is deliberately refusing:
@@ -1140,7 +1142,7 @@ Call patterns:
 ## See also
 
 - `03-api.md` — endpoint catalog and request/response bodies.
-- `04-events.md` — SSE frame lifecycle, `closed` reasons, capacity tuning.
+- `04-subscriptions.md` — SSE frame lifecycle, `closed` reasons, capacity tuning.
 - `06-errors.md` — error envelope and code namespace
   (`dataset.validation`, `property.kind_mismatch`, …).
 - `13-index.md` — the search index: chunker contract, indexer pipeline,
