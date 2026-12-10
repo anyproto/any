@@ -1,7 +1,6 @@
 ---
 title: Operations
 description: Running the `any` server — lifecycle, configuration, the data directory, networks, the security model, release builds, debugging, and end-to-end testing.
-group: Operations & Reference
 order: 0
 aliases:
   - /testing/index.html

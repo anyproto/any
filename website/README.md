@@ -10,8 +10,7 @@ Layout rules (the generator, `cmd/anydocs`, has no config):
   becomes the URL path. `index.md` inside is the section's Overview page
   and its `title:` names the section.
 - Pages are ordered by `order:` in front-matter, then filename.
-- Front-matter: `title`, `description` (gallery + llms.txt), `order`, optional
-  `group` (on a section `index.md` to render a sidebar group label), and
+- Front-matter: `title`, `description` (gallery + llms.txt), `order`, and
   optional `aliases` (list of `/old/path.html` or
   `"/old/path.html -> #anchor"` redirects).
 - Invalid or unclosed front matter fails the build with the source filename.

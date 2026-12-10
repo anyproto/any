@@ -326,10 +326,10 @@ func TestRunBoundsSearchTextAndRetainsLateTargets(t *testing.T) {
 	}
 }
 
-func TestAliasesGroupsAndLLMs(t *testing.T) {
+func TestAliasesAndLLMs(t *testing.T) {
 	src, out := t.TempDir(), filepath.Join(t.TempDir(), "site")
 	writeDocFixture(t, src, "index.md", "---\ntitle: Home\ndescription: Home page\n---\n# Home\n")
-	writeDocFixture(t, src, "01-start/index.md", "---\ntitle: Start\ngroup: Getting Started\n---\n# Start\n")
+	writeDocFixture(t, src, "01-start/index.md", "---\ntitle: Start\n---\n# Start\n")
 	writeDocFixture(t, src, "01-start/guide.md", strings.Join([]string{
 		"---",
 		"title: Guide",
@@ -382,15 +382,13 @@ func TestAliasesGroupsAndLLMs(t *testing.T) {
 		t.Fatalf("unexpected llms.txt:\n%s", llms)
 	}
 
-	// Guide renders table-wrap and sidebar group header without on-page TOC.
+	// Guide renders table-wrap without on-page TOC or sidebar group headers.
 	guideHTML, _ := os.ReadFile(filepath.Join(out, "start", "guide.html"))
 	gs := string(guideHTML)
-	for _, want := range []string{`<div class="nav-group">Getting Started</div>`, `<div class="table-wrap"><table>`} {
-		if !strings.Contains(gs, want) {
-			t.Errorf("guide.html missing %q", want)
-		}
+	if want := `<div class="table-wrap"><table>`; !strings.Contains(gs, want) {
+		t.Errorf("guide.html missing %q", want)
 	}
-	for _, unwanted := range []string{`class="toc"`, `class="toc-inline"`} {
+	for _, unwanted := range []string{`class="toc"`, `class="toc-inline"`, `class="nav-group"`} {
 		if strings.Contains(gs, unwanted) {
 			t.Errorf("guide.html unexpectedly contains %q", unwanted)
 		}

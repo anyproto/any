@@ -1,7 +1,6 @@
 ---
 title: Auth
 description: How an Any server is bound to an account, how devices and contacts are identified, and where your profile lives.
-group: Core Platform
 order: 0
 ---
 # Auth

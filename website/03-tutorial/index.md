@@ -1,7 +1,6 @@
 ---
 title: Tutorial
 description: Four parts that build on each other — an object, then properties, then a dataset, then the parts, bundles and miniapps that turn it into an app — so you can stop at any level and use only what you have learned.
-group: Get Started
 order: 0
 ---
 # Tutorial

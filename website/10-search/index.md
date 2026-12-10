@@ -1,7 +1,6 @@
 ---
 title: Search
 description: A local BM25 + vector search index over every space, built from the change feed and queried through one endpoint.
-group: Core Platform
 order: 0
 ---
 # Search

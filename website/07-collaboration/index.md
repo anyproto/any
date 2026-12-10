@@ -1,7 +1,6 @@
 ---
 title: Collaboration
 description: How a space gets shared — members and roles, invites, ACL operations, direct one-to-one spaces, bundles, and the usecase catalog.
-group: Core Platform
 order: 0
 ---
 # Collaboration

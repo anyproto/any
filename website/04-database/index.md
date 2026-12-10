@@ -1,7 +1,6 @@
 ---
 title: Database
 description: How data is organised in Any — spaces, objects, types, datasets — and the one query primitive that reads all of it.
-group: Core Platform
 order: 0
 ---
 # Database

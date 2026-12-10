@@ -1,7 +1,6 @@
 ---
 title: Files
 description: Files as space data — encrypted, synced and access-controlled like every other record, with local-first storage tiers and background network backup.
-group: Core Platform
 order: 0
 ---
 # Files

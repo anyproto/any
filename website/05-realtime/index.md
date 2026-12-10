@@ -1,7 +1,6 @@
 ---
 title: Realtime
 description: How Any pushes live data to clients — windowed subscriptions, sync state, the live space list, the ephemeral event bus, processes, and push notifications.
-group: Core Platform
 order: 0
 aliases:
   - /notifications/index.html

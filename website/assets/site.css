@@ -69,8 +69,6 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
   box-shadow:0 16px 48px rgba(0,0,0,.6);z-index:2}
 .main{flex:1 1 auto;padding:36px 40px 64px;min-width:0;display:flex;flex-direction:column;align-items:center}
 .doc,.pager,.foot{width:100%;max-width:var(--measure)}
-.nav-group{padding:14px 8px 4px;font-family:var(--mono);font-size:11px;line-height:16px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;color:var(--fg3)}
-.nav-group:first-child{padding-top:4px}
 .foot{font-family:var(--mono);color:var(--fg3);font-size:12px;line-height:18px;padding-top:16px}
 .foot a{color:var(--fg2)}
 @keyframes blink{50%{opacity:0}}

@@ -1,7 +1,6 @@
 ---
 title: Agents & Runtime
 description: Build external agents directly against the Any HTTP/SSE API, or run sandboxed Python programs, triggers, and the Bao agent inside anyrt.
-group: Agents & Runtime
 order: 0
 aliases:
   - /programs/index.html

@@ -1,7 +1,6 @@
 ---
 title: Modules
 description: The CRDT modules Any ships with — chat and editor blocks — the type parts that declare them, the built-in hidden types, and the any:// link grammar that ties records together.
-group: Core Platform
 order: 0
 aliases:
   - /types/index.html

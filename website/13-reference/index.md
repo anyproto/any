@@ -1,7 +1,6 @@
 ---
 title: Reference
 description: Exhaustive catalogs of the `any` server and `anyrt` runtime surfaces — endpoints, commands, streams, error codes, config keys, effects and schemas.
-group: Operations & Reference
 order: 0
 ---
 # Reference

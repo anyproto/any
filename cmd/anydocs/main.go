@@ -38,7 +38,6 @@ type front struct {
 	Description string   `yaml:"description"`
 	Order       int      `yaml:"order"`
 	Aliases     []string `yaml:"aliases"`
-	Group       string   `yaml:"group"`
 }
 
 type redirect struct {
@@ -70,12 +69,10 @@ type section struct {
 	Dir         string // e.g. 03-database
 	Slug        string // e.g. database
 	Num         string // e.g. 03 — the directory prefix, shown in the sidebar
-	Title       string
-	Group       string // optional sidebar group from section index.md
-	GroupHeader string // set only on the first section in a contiguous group
-	Order       int
-	Pages       []*page
-	Index       *page
+	Title string
+	Order int
+	Pages []*page
+	Index *page
 }
 
 var (
@@ -190,9 +187,6 @@ func run(src, out string) error {
 			if fm.Title != "" {
 				s.Title = fm.Title
 			}
-			if fm.Group != "" {
-				s.Group = fm.Group
-			}
 		} else {
 			pg.URL = "/" + s.Slug + "/" + name + ".html"
 		}
@@ -207,13 +201,6 @@ func run(src, out string) error {
 	}
 
 	slices.SortStableFunc(sections, func(a, b *section) int { return cmp.Compare(a.Order, b.Order) })
-	lastGroup := ""
-	for _, s := range sections {
-		if s.Group != "" && s.Group != lastGroup {
-			s.GroupHeader = s.Group
-		}
-		lastGroup = s.Group
-	}
 	home.Body = template.HTML(numberSectionCards(string(home.Body), sections))
 	var all []*page
 	all = append(all, home)
@@ -607,7 +594,6 @@ const pageTpl = `<!doctype html>
   <nav class="side-nav">
 {{$cur := .Page.URL}}{{$root := .Root}}
 {{range .Sections}}
-  {{if .GroupHeader}}<div class="nav-group">{{.GroupHeader}}</div>{{end}}
   <details class="sec"{{if hasPrefix $cur (printf "/%s/" .Slug)}} open{{end}}>
     <summary><span class="num">{{if .Num}}{{.Num}}.{{end}}</span><span class="sec-title">{{.Title}}</span><svg class="chev plus" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 12L10 8L6 4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><svg class="chev minus" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M4 6.671L8 10.671L12 6.671" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></summary>
     <ul>

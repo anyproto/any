@@ -1,7 +1,6 @@
 ---
 title: Understanding Any
 description: The three pieces in Any — an encrypted local database, sync between devices and members, and a sandboxed runtime for programs and agents — and how data flows through them.
-group: Get Started
 order: 0
 ---
 # Understanding Any
