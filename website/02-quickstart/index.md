@@ -9,10 +9,38 @@ Five minutes from nothing to a live subscription. Every path below drives the sa
 
 ## The shape of every quickstart
 
-```
-any init  ──▶  any run  ──▶  POST /v1/spaces  ──▶  POST …/objects  ──▶  POST …/objects/query  ──▶  POST …/objects/query/subscribe
- (account)     (server)      (a space)             (an object)          (a snapshot)               (snapshot + live deltas)
-```
+<svg class="figure" viewBox="0 0 760 172" role="img" aria-label="Six quickstart steps: any init creates the account, any run starts the local server, POST /v1/spaces creates a space, POST /objects creates an object, POST /objects/query returns a snapshot, and POST /objects/query/subscribe streams live deltas.">
+<style>
+.fig8 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig8 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig8 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig8 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig8 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig8 .h{fill:var(--fg3)}
+</style>
+<g class="fig8">
+<defs><marker id="fig8-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="box" x="12" y="12" width="220" height="54" rx="8"/>
+<text class="t" x="122" y="34">1. any init</text><text class="e" x="122" y="53">create account</text>
+<path class="a" d="M232 39 H268" marker-end="url(#fig8-arrow)"/>
+<rect class="box" x="270" y="12" width="220" height="54" rx="8"/>
+<text class="t" x="380" y="34">2. any run</text><text class="e" x="380" y="53">local server :2046</text>
+<path class="a" d="M490 39 H526" marker-end="url(#fig8-arrow)"/>
+<rect class="box" x="528" y="12" width="220" height="54" rx="8"/>
+<text class="t" x="638" y="34">3. POST /v1/spaces</text><text class="e" x="638" y="53">create a space</text>
+
+<path class="a" d="M638 66 V86 H122 V104" marker-end="url(#fig8-arrow)"/>
+
+<rect class="box" x="12" y="106" width="220" height="54" rx="8"/>
+<text class="t" x="122" y="128">4. POST …/objects</text><text class="e" x="122" y="147">create an object</text>
+<path class="a" d="M232 133 H268" marker-end="url(#fig8-arrow)"/>
+<rect class="box" x="270" y="106" width="220" height="54" rx="8"/>
+<text class="t" x="380" y="128">5. POST …/objects/query</text><text class="e" x="380" y="147">indexed snapshot</text>
+<path class="a" d="M490 133 H526" marker-end="url(#fig8-arrow)"/>
+<rect class="mod" x="528" y="106" width="220" height="54" rx="8"/>
+<text class="t" x="638" y="128">6. POST …/subscribe</text><text class="e" x="638" y="147">snapshot + live deltas</text>
+</g>
+</svg>
 
 1. **Install** the binary and create an account. The mnemonic prints once — back it up.
 2. **Run** the server: `any run` listens on `http://127.0.0.1:2046`.

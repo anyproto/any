@@ -25,11 +25,38 @@ any search $SPACE "what did we decide about the reranker?" --mode vector
 
 Indexing and embedding are decoupled. The advance loop writes text into the index immediately, marked `pending`; a second per-space loop drains `pending` docs in batches (`index.embedBatch`, default 64), calls the embedder, writes the vectors back in one transaction, and ensures the vector index exists. So a fresh write is full-text-searchable at once and gains vector recall when its text is embedded: usually one embed round later, and on a Mac with the Neural Engine once the function for its length has loaded (see [Embedders](embedders.html)). With the local embedder no document embeds in the first two minutes after the account opens (`index.embedStartDelay`), which leaves them to sync and full-text indexing; where the Neural Engine is used the embedder loads under that delay, so the backlog can start when it ends. A search is not delayed.
 
-```
-write ──▶ advance (FTS, 250ms) ──▶ pending ──▶ embed batch ──▶ vector index
-                                        ▲                          │
-                                        └── retry every 1m on failure
-```
+<svg class="figure" viewBox="0 0 760 144" role="img" aria-label="Writes flow into advance for immediate FTS in 250 ms, mark documents pending, run through embed batch, and land in the vector index; failures return to pending to retry every 1 minute.">
+<style>
+.fig11 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig11 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig11 .sub{fill:var(--bg2);stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig11 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig11 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig11 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:middle}
+.fig11 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig11 .h{fill:var(--fg3)}
+</style>
+<g class="fig11">
+<defs><marker id="fig11-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="box" x="8" y="16" width="96" height="54" rx="8"/>
+<text class="t" x="56" y="48">write</text>
+<path class="a" d="M104 43 H128" marker-end="url(#fig11-arrow)"/>
+<rect class="box" x="130" y="16" width="130" height="54" rx="8"/>
+<text class="t" x="195" y="38">advance</text><text class="e" x="195" y="56">FTS · 250 ms</text>
+<path class="a" d="M260 43 H284" marker-end="url(#fig11-arrow)"/>
+<rect class="sub" x="286" y="16" width="120" height="54" rx="8"/>
+<text class="t" x="346" y="38">pending</text><text class="e" x="346" y="56">awaiting vector</text>
+<path class="a" d="M406 43 H430" marker-end="url(#fig11-arrow)"/>
+<rect class="box" x="432" y="16" width="136" height="54" rx="8"/>
+<text class="t" x="500" y="38">embed batch</text><text class="e" x="500" y="56">default 64</text>
+<path class="a" d="M568 43 H592" marker-end="url(#fig11-arrow)"/>
+<rect class="mod" x="594" y="16" width="158" height="54" rx="8"/>
+<text class="t" x="673" y="38">vector index</text><text class="e" x="673" y="56">ANN similarity</text>
+
+<path class="a" d="M500 70 V106 H346 V72" marker-end="url(#fig11-arrow)"/>
+<text class="l" x="423" y="126">retry every 1 m on failure</text>
+</g>
+</svg>
 
 A re-written record goes back to `pending`, but only if its indexed text actually changed: every doc stores a content hash, and a record that re-streams with the same text (a chat message gaining a reaction, a memory item bumping a counter) is not re-embedded. Editor documents are reconciled per window — an append re-embeds one window, not the page.
 

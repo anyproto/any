@@ -41,21 +41,47 @@ The space is derived and activated immediately — implicit self-approval. The c
 
 Because the ACL is immutable there is nothing to accept *cryptographically*. "Approve incoming" is a local gate on whether **this device** materializes and syncs the derived space, surfaced as space statuses:
 
-```
-            peer reaches out
-                  │
-   inbox notifier / register-incoming
-                  ▼
-      one_to_one_pending  (device-local row, nothing downloaded)
-        │                 │
-     accept            decline
-        ▼                 ▼
-      active      one_to_one_declined  (synced, sticky)
-                          │
-                  POST /v1/spaces/one-to-one {otherIdentity}
-                          ▼
-                        active
-```
+<svg class="figure" viewBox="0 0 760 288" role="img" aria-label="One-to-one state machine: peer reaches out to create one_to_one_pending, then accept moves to active or decline moves to sticky one_to_one_declined; calling POST /v1/spaces/one-to-one later reactivates it.">
+<style>
+.fig9 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig9 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig9 .sub{fill:var(--bg2);stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig9 .stop{fill:var(--bg1);stroke:var(--amber);stroke-width:1}
+.fig9 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig9 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig9 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:middle}
+.fig9 .ll{font:400 11px var(--mono);fill:var(--fg2);text-anchor:end}
+.fig9 .lr{font:400 11px var(--mono);fill:var(--fg2);text-anchor:start}
+.fig9 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig9 .h{fill:var(--fg3)}
+</style>
+<g class="fig9">
+<defs><marker id="fig9-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="sub" x="260" y="10" width="240" height="36" rx="8"/>
+<text class="t" x="380" y="33">peer reaches out</text>
+<path class="a" d="M380 46 V84" marker-end="url(#fig9-arrow)"/>
+<text class="lr" x="392" y="70">inbox notifier / register-incoming</text>
+
+<rect class="box" x="190" y="86" width="380" height="50" rx="8"/>
+<text class="t" x="380" y="107">one_to_one_pending</text>
+<text class="e" x="380" y="125">device-local row · nothing downloaded</text>
+
+<path class="a" d="M270 136 V186" marker-end="url(#fig9-arrow)"/>
+<text class="ll" x="256" y="165">accept</text>
+<rect class="mod" x="76" y="188" width="240" height="52" rx="8"/>
+<text class="t" x="196" y="210">active</text>
+<text class="e" x="196" y="228">materialized &amp; syncing</text>
+
+<path class="a" d="M490 136 V186" marker-end="url(#fig9-arrow)"/>
+<text class="lr" x="504" y="165">decline</text>
+<rect class="stop" x="444" y="188" width="240" height="52" rx="8"/>
+<text class="t" x="564" y="210">one_to_one_declined</text>
+<text class="e" x="564" y="228">synced · sticky</text>
+
+<path class="a" d="M564 240 V260 H196 V242" marker-end="url(#fig9-arrow)"/>
+<text class="l" x="380" y="278">POST /v1/spaces/one-to-one {otherIdentity}</text>
+</g>
+</svg>
 
 | Status | Meaning |
 |--------|---------|

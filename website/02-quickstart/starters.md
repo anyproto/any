@@ -9,7 +9,7 @@ Any exposes plain HTTP/JSON and Server-Sent Events on `127.0.0.1:2046/v1` — th
 
 ## The JS helper (`any.mjs`)
 
-<a href="../assets/examples/any.mjs" download>Download `any.mjs`</a> — ~240 lines, zero dependencies, runs in Node.js 18+ and browsers.
+<a href="../assets/examples/any.mjs" download>Download `any.mjs`</a> — ~240 lines, zero dependencies, runs in Node.js 18+ and browsers (`curl -fsSLO https://docs.any.org/assets/examples/any.mjs`).
 
 ```js
 import { AnyClient } from "./any.mjs";
@@ -50,12 +50,12 @@ Every `subscribe*` helper handles the full Any contract automatically: pre-fligh
 
 A complete single-file web app (<a href="../assets/examples/notes-app.html" download>download `notes-app.html`</a> alongside <a href="../assets/examples/any.mjs" download>download `any.mjs`</a>) with space switching, note creation, real-time object subscriptions, full-text + vector search, and optimistic `ifVersion` conflict handling.
 
-```sh
-# 1. Start the Any server (in terminal 1)
-export ANY_DATA_DIR="$HOME/.any-demo"
-any run
+With `any run` running in terminal 1, download and serve both files on port `5173`:
 
-# 2. Put notes-app.html and any.mjs in one folder and serve on port 5173 (in terminal 2)
+```sh
+mkdir -p any-notes && cd any-notes
+curl -fsSLO https://docs.any.org/assets/examples/any.mjs \
+     -O https://docs.any.org/assets/examples/notes-app.html
 python3 -m http.server 5173
 ```
 
@@ -68,6 +68,9 @@ Open **`http://localhost:5173/notes-app.html`** in two browser tabs side by side
 A minimal Node.js 18+ external agent (<a href="../assets/examples/chat-bot.mjs" download>download `chat-bot.mjs`</a> alongside <a href="../assets/examples/any.mjs" download>download `any.mjs`</a>) that installs a space's `general-chat` bundle, watches `chat_messages` live, posts interim typing states (`agent.done: false`), reports progress via `/v1/processes`, and answers `/search <query>` commands.
 
 ```sh
+mkdir -p any-bot && cd any-bot
+curl -fsSLO https://docs.any.org/assets/examples/any.mjs \
+     -O https://docs.any.org/assets/examples/chat-bot.mjs
 node chat-bot.mjs
 # Prints the created SPACE_ID, CHAT_ID, and an `any chat send` command to test in terminal 2
 ```

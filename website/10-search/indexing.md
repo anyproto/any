@@ -38,13 +38,34 @@ Scopes are an open set of slugs; `basic`, `chat` and `props` are the vocabulary,
 
 ## The advance loop
 
-```
-Changes().Subscribe ─▶ dirty ─▶ debounce 250ms ─▶ advance
-                                                    │  page ChangedSince(cursor, 256)
-                                                    │  per object: evict or chunk
-                                                    │  one write tx per page
-                                                    └─ persist cursor
-```
+<svg class="figure" viewBox="0 0 760 144" role="img" aria-label="Changes().Subscribe marks dirty, waits for the 250 ms debounce, then runs advance to page ChangedSince(cursor, 256), evict or chunk each object, commit one write transaction per page, and persist the local cursor.">
+<style>
+.fig10 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig10 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig10 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig10 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig10 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig10 .h{fill:var(--fg3)}
+</style>
+<g class="fig10">
+<defs><marker id="fig10-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="box" x="8" y="42" width="160" height="58" rx="8"/>
+<text class="t" x="88" y="66">Changes().Subscribe</text><text class="e" x="88" y="85">space change feed</text>
+<path class="a" d="M168 71 H194" marker-end="url(#fig10-arrow)"/>
+<rect class="box" x="196" y="42" width="102" height="58" rx="8"/>
+<text class="t" x="247" y="66">dirty</text><text class="e" x="247" y="85">mark space</text>
+<path class="a" d="M298 71 H324" marker-end="url(#fig10-arrow)"/>
+<rect class="box" x="326" y="42" width="128" height="58" rx="8"/>
+<text class="t" x="390" y="66">debounce</text><text class="e" x="390" y="85">250 ms</text>
+<path class="a" d="M454 71 H480" marker-end="url(#fig10-arrow)"/>
+<rect class="mod" x="482" y="12" width="270" height="118" rx="8"/>
+<text class="t" x="617" y="34">advance</text>
+<text class="e" x="617" y="58">page ChangedSince(cursor, 256)</text>
+<text class="e" x="617" y="77">per object: evict or chunk</text>
+<text class="e" x="617" y="96">one write tx per page</text>
+<text class="e" x="617" y="115">persist local cursor</text>
+</g>
+</svg>
 
 Per dirty object the worker reads the shared objects row once, then: a deleted object → prefix delete `objectId:`; a storage collection the object's type does not own → prefix delete `objectId:<dataset>:`; otherwise stream the chunker's entries past the cursor — an entry with empty `data` deletes the record's documents, any other is split into chunk documents of at most ~2000 runes (chunk 0 keeps the record's id, later chunks carry a suffix and re-prefix the title) and upserted where its content hash changed, with chunks the record no longer produces deleted. All of a page's deletes and upserts land in one transaction, then the cursor moves. Re-applying a page is idempotent, so a crash mid-page is safe. Text-bearing upserts are marked `pending` for the [embed loop](vector.html) — full-text is searchable before any embedding happens.
 
