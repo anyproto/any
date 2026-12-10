@@ -107,7 +107,10 @@ docs-check: docs
 	python3 cmd/anydocs/check_site.py website/dist
 	python3 cmd/anydocs/check_docs_parity.py
 	node --check website/dist/assets/examples/client.mjs
+	node --check website/dist/assets/examples/any.mjs
+	node --check website/dist/assets/examples/chat-bot.mjs
 	node --test cmd/anydocs/client_js_test.mjs
+	node --test cmd/anydocs/starters_test.mjs
 	python3 cmd/anydocs/client_python_test.py website/dist/assets/examples/client.py
 
 docs-serve: docs

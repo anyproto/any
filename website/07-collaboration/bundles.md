@@ -7,6 +7,20 @@ order: 50
 
 A bundle is one thing installed into a space — a chat, an app's setup, a marketplace package — registered as one root object under a permanent id, with every setup object derived from that root. One converged id names the whole install, so every member and device reads and writes the same objects instead of each creating their own.
 
+## Install or adopt in one call
+
+Ensure a custom bundle (returns the existing winner with `installed: false` if another device already installed it, or installs it with `installed: true`):
+
+```sh
+curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/bundles \
+  -H 'Content-Type: application/json' \
+  -d '{"id": "notes/v1", "name": "Notes", "xKey": "notes", "hidden": true,
+       "parts": [{"key": "body", "datasets": [{"module": "editor"}]}]}'
+# → {"bundle": {"id": "notes/v1", "rootId": "bafy…", "losers": [], "derived": false}, "installed": true}
+```
+
+For built-in first-party apps (`general-chat`, `wiki`, `bookmarks`, `tasks`, `crm`, …), install them straight from the server's catalog with `POST /v1/catalog/<usecase>/setup` — see [Catalog](catalog.html).
+
 ## Why a registry
 
 Clients that each `create a chat object if none exists` leave a space with two or three parallel chats, most visibly in a one-to-one. The registry (the `bundles` dataset on the space's index object) is the convergence point: when two devices install concurrently it converges on one deterministic winner and lists the rest as losers. Clients register their own bundles; the server enforces the timing of deleting a losing root, and owns one id namespace — ids under `system:` are installed only through its embedded [catalog](catalog.html) (`409 bundle.reserved` on a client ensure).

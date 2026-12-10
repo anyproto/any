@@ -9,19 +9,45 @@ An object is one **type** (what it is), any number of **collections** (what it i
 
 ## One picture
 
-```
-Space
- ├─ types                      user types + built-ins (any, type, collection, and the hidden page / dataview)
- ├─ collections                user collections + the built-in miniapp / bin / template
- ├─ objects  (one storage collection)   one row per object: values keyed <ownerId>.<propId>
- └─ Object
-     ├─ any.type        = movieTypeId           exactly one — the layout and the parts
-     ├─ any.collections = [wikiCollectionId, …] any number — columns only
-     └─ datasets                                 N storage collections
-          ├─ editor_blocks         ← the `editor` module, declared by a body part of the type
-          ├─ <movieTypeId>_reviews ← a runtime dataset (the `records` module) on the type `movie`
-          └─ payloads              ← files attached to this object (on a derived child object)
-```
+<svg class="figure" viewBox="0 0 760 284" role="img" aria-label="A Space contains types, collections, and the space-wide objects storage collection. Each Object has one type, zero or more collections, and its own per-object datasets such as editor_blocks, runtime datasets, and payloads.">
+<style>
+.fig4 .zone{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig4 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig4 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig4 .sub{fill:var(--bg2);stroke:var(--line2);stroke-width:1}
+.fig4 .zt{font:500 10px var(--mono);fill:var(--fg3)}
+.fig4 .mt{font:500 10px var(--mono);fill:var(--cyan)}
+.fig4 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig4 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig4 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:middle}
+.fig4 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig4 .h{fill:var(--fg3)}
+</style>
+<g class="fig4">
+<defs><marker id="fig4-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="zone" x="8" y="8" width="744" height="268" rx="10"/>
+<text class="zt" x="22" y="26">SPACE (encrypted container · ACL · members)</text>
+<rect class="box" x="24" y="38" width="194" height="52" rx="8"/>
+<text class="t" x="121" y="59">types</text><text class="e" x="121" y="77">layout · parts · built-ins</text>
+<rect class="box" x="234" y="38" width="194" height="52" rx="8"/>
+<text class="t" x="331" y="59">collections</text><text class="e" x="331" y="77">columns · wiki · bin · miniapp</text>
+<rect class="box" x="444" y="38" width="292" height="52" rx="8"/>
+<text class="t" x="590" y="59">objects (space-wide)</text><text class="e" x="590" y="77">1 row / object · &lt;ownerId&gt;.&lt;propId&gt;</text>
+<path class="a" d="M590 90 V116" marker-end="url(#fig4-arrow)"/><text class="l" x="640" y="107">each object</text>
+<rect class="mod" x="24" y="118" width="712" height="144" rx="8"/>
+<text class="mt" x="38" y="136">OBJECT (one DAG · unit of sync &amp; CRDT merge)</text>
+<rect class="sub" x="38" y="146" width="334" height="44" rx="6"/>
+<text class="t" x="205" y="165">any.type = &lt;typeId&gt;</text><text class="e" x="205" y="182">exactly one · gives layout &amp; parts</text>
+<rect class="sub" x="388" y="146" width="334" height="44" rx="6"/>
+<text class="t" x="555" y="165">any.collections = [&lt;collId&gt;, …]</text><text class="e" x="555" y="182">0..N · extra columns only</text>
+<rect class="sub" x="38" y="202" width="216" height="48" rx="6"/>
+<text class="t" x="146" y="222">editor_blocks</text><text class="e" x="146" y="239">editor module (document)</text>
+<rect class="sub" x="270" y="202" width="220" height="48" rx="6"/>
+<text class="t" x="380" y="222">&lt;typeId&gt;_&lt;key&gt;</text><text class="e" x="380" y="239">runtime dataset / chat</text>
+<rect class="sub" x="506" y="202" width="216" height="48" rx="6"/>
+<text class="t" x="614" y="222">payloads</text><text class="e" x="614" y="239">files (derived child)</text>
+</g>
+</svg>
 
 Three consequences fall out of this shape:
 

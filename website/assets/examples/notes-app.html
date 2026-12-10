@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Any Notes · Starter App</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f0f0f; --bg1: #161616; --line: #252525; --fg: #e5e5e5; --fg2: #a6a6a6; --accent: #377aff; --cyan: #76e1ff; --amber: #ffcd6b; --red: #ff9b8c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg1); }
+  header strong { font-size: 15px; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg2); }
+  .pill.ok { color: var(--cyan); border-color: rgba(118,225,255,.35); }
+  .pill.err { color: var(--red); border-color: rgba(255,155,140,.4); }
+  .spacer { flex: 1; }
+  select, input, textarea, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; background: var(--bg1); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px 1fr; }
+  aside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg1); }
+  .toolbar { padding: 10px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  .toolbar input { flex: 1; min-width: 0; }
+  #notes { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .note-btn { text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .note-btn:hover { background: rgba(255,255,255,.05); }
+  .note-btn.active { background: rgba(55,122,255,.18); }
+  .note-btn small { color: var(--fg2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 18px; gap: 10px; }
+  .editor-head { display: flex; gap: 8px; align-items: center; }
+  #note-title { flex: 1; font-size: 16px; font-weight: 600; }
+  #editor { flex: 1; resize: none; width: 100%; font: 14px/1.6 ui-monospace, Menlo, monospace; padding: 12px; }
+  .status-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--fg2); }
+  .banner { padding: 8px 12px; border-radius: 6px; border: 1px solid rgba(255,205,107,.45); background: rgba(255,205,107,.08); color: var(--amber); display: none; align-items: center; gap: 10px; }
+  .banner.show { display: flex; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Any Notes</strong>
+  <span id="conn" class="pill">Connecting…</span>
+  <select id="space-select" aria-label="Space"></select>
+  <button id="new-space">+ Space</button>
+  <span class="spacer"></span>
+  <span class="pill">127.0.0.1:2046/v1</span>
+</header>
+
+<main>
+  <aside>
+    <div class="toolbar">
+      <input id="search-box" type="search" placeholder="Search notes…">
+      <button id="new-note" class="primary">+ Note</button>
+    </div>
+    <div id="notes"></div>
+  </aside>
+  <section>
+    <div id="conflict" class="banner">
+      <span id="conflict-msg">This note changed on another tab or device.</span>
+      <button id="reload-latest">Load latest</button>
+    </div>
+    <div class="editor-head">
+      <input id="note-title" placeholder="Select or create a note…" disabled>
+      <button id="save-btn" class="primary" disabled>Save</button>
+    </div>
+    <textarea id="editor" placeholder="Write Markdown here…" disabled></textarea>
+    <div class="status-bar">
+      <span id="save-status">Ready</span>
+      <span class="spacer"></span>
+      <span>Tip: open this page in two tabs on http://localhost:5173</span>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import { AnyClient, AnyError } from "./any.mjs";
+
+const any = new AnyClient("http://127.0.0.1:2046/v1");
+const els = {
+  conn: document.getElementById("conn"),
+  spaces: document.getElementById("space-select"),
+  newSpace: document.getElementById("new-space"),
+  search: document.getElementById("search-box"),
+  newNote: document.getElementById("new-note"),
+  notes: document.getElementById("notes"),
+  title: document.getElementById("note-title"),
+  editor: document.getElementById("editor"),
+  save: document.getElementById("save-btn"),
+  status: document.getElementById("save-status"),
+  conflict: document.getElementById("conflict"),
+  conflictMsg: document.getElementById("conflict-msg"),
+  reloadLatest: document.getElementById("reload-latest"),
+};
+
+let spaceId = null;
+let subAbort = null;
+let liveNotes = [];
+let searchIds = null;
+let activeId = null;
+let activeVersion = null;
+let dirty = false;
+let pendingRemote = null;
+
+function sortNotes(rows) {
+  return [...rows].sort((a, b) => {
+    const ad = a.modifiedAt?.$date || "";
+    const bd = b.modifiedAt?.$date || "";
+    return bd.localeCompare(ad) || b.id.localeCompare(a.id);
+  });
+}
+
+function renderList() {
+  els.notes.textContent = "";
+  const visible = searchIds ? liveNotes.filter(n => searchIds.has(n.id)) : liveNotes;
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.style.padding = "12px";
+    empty.style.color = "var(--fg2)";
+    empty.textContent = searchIds ? "No matching notes." : "No notes yet — click + Note.";
+    els.notes.append(empty);
+    return;
+  }
+  for (const note of visible) {
+    const btn = document.createElement("button");
+    btn.className = `note-btn${note.id === activeId ? " active" : ""}`;
+    btn.onclick = () => selectNote(note.id);
+    const title = document.createElement("span");
+    title.textContent = note.any?.name || "Untitled";
+    const meta = document.createElement("small");
+    meta.textContent = note.modifiedAt?.$date?.slice(0, 19).replace("T", " ") || note.id.slice(0, 12);
+    btn.append(title, meta);
+    els.notes.append(btn);
+  }
+}
+
+async function selectNote(id) {
+  activeId = id;
+  dirty = false;
+  pendingRemote = null;
+  els.conflict.classList.remove("show");
+  renderList();
+  const row = liveNotes.find(n => n.id === id);
+  els.title.value = row?.any?.name || "";
+  els.title.disabled = false;
+  els.editor.disabled = false;
+  els.save.disabled = false;
+  els.status.textContent = "Loading…";
+  const doc = await any.getMarkdown(spaceId, id);
+  if (activeId !== id) return;
+  els.editor.value = doc.content;
+  activeVersion = doc.version;
+  els.status.textContent = "Synced";
+}
+
+function clearEditor() {
+  activeId = null;
+  activeVersion = null;
+  dirty = false;
+  els.title.value = "";
+  els.editor.value = "";
+  els.title.disabled = true;
+  els.editor.disabled = true;
+  els.save.disabled = true;
+  els.conflict.classList.remove("show");
+}
+
+function startSpaceSubscription(nextSpaceId) {
+  subAbort?.abort();
+  subAbort = new AbortController();
+  spaceId = nextSpaceId;
+  searchIds = null;
+  els.search.value = "";
+  clearEditor();
+
+  any.subscribeObjects(
+    spaceId,
+    {
+      filter: { "any.type": "page", "any.collections": { $nin: ["bin", "template"] } },
+      sort: ["-modifiedAt", "-id"],
+      limit: 50,
+    },
+    {
+      onWindow(rows) {
+        liveNotes = sortNotes(rows);
+        renderList();
+        const active = liveNotes.find(n => n.id === activeId);
+        if (!active && activeId) clearEditor();
+        if (active && document.activeElement !== els.title) {
+          els.title.value = active.any?.name || "";
+        }
+        if (active && !dirty) {
+          any.getMarkdown(spaceId, active.id).then(doc => {
+            if (activeId === active.id && !dirty && doc.version !== activeVersion) {
+              els.editor.value = doc.content;
+              activeVersion = doc.version;
+              els.status.textContent = "Updated from live stream";
+            }
+          }).catch(() => {});
+        }
+      },
+      onClosed(reason) {
+        els.status.textContent = `Stream closed (${reason}), reconnecting…`;
+      },
+    },
+    { signal: subAbort.signal },
+  ).catch(err => {
+    if (!subAbort.signal.aborted) {
+      els.status.textContent = `Subscription error: ${err.message}`;
+    }
+  });
+}
+
+async function saveCurrent() {
+  if (!spaceId || !activeId) return;
+  els.save.disabled = true;
+  els.status.textContent = "Saving…";
+  try {
+    const newName = els.title.value.trim() || "Untitled";
+    const row = liveNotes.find(n => n.id === activeId);
+    if (newName !== (row?.any?.name || "")) {
+      await any.setProperties(spaceId, activeId, "any", { name: newName });
+    }
+    const res = await any.putMarkdown(spaceId, activeId, els.editor.value, { ifVersion: activeVersion });
+    activeVersion = res.version;
+    dirty = false;
+    pendingRemote = null;
+    els.conflict.classList.remove("show");
+    els.status.textContent = "Saved";
+  } catch (err) {
+    if (err instanceof AnyError && err.code === "markdown.conflict" && err.details) {
+      pendingRemote = err.details;
+      els.conflictMsg.textContent = "Conflict: another edit landed first.";
+      els.conflict.classList.add("show");
+      els.status.textContent = "Save blocked by conflict";
+    } else {
+      els.status.textContent = `Save failed: ${err.message}`;
+    }
+  } finally {
+    els.save.disabled = false;
+  }
+}
+
+els.editor.addEventListener("input", () => {
+  dirty = true;
+  els.status.textContent = "Unsaved edits";
+});
+els.title.addEventListener("input", () => {
+  dirty = true;
+  els.status.textContent = "Unsaved edits";
+});
+els.save.addEventListener("click", saveCurrent);
+els.reloadLatest.addEventListener("click", async () => {
+  if (!spaceId || !activeId) return;
+  const doc = pendingRemote || (await any.getMarkdown(spaceId, activeId));
+  els.editor.value = doc.content;
+  activeVersion = doc.version;
+  dirty = false;
+  pendingRemote = null;
+  els.conflict.classList.remove("show");
+  els.status.textContent = "Reloaded latest version";
+});
+
+els.newNote.addEventListener("click", async () => {
+  if (!spaceId) return;
+  const title = `Note ${new Date().toLocaleTimeString()}`;
+  const { objectId } = await any.createObject(spaceId, {
+    type: "page",
+    initialProperties: { any: { name: title } },
+  });
+  await any.putMarkdown(spaceId, objectId, `# ${title}\n\n`);
+  await selectNote(objectId);
+});
+
+els.newSpace.addEventListener("click", async () => {
+  const name = prompt("New space name:", "Notes Demo");
+  if (!name?.trim()) return;
+  const sp = await any.createSpace(name.trim());
+  await refreshSpaces(sp.id);
+});
+
+els.spaces.addEventListener("change", () => startSpaceSubscription(els.spaces.value));
+
+let searchTimer;
+els.search.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const q = els.search.value.trim();
+  if (!q) {
+    searchIds = null;
+    renderList();
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    try {
+      const res = await any.search(spaceId, q, { limit: 25 });
+      searchIds = new Set((res.hits || []).map(h => h.objectId));
+      renderList();
+    } catch (err) {
+      els.status.textContent = `Search: ${err.message}`;
+    }
+  }, 150);
+});
+
+async function refreshSpaces(preferId) {
+  const list = (await any.listSpaces()).filter(s => !s.derived);
+  els.spaces.textContent = "";
+  for (const s of list) {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = s.name || s.id;
+    els.spaces.append(opt);
+  }
+  if (list.length === 0) {
+    const created = await any.createSpace("Notes Demo");
+    return refreshSpaces(created.id);
+  }
+  const picked = preferId && list.some(s => s.id === preferId) ? preferId : list[0].id;
+  els.spaces.value = picked;
+  startSpaceSubscription(picked);
+}
+
+try {
+  const auth = await any.auth();
+  if (!auth.authorized) throw new Error("Run `any init` and start `any run` first");
+  els.conn.textContent = `Connected (${auth.accountId.slice(0, 8)}…)`;
+  els.conn.className = "pill ok";
+  await refreshSpaces();
+} catch (err) {
+  els.conn.textContent = "Disconnected";
+  els.conn.className = "pill err";
+  els.status.textContent = `${err.message}. Serve this directory on http://localhost:5173 so CORS allows requests.`;
+}
+</script>
+</body>
+</html>

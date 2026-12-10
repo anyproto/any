@@ -7,25 +7,27 @@ aliases:
 ---
 # Writing data
 
-Writes are purpose-built endpoints, not a generic document PUT: property values go through the owner-scoped `set`, dataset records through `/modify` (or [`/upsert`](#batch-upsert) for repeatable imports), and the [chat](../modules/chat.html) and [editor](../modules/editor.html) modules through their own handlers. Every one of them returns the same receipt. No write adds a missing owner: set the object's type and collections first, then write their values.
+Writes are purpose-built endpoints, not a generic document PUT: property values go through the owner-scoped `set`, dataset records through `/modify` (or [`/upsert`](#batch-upsert) for repeatable imports), and the [chat](../modules/chat.html) and [editor](../modules/editor.html) modules through their own handlers. Every one of them returns the same `{versionId, changeId, recordIds}` receipt ([The write receipt](#the-write-receipt)) rather than echoing the written body.
 
-## The write receipt
+## Quick recipes
 
-```json
-{ "versionId": "<change VersionId>",
-  "changeId":  "<changeId>",
-  "recordIds": ["<id>"],
-  "rejections": [] }
+```sh
+# 1. Rename an object (built-in "any" property group)
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/properties/$OBJ/set/any \
+  -H 'Content-Type: application/json' -d '{"patch": {"name": "Dune"}}'
+
+# 2. Insert or update a record in a dataset
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/modify \
+  -H 'Content-Type: application/json' \
+  -d '{"objectId":"'$OBJ'","dataset":"'$TYPE'_notes","records":[{"id":"","upsert":true,"ops":[{"type":"$set","path":"","value":{"title":"Idea"}}]}]}'
+
+# 3. Delete a record
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/delete-records \
+  -H 'Content-Type: application/json' \
+  -d '{"objectId":"'$OBJ'","dataset":"'$TYPE'_notes","recordIds":["'$NOTE'"]}'
 ```
 
-| Field | Meaning |
-|-------|---------|
-| `versionId` | The change's position in the object's DAG on this peer — not comparable across peers. Stamp `_ver.<path> = versionId` on the records you just wrote so the matching live event is recognised as your own and not double-applied. |
-| `changeId` | The CID of the change — also the handle for [version history](version-history.html). Empty for local-scope writes. |
-| `recordIds` | Mirrors the input record order; `recordIds[0]` is the derived id of a created record. |
-| `rejections` | When present, per-op refusals: `{recordIndex, recordId?, opIndex, reason}`. `opIndex: -1` means the whole record was rejected. The write itself succeeded for everything else. |
-
-No write returns the record body. Read it back through [`/query`](reading-data.html).
+Set the object's type and collections before writing custom property values or dataset records — no write creates a missing owner.
 
 ## Property values
 
@@ -130,6 +132,26 @@ any upsert $SPACE $OBJ --dataset "${TYPE}_articles" --records @batch.json --page
 - **Per-record behavior**: absent → created; present with changed `mutableBy: author|any` fields → single-path sets (write-once fields are never rewritten); identical → skipped; tombstoned → rejected (`upsert.record_deleted`).
 - **Response (`200` even with per-record rejections)**: `{pages: [{versionId, changeId, recordIds}], created, updated, skipped, rejections: [{index, id, code, reason}]}` where `code` is `upsert.immutable_field`, `upsert.not_author`, `upsert.record_deleted`, or `upsert.rejected`. Whole-call errors: `400 upsert.requires_user_ids`, `400 dataset.unknown`, `400 dataset.not_declared`.
 - **Concurrency**: intended for one ingest writer per dataset (scheduled [program](../agents/programs.html) or importer); concurrent creates by different writers converge unless the dataset has write-once fields, stamps, or author gates.
+
+## The write receipt
+
+Every write endpoint returns the same receipt rather than echoing the stored record:
+
+```json
+{ "versionId": "<change VersionId>",
+  "changeId":  "<changeId>",
+  "recordIds": ["<id>"],
+  "rejections": [] }
+```
+
+| Field | Meaning |
+|-------|---------|
+| `versionId` | The change's position in the object's DAG on this peer — not comparable across peers. Stamp `_ver.<path> = versionId` on the records you just wrote so the matching live event is recognised as your own and not double-applied. |
+| `changeId` | The CID of the change — also the handle for [version history](version-history.html). Empty for local-scope writes. |
+| `recordIds` | Mirrors the input record order; `recordIds[0]` is the derived id of a created record. |
+| `rejections` | When present, per-op refusals: `{recordIndex, recordId?, opIndex, reason}`. `opIndex: -1` means the whole record was rejected. The write itself succeeded for everything else. |
+
+Read written state back through [`/query`](reading-data.html) or a live [`/subscribe`](../realtime/subscribe.html) stream.
 
 ## Idempotency
 

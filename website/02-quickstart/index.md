@@ -42,6 +42,7 @@ any status                   # in another terminal (with ANY_DATA_DIR set): {"st
 <a href="curl.html"><strong>curl</strong><span>Space → object → query → subscribe with raw HTTP.</span></a>
 <a href="cli.html"><strong>CLI</strong><span>The same flow with the <code>any</code> command.</span></a>
 <a href="javascript.html"><strong>JavaScript</strong><span>fetch, ReadableStream, and SSE frames.</span></a>
+<a href="starters.html"><strong>Starter apps &amp; JS helper</strong><span>Reusable <code>any.mjs</code> client, live notes web app, and Node chat bot.</span></a>
 <a href="python.html"><strong>Python</strong><span>Standard library only.</span></a>
 <a href="android.html"><strong>Android</strong><span>Embed the server with any.aar.</span></a>
 <a href="ios.html"><strong>iOS</strong><span>Embed the server with any.xcframework.</span></a>

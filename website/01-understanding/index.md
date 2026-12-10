@@ -23,22 +23,44 @@ order: 0
 
 ## How a write flows
 
-```
-client ──POST /v1/spaces/:id/modify──▶ any server
-                                         │ 1. validate against dataset handler / schema
-                                         │ 2. append a change to the object's DAG (local disk)
-                                         │ 3. apply CRDT ops to any-store rows
-                                         │ 4. emit windowed deltas to open subscriptions
-                                         ▼
-                                 {versionId, changeId, recordIds}   ← returned to the client
-                                         │
-                                         ▼ (background)
-                              encrypt + sign → any-sync nodes / LAN peers → other members
-                                                                          │
-                                                                          ▼
-                                                     their server applies the same change,
-                                                     their subscriptions see the same delta
-```
+<svg class="figure" viewBox="0 0 760 252" role="img" aria-label="Local write commits on device through any server and any-store, returns a receipt and live SSE deltas immediately, then encrypts and relays in the background to peers.">
+<style>
+.fig2 .zone{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig2 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig2 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig2 .zt{font:500 10px var(--mono);fill:var(--fg3)}
+.fig2 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig2 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig2 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:middle}
+.fig2 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig2 .h{fill:var(--fg3)}
+</style>
+<g class="fig2">
+<defs><marker id="fig2-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="zone" x="8" y="8" width="744" height="118" rx="10"/>
+<text class="zt" x="22" y="26">ON YOUR DEVICE (instant · works offline)</text>
+<rect class="box" x="22" y="42" width="126" height="66" rx="8"/>
+<text class="t" x="85" y="68">Client</text><text class="e" x="85" y="88">POST /modify</text>
+<path class="a" d="M148 75 H192" marker-end="url(#fig2-arrow)"/>
+<rect class="mod" x="194" y="38" width="286" height="74" rx="8"/>
+<text class="t" x="337" y="59">any server</text>
+<text class="e" x="337" y="79">1. validate · 2. append DAG</text>
+<text class="e" x="337" y="96">3. any-store · 4. emit SSE</text>
+<path class="a" d="M480 75 H528" marker-end="url(#fig2-arrow)"/><text class="l" x="504" y="66">fast</text>
+<rect class="box" x="530" y="42" width="208" height="66" rx="8"/>
+<text class="t" x="634" y="63">Reply + live SSE</text>
+<text class="e" x="634" y="81">{versionId, changeId}</text>
+<text class="e" x="634" y="97">+ added / updated deltas</text>
+<path class="a" d="M337 112 V154" marker-end="url(#fig2-arrow)"/><text class="l" x="424" y="140">encrypt + sign (async)</text>
+<rect class="zone" x="8" y="156" width="744" height="88" rx="10"/>
+<text class="zt" x="22" y="174">BACKGROUND SYNC (ciphertext only)</text>
+<rect class="box" x="42" y="184" width="260" height="48" rx="8"/>
+<text class="t" x="172" y="204">any-sync · LAN · iroh</text><text class="e" x="172" y="222">relay ciphertext · zero read keys</text>
+<path class="a" d="M302 208 H392" marker-end="url(#fig2-arrow)"/><text class="l" x="347" y="200">heads</text>
+<rect class="box" x="394" y="184" width="324" height="48" rx="8"/>
+<text class="t" x="556" y="204">Other devices &amp; members</text><text class="e" x="556" y="222">decrypt → CRDT merge → local SSE</text>
+</g>
+</svg>
 
 Steps 1–4 happen on your machine, online or not. The background leg runs whenever a peer is reachable. The reply to a write carries the change's ids, never the record body — you read state back through a query or a subscription, which is also where remote changes arrive.
 

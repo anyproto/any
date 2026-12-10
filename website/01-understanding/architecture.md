@@ -11,6 +11,44 @@ Any is five layers, each with one job: an embedded document database, a peer-to-
 
 ## The stack
 
+<svg class="figure" viewBox="0 0 760 326" role="img" aria-label="Five-layer architecture: Clients talk HTTP/JSON and SSE to a single local process containing the any server, any-sync-sdk, any-sync, and any-store; encrypted changes sync below to network nodes.">
+<style>
+.fig3 .zone{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig3 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig3 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig3 .sub{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig3 .zt{font:500 10px var(--mono);fill:var(--fg3)}
+.fig3 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig3 .rowt{font:600 13px var(--sans);fill:var(--fg);text-anchor:start}
+.fig3 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig3 .rowe{font:400 11px var(--mono);fill:var(--fg2);text-anchor:start}
+.fig3 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:start}
+.fig3 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig3 .h{fill:var(--fg3)}
+</style>
+<g class="fig3">
+<defs><marker id="fig3-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="box" x="30" y="8" width="700" height="46" rx="8"/>
+<text class="t" x="380" y="27">Clients</text>
+<text class="e" x="380" y="45">Web UI · CLI · JS / Python · External agents · anyrt</text>
+<path class="a" d="M380 54 V80" marker-end="url(#fig3-arrow)"/><text class="l" x="392" y="71">HTTP/JSON + SSE (127.0.0.1:2046)</text>
+<rect class="zone" x="30" y="82" width="700" height="172" rx="10"/>
+<text class="zt" x="44" y="100">SINGLE LOCAL PROCESS (on your device)</text>
+<rect class="mod" x="44" y="108" width="672" height="30" rx="6"/>
+<text class="rowt" x="60" y="127">any server</text><text class="rowe" x="196" y="127">HTTP façade · CLI · search index · event bus · markdown · catalog</text>
+<rect class="box" x="44" y="144" width="672" height="30" rx="6"/>
+<text class="rowt" x="60" y="163">any-sync-sdk</text><text class="rowe" x="196" y="163">CRDT records · types · collections · datasets · query &amp; subscribe</text>
+<rect class="box" x="44" y="180" width="672" height="30" rx="6"/>
+<text class="rowt" x="60" y="199">any-sync</text><text class="rowe" x="196" y="199">spaces · signed ACLs · change DAGs · head-sync · LAN / iroh</text>
+<rect class="box" x="44" y="216" width="672" height="30" rx="6"/>
+<text class="rowt" x="60" y="235">any-store</text><text class="rowe" x="196" y="235">embedded DB · Mongo filters · ACID txns · FTS + vector indexes</text>
+<path class="a" d="M380 254 V278" marker-end="url(#fig3-arrow)"/><text class="l" x="392" y="270">ciphertext + signed ACL records</text>
+<rect class="sub" x="30" y="280" width="700" height="40" rx="8"/>
+<text class="t" x="380" y="297">Network nodes (ciphertext only)</text>
+<text class="e" x="380" y="313">sync · file · consensus · coordinator</text>
+</g>
+</svg>
+
 | Layer | What it owns |
 |-------|--------------|
 | **Clients** | Web UI, CLI, JS / Python / mobile bindings, external agents, `anyrt` — all speak HTTP/JSON + SSE. |

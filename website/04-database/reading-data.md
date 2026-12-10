@@ -5,11 +5,25 @@ order: 50
 ---
 # Reading data
 
-All reads go through one primitive: a windowed query over any-store, the embedded MongoDB-flavoured document store under every space. The same body serves a point-in-time snapshot and, on the `/subscribe` twin, a live stream.
+Every read in Any goes through one local query primitive over any-store, the embedded MongoDB-flavoured document store under every space. Send a filter, sort, and limit to get a point-in-time snapshot from disk, or hit the `/subscribe` sibling with the exact same body for a live stream.
 
-In the block example `$OBJ` is an object whose type declares `editor_blocks` — a built-in `page` does. `$HOURS` is the shared dataset from [Runtime datasets](runtime-datasets.html#shared-datasets).
+## Query objects right now
+
+List the newest active pages in a space without any setup:
+
+```sh
+curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
+  -H 'Content-Type: application/json' \
+  -d '{"filter": {"any.type": "page", "any.collections": {"$nin": ["bin", "template"]}},
+       "sort": ["-modifiedAt", "-id"], "limit": 20}'
+# → {"records": [{"id": "bafy…", "any": {"name": "Dune", "type": "page"}, "modifiedAt": {"$date": "…"}}]}
+```
+
+From the CLI: `any query $SPACE --objects --filter '{"any.type":"page"}' --sort -modifiedAt,-id --limit 20`.
 
 ## Three scopes
+
+In the per-object and shared examples below, `$OBJ` is an object whose type declares `editor_blocks` (such as a `page`) and `$HOURS` is the shared dataset from [Runtime datasets](runtime-datasets.html#shared-datasets).
 
 | Endpoint | Reads |
 |----------|-------|

@@ -22,21 +22,60 @@ Both models read and write the exact same spaces, objects, chats, markdown docum
 
 ## Space-resident layout (Bao and `anyrt`)
 
-```
-any space "bao"  (the account's agent space, encrypted, synced)
- ├── general chat           the conversation — humans and the agent post here
- │    └── bao/log/v1        agent_turns + agent_chunks (history)
- ├── bao/brain/v1           agent_memory_items + agent_job_state (memory & cursors)
- ├── bao/config/v1          agent_config (llm tiers, search providers)
- ├── bao/secrets/v1         agent_secrets (API keys, refused to guest reads)
- ├── bao/triggers/v1        agent_triggers (cron / once / event definitions)
- └── bao/runs/v1            agent_runs (one summary per run)
+<svg class="figure" viewBox="0 0 760 278" role="img" aria-label="External agents connect directly over HTTP and SSE while anyrt runs CPython inside a wasm cage behind a recorded effect boundary; both access the any server and encrypted spaces plus device-local trace storage.">
+<style>
+.fig7 .zone{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 3}
+.fig7 .box{fill:var(--bg1);stroke:var(--line2);stroke-width:1}
+.fig7 .mod{fill:var(--bg1);stroke:var(--accent);stroke-width:1}
+.fig7 .sub{fill:var(--bg2);stroke:var(--line2);stroke-width:1}
+.fig7 .zt{font:500 10px var(--mono);fill:var(--fg3)}
+.fig7 .mt{font:600 12px var(--sans);fill:var(--cyan);text-anchor:middle}
+.fig7 .t{font:600 13px var(--sans);fill:var(--fg);text-anchor:middle}
+.fig7 .e{font:400 11px var(--mono);fill:var(--fg3);text-anchor:middle}
+.fig7 .l{font:400 11px var(--mono);fill:var(--fg2);text-anchor:middle}
+.fig7 .a{stroke:var(--fg3);stroke-width:1;fill:none}
+.fig7 .h{fill:var(--fg3)}
+</style>
+<g class="fig7">
+<defs><marker id="fig7-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="h" d="M0 0 L8 4 L0 8 z"/></marker></defs>
+<rect class="box" x="8" y="16" width="232" height="66" rx="8"/>
+<text class="t" x="124" y="39">External agents</text>
+<text class="e" x="124" y="57">IDE · CLI · background scripts</text>
+<text class="e" x="124" y="72">direct 127.0.0.1:2046/v1</text>
+<path class="a" d="M240 49 H306" marker-end="url(#fig7-arrow)"/><text class="l" x="273" y="40">HTTP+SSE</text>
 
-overlay space "agent"       programs/ + skills/ (joined read-only via anyrt)
-overlay space "connectors"  linear, github, gmail, calendar, drive, sheets (programs)
+<rect class="zone" x="8" y="102" width="232" height="162" rx="10"/>
+<text class="zt" x="22" y="120">ANYRT (wasm cage)</text>
+<text class="e" x="124" y="140">CPython · no sockets / fs / clock</text>
+<rect class="mod" x="22" y="152" width="204" height="96" rx="8"/>
+<text class="mt" x="124" y="174">Recorded Effect Boundary</text>
+<text class="e" x="124" y="195">LLM calls · HTTP · clock</text>
+<text class="e" x="124" y="212">use() loads · replayable trace</text>
+<text class="e" x="124" y="232">anyrt serve / Rust crate</text>
+<path class="a" d="M240 198 H306" marker-end="url(#fig7-arrow)"/><text class="l" x="273" y="189">HTTP+SSE</text>
 
-each device                 trace bodies in its any server's local store, never synced
-```
+<rect class="mod" x="308" y="16" width="110" height="248" rx="8"/>
+<text class="t" x="363" y="128">any</text>
+<text class="t" x="363" y="146">server</text>
+<text class="e" x="363" y="168">ACL · CRDT</text>
+
+<path class="a" d="M418 140 H452" marker-end="url(#fig7-arrow)"/>
+
+<rect class="zone" x="454" y="16" width="298" height="248" rx="10"/>
+<text class="zt" x="468" y="34">ENCRYPTED SPACES &amp; LOCAL STORE</text>
+<rect class="box" x="468" y="46" width="270" height="90" rx="8"/>
+<text class="t" x="603" y="67">Space "bao" (E2E synced)</text>
+<text class="e" x="603" y="87">general chat · bao/log · bao/brain</text>
+<text class="e" x="603" y="104">config · secrets · triggers · runs</text>
+<text class="e" x="603" y="121">history chunks &amp; memory items</text>
+<rect class="box" x="468" y="148" width="270" height="52" rx="8"/>
+<text class="t" x="603" y="169">Overlay spaces (read-only)</text>
+<text class="e" x="603" y="187">agent (programs/skills) · connectors</text>
+<rect class="sub" x="468" y="210" width="270" height="42" rx="8"/>
+<text class="t" x="603" y="228">Device local store</text>
+<text class="e" x="603" y="244">full trace bodies (never synced)</text>
+</g>
+</svg>
 
 Every `anyrt` invocation runs CPython inside a deterministic wasmtime cage with no network sockets, no filesystem access, and no clock of its own. Every nondeterministic step — outbound HTTP, model calls, clock reads, `use()` module loads — crosses a recorded **effect boundary**, producing traces you can inspect and replay offline (`anyrt trace show`).
 

@@ -11,6 +11,21 @@ The `chat` module turns an object into a conversation: one `chat_messages` stora
 
 > **Note.** The general chat is the space's well-known conversation, a derived root every device and member computes (`system:general-chat/v1`). Any other chat is an ordinary object of a type with a chat part, created with `POST …/objects` like any object. A copy (`from`) of a chat-bearing object starts with an empty transcript.
 
+## Send and watch messages in 3 calls
+
+```sh
+# 1. Ensure the space's general chat and extract its object id
+CHAT=$(curl -fsS -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
+  -H 'Content-Type: application/json' -d '{"spaceId": "'$SPACE'"}' | jq -er '.bundles[0].bundle.rootId')
+
+# 2. Send a message
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages \
+  -H 'Content-Type: application/json' -d '{"text": "hello from curl"}'
+
+# 3. Watch messages live (newest first)
+any query-subscribe $SPACE $CHAT --dataset chat_messages --sort=-_ver.id,-id --limit 50
+```
+
 ## The model in four sentences
 
 Messages are records on the chat object's `chat_messages` dataset, ordered by `_ver.id` (set at creation, never changed by edits). Writes go through the chat endpoints; all reads and liveness go through `/query` and `/query/subscribe`. Read state is tracked by the SDK, **private to the account** (synced across your devices, never visible to other members — no read receipts, by design) and **forward-only**: a message once read never becomes unread again. Everything a client renders is materialized into ordinary queryable fields — you never compute read state yourself.

@@ -52,6 +52,8 @@ data: {"records":[{"id":"bafyrei…","any":{"type":"page","name":"hello"},…}]}
 event: changes
 data: [{"versionId":"…","updated":[…]}]</span></code></pre>
 
+Want to build an app right away? Grab the zero-dependency [JS helper and runnable starter apps](quickstart/starters.html) (live notes web app + external chat bot).
+
 <div class="tiers">
 <div class="tier"><h3>Database</h3><p>Spaces of objects and datasets, typed properties, Mongo-style filters, aggregation pipelines, version history — every byte CRDT-merged and encrypted.</p><a href="database/index.html">Learn more</a></div>
 <div class="tier"><h3>Sync &amp; realtime</h3><p>Windowed live queries over SSE, head-sync with peers, sync status, an ephemeral event bus, processes, and E2E push.</p><a href="realtime/index.html">Learn more</a></div>
@@ -62,7 +64,7 @@ data: [{"versionId":"…","updated":[…]}]</span></code></pre>
 
 <div class="cards">
 <a href="understanding/index.html"><strong>Understanding Any</strong><span>Local-first, encryption, CRDT consistency, and invariants.</span></a>
-<a href="quickstart/index.html"><strong>Quickstart</strong><span>Install, first space in curl, CLI, JS, Python, mobile, and <code>anyrt</code>.</span></a>
+<a href="quickstart/index.html"><strong>Quickstart</strong><span>Install, first space in curl, CLI, JS, Python, starter apps, mobile, and <code>anyrt</code>.</span></a>
 <a href="tutorial/index.html"><strong>Tutorial</strong><span>Objects, properties, datasets, and apps — four parts that build on each other.</span></a>
 <a href="database/index.html"><strong>Database</strong><span>Spaces, objects, types, collections, reading &amp; writing, aggregation, and history.</span></a>
 <a href="realtime/index.html"><strong>Realtime</strong><span>Subscribe, sync status, space list, event bus, processes, and push.</span></a>

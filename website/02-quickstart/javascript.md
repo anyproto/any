@@ -7,7 +7,7 @@ order: 40
 
 Everything is `fetch`. The one wrinkle is live reads: the subscribe endpoints are POSTs (the filter body does not fit a query string), so the browser's `EventSource` does not apply — you read the response body as a stream and split SSE frames yourself. The blocks below form one file: create a space and a page, keep an ordered live window over the space, rename the page while the subscription is open, and reopen the stream when it drops.
 
-<a href="../assets/examples/client.mjs" download>Download client.mjs</a>, or copy the `js` blocks in order; they run top to bottom as an ES module (top-level `await`) in Node 18+ (`node client.mjs`) or a browser (`<script type="module">`). Each run creates a new space on the server from [Install](install.html).
+<a href="../assets/examples/client.mjs" download>Download client.mjs</a>, or copy the `js` blocks in order; they run top to bottom as an ES module (top-level `await`) in Node 18+ (`node client.mjs`) or a browser (`<script type="module">`). Each run creates a new space on the server from [Install](install.html). Want a reusable client class or full runnable apps? See [Starter apps & JS helper](starters.html).
 
 > **Note.** In a browser the server's CORS allowlist covers the desktop-shell webview origins and the Vite dev origins (`http://localhost:5173`, `http://127.0.0.1:5173`); a page served from another origin is blocked by the browser even though the server is on loopback. Serve your dev page from Vite, or proxy `/v1` through your dev server ([Security model](../operations/security-model.html)).
 

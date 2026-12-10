@@ -7,6 +7,24 @@ order: 0
 
 A file in Any is space data. It is attached to an object, encrypted under the space's key, replicated to every member through the same sync engine as records, and gated by the same ACL. There is no separate blob service to authenticate against, and no moment where a plaintext byte leaves your device.
 
+## Attach, display, and delete
+
+Files upload as a raw HTTP body and stream back as verified plaintext (with `Range` support for images and video):
+
+```sh
+# 1. Upload raw bytes attached to $OBJ (returns {"fileId": "…", ...})
+curl -fsS -X POST -T photo.jpg -H 'Content-Type: image/jpeg' \
+  "http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$OBJ/files?name=photo.jpg"
+
+# 2. Download (or point <img src="http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/content"> at it)
+curl -fsS -o downloaded.jpg "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE/content"
+
+# 3. Delete for every member
+curl -fsS -X DELETE "http://127.0.0.1:2046/v1/spaces/$SPACE/files/$FILE"
+```
+
+From the CLI: `any file attach $SPACE $OBJ photo.jpg`, `any file download $SPACE $FILE -o downloaded.jpg`, `any file delete $SPACE $FILE --yes`.
+
 ## The model
 
 - **Files bind to objects.** There are no standalone file objects: a file is attached to an existing object, and the SDK derives a per-object *payloads* child on the first attach. One `payloads` row per file.
