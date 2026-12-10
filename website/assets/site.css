@@ -68,17 +68,7 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
   background:var(--bg1);border:1px solid var(--line2);border-radius:var(--r);
   box-shadow:0 16px 48px rgba(0,0,0,.6);z-index:2}
 .main{flex:1 1 auto;padding:36px 40px 64px;min-width:0;display:flex;flex-direction:column;align-items:center}
-.page-grid{width:100%;max-width:var(--measure)}
-.article-col{min-width:0;width:100%}
 .doc,.pager,.foot{width:100%;max-width:var(--measure)}
-.toc{display:none}
-.toc-inline{margin:0 0 20px;padding:10px 14px;background:var(--bg1);border:1px solid var(--line);border-radius:var(--r);font-size:13px;line-height:18px}
-.toc-inline summary{cursor:pointer;color:var(--fg2);font-weight:500;list-style:none}
-.toc-inline summary::-webkit-details-marker{display:none}
-.toc-inline ul,.toc ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
-.toc-inline li.sub,.toc li.sub{padding-left:12px}
-.toc-inline a,.toc a{color:var(--fg2);border:0;display:block;padding:2px 0;line-height:18px}
-.toc-inline a:hover,.toc a:hover{color:var(--fg)}
 .nav-group{padding:14px 8px 4px;font-family:var(--mono);font-size:11px;line-height:16px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;color:var(--fg3)}
 .nav-group:first-child{padding-top:4px}
 .foot{font-family:var(--mono);color:var(--fg3);font-size:12px;line-height:18px;padding-top:16px}
@@ -200,13 +190,6 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
 .pager .next{text-align:right}.pager .next small{justify-content:flex-end}.pager .next small::after{content:"→"}
 /* narrow: one column; the sidebar is a drawer over the page, the search
    takes the bar while focused and its results span the bar */
-@media (min-width:1280px){
-  .main{padding:36px 32px 64px}
-  .page-grid.has-toc{max-width:976px;display:grid;grid-template-columns:minmax(0,var(--measure)) 196px;gap:28px;align-items:start}
-  .toc-inline{display:none}
-  .toc{display:block;position:sticky;top:76px;max-height:calc(100vh - 96px);overflow-y:auto;font-size:12px;line-height:18px;padding-left:12px;border-left:1px solid var(--line)}
-  .toc-title{margin:0;font-family:var(--mono);font-size:11px;line-height:16px;text-transform:uppercase;letter-spacing:.6px;color:var(--fg3)}
-}
 @media (max-width:900px){
   .shell{grid-template-columns:minmax(0,1fr)}
   .side{display:none;position:fixed;top:0;bottom:0;left:0;z-index:40;width:min(var(--side),85vw);height:auto}

@@ -228,15 +228,6 @@ func TestSplit(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("split = %+v", got)
 	}
-	toc := extractTOC(h)
-	wantTOC := []tocItem{
-		{Level: 2, Heading: "One x", ID: "one"},
-		{Level: 3, Heading: "Two", ID: "two"},
-		{Level: 2, Heading: "Three", ID: "three"},
-	}
-	if !reflect.DeepEqual(toc, wantTOC) {
-		t.Fatalf("extractTOC = %+v, want %+v", toc, wantTOC)
-	}
 }
 
 func TestSearchPartsSharesBudgetWithoutDroppingSections(t *testing.T) {
@@ -335,7 +326,7 @@ func TestRunBoundsSearchTextAndRetainsLateTargets(t *testing.T) {
 	}
 }
 
-func TestAliasesGroupsTOCAndLLMs(t *testing.T) {
+func TestAliasesGroupsAndLLMs(t *testing.T) {
 	src, out := t.TempDir(), filepath.Join(t.TempDir(), "site")
 	writeDocFixture(t, src, "index.md", "---\ntitle: Home\ndescription: Home page\n---\n# Home\n")
 	writeDocFixture(t, src, "01-start/index.md", "---\ntitle: Start\ngroup: Getting Started\n---\n# Start\n")
@@ -391,12 +382,17 @@ func TestAliasesGroupsTOCAndLLMs(t *testing.T) {
 		t.Fatalf("unexpected llms.txt:\n%s", llms)
 	}
 
-	// Guide renders TOC, table-wrap, and sidebar group header.
+	// Guide renders table-wrap and sidebar group header without on-page TOC.
 	guideHTML, _ := os.ReadFile(filepath.Join(out, "start", "guide.html"))
 	gs := string(guideHTML)
-	for _, want := range []string{`<div class="nav-group">Getting Started</div>`, `<aside class="toc"`, `<details class="toc-inline">`, `<div class="table-wrap"><table>`, `href="#part-two"`} {
+	for _, want := range []string{`<div class="nav-group">Getting Started</div>`, `<div class="table-wrap"><table>`} {
 		if !strings.Contains(gs, want) {
 			t.Errorf("guide.html missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{`class="toc"`, `class="toc-inline"`} {
+		if strings.Contains(gs, unwanted) {
+			t.Errorf("guide.html unexpectedly contains %q", unwanted)
 		}
 	}
 }

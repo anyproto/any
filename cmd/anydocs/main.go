@@ -41,12 +41,6 @@ type front struct {
 	Group       string   `yaml:"group"`
 }
 
-type tocItem struct {
-	Level   int
-	Heading string
-	ID      string
-}
-
 type redirect struct {
 	From   string
 	Target string
@@ -58,8 +52,7 @@ type page struct {
 	Src     string // relative source path
 	URL     string // absolute site path, e.g. /database/objects.html
 	Body    template.HTML
-	Parts   []part    // search index entries, one per h2/h3 section
-	TOC     []tocItem // h2/h3 headings for on-page navigation
+	Parts   []part // search index entries, one per h2/h3 section
 	Prev    *page
 	Next    *page
 	IsIndex bool
@@ -164,7 +157,6 @@ func run(src, out string) error {
 			Src:   rel,
 			Body:  template.HTML(rendered),
 			Parts: split(rendered),
-			TOC:   extractTOC(rendered),
 		}
 		if pg.Title == "" {
 			pg.Title = firstHeading(body, humanize(strings.TrimSuffix(d.Name(), ".md")))
@@ -414,18 +406,6 @@ func split(h string) []part {
 	return append(parts, cur)
 }
 
-func extractTOC(h string) []tocItem {
-	var items []tocItem
-	for _, m := range headRe.FindAllStringSubmatch(h, -1) {
-		lvl := 2
-		if m[1] == "3" {
-			lvl = 3
-		}
-		items = append(items, tocItem{Level: lvl, Heading: plain(m[3]), ID: m[2]})
-	}
-	return items
-}
-
 func wrapTables(h string) string {
 	h = tableOpenRe.ReplaceAllStringFunc(h, func(m string) string {
 		return `<div class="table-wrap">` + m
@@ -647,33 +627,16 @@ const pageTpl = `<!doctype html>
   <div class="search" id="search"><svg class="ico" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="M7 2.5C9.48528 2.5 11.5 4.51472 11.5 7C11.5 7.97182 11.1908 8.87085 10.667 9.60645L13.5303 12.4697C13.8232 12.7626 13.8232 13.2374 13.5303 13.5303C13.2374 13.8232 12.7626 13.8232 12.4697 13.5303L9.60645 10.667C8.87085 11.1908 7.97182 11.5 7 11.5C4.51472 11.5 2.5 9.48528 2.5 7C2.5 4.51472 4.51472 2.5 7 2.5ZM7 3.59961C5.12223 3.59961 3.59961 5.12223 3.59961 7C3.59961 8.87777 5.12223 10.4004 7 10.4004C8.87777 10.4004 10.4004 8.87777 10.4004 7C10.4004 5.12223 8.87777 3.59961 7 3.59961Z"/></svg><input id="q" type="search" placeholder="Search docs… (⌘K / /)" autocomplete="off" aria-label="Search docs" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false"><span class="esc" aria-hidden="true">ESC</span><div id="results" class="results" role="listbox" hidden></div></div>
 </div>
 <main class="main">
-  {{$showTOC := and (ne .Page.URL "/index.html") (ge (len .Page.TOC) 3)}}
-  <div class="page-grid{{if $showTOC}} has-toc{{end}}">
-    <div class="article-col">
-      {{if $showTOC}}
-      <details class="toc-inline">
-        <summary>On this page</summary>
-        <nav aria-label="On this page"><ul>{{range .Page.TOC}}<li{{if eq .Level 3}} class="sub"{{end}}><a href="#{{.ID}}">{{.Heading}}</a></li>{{end}}</ul></nav>
-      </details>
-      {{end}}
-      <article class="doc">
-        {{.Page.Body}}
-      </article>
-      <nav class="pager">
-        {{if .Page.Prev}}<a class="prev" href="{{.Root}}{{.Page.Prev.URL}}"><small>Previous</small><span>{{.Page.Prev.Title}}</span></a>{{end}}
-        {{if .Page.Next}}<a class="next" href="{{.Root}}{{.Page.Next.URL}}"><small>Next</small><span>{{.Page.Next.Title}}</span></a>{{end}}
-      </nav>
-      <footer class="foot">
-        <p class="meta"><a href="https://github.com/anyproto/any/edit/main/website/{{.Page.Src}}">Edit this page on GitHub</a> · <code>website/{{.Page.Src}}</code> · <a href="{{.Root}}/llms.txt">llms.txt</a></p>
-      </footer>
-    </div>
-    {{if $showTOC}}
-    <aside class="toc" aria-label="On this page">
-      <p class="toc-title">On this page</p>
-      <ul>{{range .Page.TOC}}<li{{if eq .Level 3}} class="sub"{{end}}><a href="#{{.ID}}">{{.Heading}}</a></li>{{end}}</ul>
-    </aside>
-    {{end}}
-  </div>
+<article class="doc">
+  {{.Page.Body}}
+</article>
+<nav class="pager">
+  {{if .Page.Prev}}<a class="prev" href="{{.Root}}{{.Page.Prev.URL}}"><small>Previous</small><span>{{.Page.Prev.Title}}</span></a>{{end}}
+  {{if .Page.Next}}<a class="next" href="{{.Root}}{{.Page.Next.URL}}"><small>Next</small><span>{{.Page.Next.Title}}</span></a>{{end}}
+</nav>
+<footer class="foot">
+  <p class="meta"><a href="https://github.com/anyproto/any/edit/main/website/{{.Page.Src}}">Edit this page on GitHub</a> · <code>website/{{.Page.Src}}</code> · <a href="{{.Root}}/llms.txt">llms.txt</a></p>
+</footer>
 </main>
 </div>
 </div>
