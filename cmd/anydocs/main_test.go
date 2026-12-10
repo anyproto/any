@@ -42,7 +42,7 @@ func TestSplitFront(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fm != tt.want || string(body) != tt.body {
+			if !reflect.DeepEqual(fm, tt.want) || string(body) != tt.body {
 				t.Fatalf("splitFront = (%+v, %q), want (%+v, %q)", fm, body, tt.want, tt.body)
 			}
 		})
@@ -228,6 +228,15 @@ func TestSplit(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("split = %+v", got)
 	}
+	toc := extractTOC(h)
+	wantTOC := []tocItem{
+		{Level: 2, Heading: "One x", ID: "one"},
+		{Level: 3, Heading: "Two", ID: "two"},
+		{Level: 2, Heading: "Three", ID: "three"},
+	}
+	if !reflect.DeepEqual(toc, wantTOC) {
+		t.Fatalf("extractTOC = %+v, want %+v", toc, wantTOC)
+	}
 }
 
 func TestSearchPartsSharesBudgetWithoutDroppingSections(t *testing.T) {
@@ -324,4 +333,91 @@ func TestRunBoundsSearchTextAndRetainsLateTargets(t *testing.T) {
 	if err != nil || !strings.Contains(string(page), "tail-sentinel") {
 		t.Fatalf("rendered page lost its full text: %v", err)
 	}
+}
+
+func TestAliasesGroupsTOCAndLLMs(t *testing.T) {
+	src, out := t.TempDir(), filepath.Join(t.TempDir(), "site")
+	writeDocFixture(t, src, "index.md", "---\ntitle: Home\ndescription: Home page\n---\n# Home\n")
+	writeDocFixture(t, src, "01-start/index.md", "---\ntitle: Start\ngroup: Getting Started\n---\n# Start\n")
+	writeDocFixture(t, src, "01-start/guide.md", strings.Join([]string{
+		"---",
+		"title: Guide",
+		"description: Main guide",
+		"aliases:",
+		"  - /old/guide.html",
+		`  - "/legacy/section.html -> #part-two"`,
+		"---",
+		"# Guide",
+		"",
+		"| A | B |",
+		"|---|---|",
+		"| 1 | 2 |",
+		"",
+		"## Part one",
+		"",
+		"### Detail",
+		"",
+		"## Part two",
+	}, "\n"))
+
+	if err := run(src, out); err != nil {
+		t.Fatal(err)
+	}
+
+	// Alias redirects exist and point to relative targets, including fragment.
+	r1, err := os.ReadFile(filepath.Join(out, "old", "guide.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(r1), `url=../start/guide.html`) {
+		t.Fatalf("alias 1 missing relative refresh target: %s", r1)
+	}
+	r2, err := os.ReadFile(filepath.Join(out, "legacy", "section.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(r2), `url=../start/guide.html#part-two`) {
+		t.Fatalf("alias 2 missing fragment refresh target: %s", r2)
+	}
+
+	// Aliases are excluded from search.json and llms.txt; llms.txt is grouped by section.
+	searchRaw, _ := os.ReadFile(filepath.Join(out, "search.json"))
+	if strings.Contains(string(searchRaw), "/old/guide.html") || strings.Contains(string(searchRaw), "/legacy/section.html") {
+		t.Fatalf("aliases leaked into search.json")
+	}
+	llmsRaw, _ := os.ReadFile(filepath.Join(out, "llms.txt"))
+	llms := string(llmsRaw)
+	if !strings.Contains(llms, "\n## Start\n") || strings.Contains(llms, "/old/guide.html") {
+		t.Fatalf("unexpected llms.txt:\n%s", llms)
+	}
+
+	// Guide renders TOC, table-wrap, and sidebar group header.
+	guideHTML, _ := os.ReadFile(filepath.Join(out, "start", "guide.html"))
+	gs := string(guideHTML)
+	for _, want := range []string{`<div class="nav-group">Getting Started</div>`, `<aside class="toc"`, `<details class="toc-inline">`, `<div class="table-wrap"><table>`, `href="#part-two"`} {
+		if !strings.Contains(gs, want) {
+			t.Errorf("guide.html missing %q", want)
+		}
+	}
+}
+
+func TestAliasCollisionsFail(t *testing.T) {
+	t.Run("collides with real page", func(t *testing.T) {
+		src := t.TempDir()
+		writeDocFixture(t, src, "index.md", "# Home\n")
+		writeDocFixture(t, src, "01-start/a.md", "---\naliases:\n  - /start/b.html\n---\n# A\n")
+		writeDocFixture(t, src, "01-start/b.md", "# B\n")
+		if err := run(src, filepath.Join(t.TempDir(), "site")); err == nil || !strings.Contains(err.Error(), "collides") {
+			t.Fatalf("expected collision error, got %v", err)
+		}
+	})
+	t.Run("duplicate alias", func(t *testing.T) {
+		src := t.TempDir()
+		writeDocFixture(t, src, "index.md", "# Home\n")
+		writeDocFixture(t, src, "01-start/a.md", "---\naliases:\n  - /old.html\n---\n# A\n")
+		writeDocFixture(t, src, "01-start/b.md", "---\naliases:\n  - /old.html\n---\n# B\n")
+		if err := run(src, filepath.Join(t.TempDir(), "site")); err == nil || !strings.Contains(err.Error(), "duplicate alias") {
+			t.Fatalf("expected duplicate alias error, got %v", err)
+		}
+	})
 }

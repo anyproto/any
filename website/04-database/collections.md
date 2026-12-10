@@ -116,6 +116,25 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/query \
 
 A collection definition's own row carries the marker `__collection__` in `any.type` and its handle at `collection.xkey`, never its own id in either slot — so it never matches a member query and no marker exclusion is needed. The path is indexed (sparse) on the `objects` storage collection; a column value under `<collectionId>.<propId>` is not, so put the membership clause in the filter and let the index narrow the scan ([Indexes](indexes.html)).
 
+## Nested collections
+
+A user collection can declare a `parentId` to nest under another user collection. Filing an object under a child automatically grants it transitive membership and column access for every ancestor up to the root:
+
+```bash
+CHILD=$(curl -fsS -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/collections \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "Sci-Fi", "xKey": "scifi", "parentId": "'$COLL'"}' | jq -er .collectionId)
+
+# Reparent, or clear with an empty string
+curl -fsS -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE/collections/$CHILD \
+  -H 'Content-Type: application/json' \
+  -d '{"parentId": ""}'
+```
+
+- **Transitive vs direct membership**: `any.collections` holds the direct collections plus all ancestors, so querying `{"any.collections": "$COLL"}` returns objects filed directly under `$COLL` *and* under any descendant (`$CHILD`), and property writes under ancestor namespaces (`$COLL.<propId>`) succeed. `any.directCollections` records only the collections the object was directly filed under.
+- **Live reparenting**: `PATCH …/collections/:collectionId` with a new `parentId` (or `""` to clear it) updates transitive `any.collections` across existing members automatically.
+- **Guardrails**: up to 64 direct collections per object (`400 collection.limit_exceeded`); nesting depth is capped at 16 ancestors (`400 collection.depth_exceeded`); cycles refuse with `409 collection.cycle`; built-in collections (`miniapp`, `bin`, `template`) cannot be a `parentId` (`400 collection.registered`); passing a type id is `400 collection.not_a_collection` and the meta row `collection` is `400 membership.meta_type`.
+
 ## Built-in collections
 
 `miniapp`, `bin` and `template` are registered collections, present in every space, hidden from the default listing and static — `400 collection.registered` on a metadata write. An object opts into them; nothing stamps them.

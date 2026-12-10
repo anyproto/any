@@ -50,15 +50,16 @@ Modules reach ordinary objects through their one type. A document is an object w
 
 ## The other built-ins
 
-`page` has one registered sibling type and two registered **collections**. All three are hidden (`GET …/types` and `GET …/collections` list them only with `?includeHidden=true`), static, and never stamped onto an object for you — an object opts in:
+`page` has one registered sibling type and three registered **collections**. All four are hidden (`GET …/types` and `GET …/collections` list them only with `?includeHidden=true`), static, and never stamped onto an object for you — an object opts in:
 
 - **`dataview`** (type) holds saved views over a host object — a type or collection definition, or any other object. A dataview is its own object: `POST …/objects` with `{"type": "dataview", "initialProperties": {"dataview": {"host": "<hostId>"}}}`, and its `dataviews` dataset has one record per table on the host, its `views` dataset one record per view (`dataview`, `name`, `pos`, `layout`, an opaque `query` and column settings). Both are plain records datasets written through `/modify` and read through `/query`; find a host's views with `{"any.type": "dataview", "dataview.host": "<hostId>"}`.
 - **`miniapp`** (collection) is the sidebar: `bundle` names the installed bundle an entry runs (absent on an object the user pinned), `pos` orders the sidebar, `hidden` takes it out without uninstalling. See [Apps](../tutorial/apps.html).
 - **`bin`** (collection) is move-to-bin: `POST …/properties/:objectId/collections/bin` stamps `bin.movedAt` / `bin.movedBy` in the same change, the matching `DELETE` restores and clears them. See [Collections](../database/collections.html).
+- **`template`** (collection) marks template objects copied on create with `from`: `template.title` and `template.version` describe the template, and `POST …/objects` stamps `any.template` on the created copy. See [Templates](../database/templates.html).
 
 <div class="cards">
 <a href="chat.html"><strong>Chat</strong><span>A complete messenger on one CRDT dataset: send, edit, react, mentions, private read tracking, unread counters.</span></a>
 <a href="editor.html"><strong>Editor</strong><span>Block-structured documents: atomic block writes plus a lossless markdown bridge for imports, exports and LLM edits.</span></a>
-<a href="page.html"><strong>Page</strong><span>The built-in `page` and how your own document type is declared — a type with an editor part — and the fields a page is made of.</span></a>
+<a href="page.html"><strong>Page</strong><span>The built-in <code>page</code> and how your own document type is declared — a type with an editor part — and the fields a page is made of.</span></a>
 <a href="links.html"><strong>Links</strong><span>The canonical any:// grammar for objects, records, mentions, spaces, property values and files, and the link index behind backlinks.</span></a>
 </div>

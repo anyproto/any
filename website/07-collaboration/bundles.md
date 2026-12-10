@@ -124,7 +124,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/catalog/general-chat/setup \
   -H 'Content-Type: application/json' -d '{"spaceId": "'$SPACE'"}'
 ```
 
-Use the entry's `bundle.rootId` as the [chat](../types/chat.html) object. Every client that runs the setup lands on the same root, on both sides of a 1-1 too, and no other object may carry its type.
+Use the entry's `bundles[0].bundle.rootId` as the [chat](../types/chat.html) object. Every client that runs the setup lands on the same root, on both sides of a 1-1 too.
 
 ### The Overview
 

@@ -151,9 +151,9 @@ Wait for `LISTENING 127.0.0.1:2046`, then leave the server running.
 Any desktop app starts its own server, with its own data directory and
 address, so an application that should share the app's data connects to
 that server instead. A running server records its address in `server.addr`
-in its account directory; see [Server lifecycle](docs/02-server.md).
+in its account directory; see [Server lifecycle](https://docs.any.org/operations/server.html).
 
-The local embedding model (about 600 MB) downloads in the background the
+The local embedding model (about 310 MB) downloads in the background the
 first time the server starts. You can create and query data while it
 downloads.
 
@@ -229,8 +229,9 @@ nodes. Local access and model providers are configured separately:
   inputs. The agent's model provider is configured separately; local
   embeddings do not make agent model calls local.
 
-See [Server lifecycle](docs/02-server.md), [Configuration](docs/05-config.md),
-and [Embedders](https://docs.any.org/search/embedders.html) for details.
+See [Server lifecycle](https://docs.any.org/operations/server.html),
+[Configuration](https://docs.any.org/operations/configuration.html), and
+[Embedders](https://docs.any.org/search/embedders.html) for details.
 
 ## Documentation
 
@@ -240,14 +241,14 @@ Visit [docs.any.org](https://docs.any.org/) for the full documentation.
   and apps.
 - [Programs and agents](https://docs.any.org/quickstart/anyrt.html) — set up
   the companion runtime.
-- [Client guide](docs/29-client-model.md) — types, property IDs, and the
-  catalog.
-- [HTTP API](docs/03-api.md) and [CLI](docs/01-cli.md) — requests and
-  commands.
-- [Live queries](docs/04-events.md) — snapshots, updates, and reconnect
-  behavior.
-- [Technical overview](docs/00-overview.md) — architecture and the complete
-  documentation index.
+- [Data model](https://docs.any.org/database/data-model.html) — types,
+  property IDs, and collections.
+- [HTTP API](https://docs.any.org/reference/http-api.html) and
+  [CLI](https://docs.any.org/reference/cli.html) — requests and commands.
+- [Subscriptions](https://docs.any.org/realtime/subscribe.html) — snapshots,
+  updates, and reconnect behavior.
+- [Internal engineering specifications](docs/00-overview.md) — architecture
+  and server/SDK contracts for contributors.
 
 We welcome [bug reports and feedback](https://github.com/anyproto/any/issues).
 

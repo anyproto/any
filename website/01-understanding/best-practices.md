@@ -30,7 +30,7 @@ Property values are admitted only under an **owner** the object has — its type
 
 ## 4. Chat: newest-first, subscribe first
 
-Find the chat through the catalog (`POST /v1/catalog/general-chat/setup`, the chat is the returned `bundle.rootId`) so every client lands on the one object. Open the view with a **subscribe** — its `snapshot` *is* the initial load; a separate query first opens a gap/dup race. Sort `["-_ver.id", "-id"]` everywhere: the window holds the top of the sort, so descending is the only direction where new messages enter it. Page history from the oldest message held, with the `id` tiebreak in the cursor ([Chat](../types/chat.html)).
+Find the chat through the catalog (`POST /v1/catalog/general-chat/setup`, the chat is `bundles[0].bundle.rootId`) so every client lands on the one object. Open the view with a **subscribe** — its `snapshot` *is* the initial load; a separate query first opens a gap/dup race. Sort `["-_ver.id", "-id"]` everywhere: the window holds the top of the sort, so descending is the only direction where new messages enter it. Page history from the oldest message held, with the `id` tiebreak in the cursor ([Chat](../types/chat.html)).
 
 ## 5. Hold a window; recover by resubscribing
 

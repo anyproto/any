@@ -19,6 +19,11 @@ class Page(HTMLParser):
         for field in ('href', 'src'):
             if attrs.get(field):
                 self.links.append(attrs[field])
+        if tag == 'meta' and attrs.get('http-equiv', '').lower() == 'refresh':
+            content = attrs.get('content', '')
+            if 'url=' in content.lower():
+                idx = content.lower().index('url=') + 4
+                self.links.append(content[idx:].strip())
 
 pages = {}
 for path in root.rglob('*.html'):

@@ -83,6 +83,7 @@ make swagger            # regenerate the OpenAPI spec in internal/server/docs
 make catalog-validate   # validate internal/catalog/catalog.yml
 make llamacpp           # prebuilt llama.cpp libs into bin/llamacpp
 make build-android      # dist/android/any.aar (needs an Android NDK)
+make docs-check         # render website/, run anydocs tests, link/parity checks, and JS/Python client tests
 make docs-serve         # render and serve website/
 ```
 
@@ -99,7 +100,8 @@ make docs-serve         # render and serve website/
   `config.NodeconfPlaceholder()`; a manual run sets
   `ANY_NETWORK_NODECONF_PATH`.
 - Handlers carry swag annotations. CI fails when `internal/server/docs`
-  doesn't match `make swagger`, and on an invalid catalog.
+  doesn't match `make swagger`, on an invalid catalog, when `make check-deps`
+  fails, or when `make docs-check` fails.
 
 ```
 ANY_DATA_DIR=/tmp/any-smoke bin/any init
@@ -212,9 +214,10 @@ Modes (`docs/02-server.md` § Modes):
 
 - `standalone` (default): the key is on disk; logout and HTTP shutdown
   are refused.
-- `managed`: the host supplies the key on every boot. `DELETE /v1/auth`,
-  account switch, account deletion and `POST /v1/shutdown` require the
-  `X-Any-Control-Token` header.
+- `managed`: the host supplies the key on every boot. `POST /v1/auth`,
+  `DELETE /v1/auth`, `DELETE /v1/auth/login`, account switch and
+  deletion, `PUT /v1/local-discovery`, and `POST /v1/shutdown` require
+  the `X-Any-Control-Token` header.
 
 Shutdown: every server stops on `SIGINT` / `SIGTERM`. `any stop` finds the
 holder of the account lock and signals it, without HTTP. Every shutdown

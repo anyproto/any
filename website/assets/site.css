@@ -1,9 +1,8 @@
-/* any docs — the terminal theme, put on Design System 2.0:
+/* Any docs — the terminal theme, put on Design System 2.0:
  * Inter (DS Document/* + Body/*) for titles, headings and running prose,
- * IBM Plex Mono (DS Mono/*) for chrome, code and the terminal furniture,
+ * Iosevka Comfy for chrome, code and the terminal furniture,
  * colours from the DS dark spectrum (color/spectrum/on-bg/*).
- * Sizes and line-heights are DS steps in px — no fractional rem values.
- * The mono voice is Iosevka Comfy, self-hosted beside Inter. */
+ * Sizes and line-heights are DS steps in px — no fractional rem values. */
 @font-face{font-family:"Inter";src:url(inter-normal.woff2) format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
 @font-face{font-family:"Inter";src:url(inter-italic.woff2) format("woff2");font-weight:400 700;font-style:italic;font-display:swap}
 @font-face{font-family:"Iosevka Comfy";src:url(comfy-regular.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
@@ -69,7 +68,19 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
   background:var(--bg1);border:1px solid var(--line2);border-radius:var(--r);
   box-shadow:0 16px 48px rgba(0,0,0,.6);z-index:2}
 .main{flex:1 1 auto;padding:36px 40px 64px;min-width:0;display:flex;flex-direction:column;align-items:center}
+.page-grid{width:100%;max-width:var(--measure)}
+.article-col{min-width:0;width:100%}
 .doc,.pager,.foot{width:100%;max-width:var(--measure)}
+.toc{display:none}
+.toc-inline{margin:0 0 20px;padding:10px 14px;background:var(--bg1);border:1px solid var(--line);border-radius:var(--r);font-size:13px;line-height:18px}
+.toc-inline summary{cursor:pointer;color:var(--fg2);font-weight:500;list-style:none}
+.toc-inline summary::-webkit-details-marker{display:none}
+.toc-inline ul,.toc ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.toc-inline li.sub,.toc li.sub{padding-left:12px}
+.toc-inline a,.toc a{color:var(--fg2);border:0;display:block;padding:2px 0;line-height:18px}
+.toc-inline a:hover,.toc a:hover{color:var(--fg)}
+.nav-group{padding:14px 8px 4px;font-family:var(--mono);font-size:11px;line-height:16px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;color:var(--fg3)}
+.nav-group:first-child{padding-top:4px}
 .foot{font-family:var(--mono);color:var(--fg3);font-size:12px;line-height:18px;padding-top:16px}
 .foot a{color:var(--fg2)}
 @keyframes blink{50%{opacity:0}}
@@ -88,8 +99,8 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
 .sec ul{list-style:none;display:flex;flex-direction:column;gap:1px;margin:1px 0 0;padding:0}
 .sec li a{display:flex;align-items:center;gap:8px;padding:5px 36px;color:var(--fg2);border:0;border-radius:6px}
 .sec li a .item-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* sidebar ordinals: the section is its source directory prefix (01-understanding → 01),
-   the item its 1-based position. Fixed columns keep every title on one left edge. */
+/* sidebar ordinals: the section keeps its directory prefix (01-understanding → 01.)
+   while items inside align cleanly under one edge. */
 .num{flex:0 0 auto;color:inherit;font-variant-numeric:tabular-nums}
 .sec summary .num{width:24px}
 .sec li a:hover{color:var(--fg);background:var(--surface-hover)}
@@ -105,11 +116,10 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
    left edge of the page stays one line. 24 put it at 8, aligned to nothing. */
 .doc ul{padding-left:20px;list-style:none}.doc ul>li::before{content:"–";color:var(--fg3);display:inline-block;width:20px;margin-left:-20px}
 /* the native ::marker takes no spacing of its own — it butts right up against
-   the text. Same hanging box as the dash list, so the gap is set, not inherited.
-   Ordered lists here run to eight items, so the number is always one digit. */
-.doc ol{padding-left:24px;list-style:none;counter-reset:ol}
+   the text. Same hanging box as the dash list, sized for up to two-digit lists. */
+.doc ol{padding-left:28px;list-style:none;counter-reset:ol}
 .doc ol>li{counter-increment:ol}
-.doc ol>li::before{content:counter(ol) ".";color:var(--accent);display:inline-block;width:24px;margin-left:-24px}
+.doc ol>li::before{content:counter(ol) ".";color:var(--accent);display:inline-block;width:28px;margin-left:-28px}
 .doc>p:first-of-type{color:var(--fg2);font-size:15px;line-height:24px}
 .doc strong{color:#fff}
 .doc code{font-family:var(--mono);font-size:13px;background:var(--bg3);padding:2px 4px;border-radius:4px;color:var(--amber);border:1px solid var(--line)}
@@ -126,7 +136,9 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
 /* inline SVG figures follow the theme through the CSS variables they reference */
 .doc svg.figure{display:block;width:100%;height:auto;margin:16px 0 0}
 .doc pre code{background:none;border:0;padding:0;font-size:13px;line-height:20px;color:var(--code-fg)}
-.doc pre code .k{color:var(--code-k)}.doc pre code .c{color:var(--fg3);font-style:italic}.doc pre code .s{color:var(--amber)}.doc pre code .n{color:var(--magenta)}.doc pre code .p{color:var(--code-k);font-weight:600}
+.doc pre code .k{color:var(--code-k)}.doc pre code .c{color:var(--fg3);font-style:italic}.doc pre code .s{color:var(--amber)}.doc pre code .n{color:var(--magenta)}.doc pre code .a{color:var(--cyan)}.doc pre code .p{color:var(--code-k);font-weight:600}
+.doc .table-wrap{margin:16px 0 0;overflow-x:auto}
+.doc .table-wrap table{margin:0;display:table;width:100%}
 .doc table{border-collapse:collapse;width:100%;margin:16px 0 0;font-size:13px;line-height:18px;display:block;overflow-x:auto}
 .doc th,.doc td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
 .doc th{font-family:var(--mono);font-size:13px;line-height:20px;background:var(--bg1);color:var(--fg2);font-weight:500;text-transform:lowercase}
@@ -188,6 +200,13 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px dotted rgba(118,225,2
 .pager .next{text-align:right}.pager .next small{justify-content:flex-end}.pager .next small::after{content:"→"}
 /* narrow: one column; the sidebar is a drawer over the page, the search
    takes the bar while focused and its results span the bar */
+@media (min-width:1280px){
+  .main{padding:36px 32px 64px}
+  .page-grid.has-toc{max-width:976px;display:grid;grid-template-columns:minmax(0,var(--measure)) 196px;gap:28px;align-items:start}
+  .toc-inline{display:none}
+  .toc{display:block;position:sticky;top:76px;max-height:calc(100vh - 96px);overflow-y:auto;font-size:12px;line-height:18px;padding-left:12px;border-left:1px solid var(--line)}
+  .toc-title{margin:0;font-family:var(--mono);font-size:11px;line-height:16px;text-transform:uppercase;letter-spacing:.6px;color:var(--fg3)}
+}
 @media (max-width:900px){
   .shell{grid-template-columns:minmax(0,1fr)}
   .side{display:none;position:fixed;top:0;bottom:0;left:0;z-index:40;width:min(var(--side),85vw);height:auto}

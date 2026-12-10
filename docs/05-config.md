@@ -95,6 +95,7 @@ storage:
 # Sync tuning (optional).
 sync:
   dialTimeout: 10s                    # peer dial timeout; empty = 10s
+  changeBatchSize: 100                # changes per sync batch; 0 = SDK default (100)
 
 # Direct (p2p) discovery + sync, in two independent layers. On the LAN,
 # devices of the same account discover each other over mDNS; beyond it,

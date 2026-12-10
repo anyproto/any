@@ -44,7 +44,7 @@ OBJ=$(curl -fsS -X POST $API/spaces/$SPACE/objects -H 'content-type: application
 { "objectId": "bafyreib…" }
 ```
 
-The three body keys `type`, `collections`, `initialProperties` are the whole vocabulary; anything else is `400 request.unknown_field`. The object gets exactly the type and the collections it names — a place in the space's tree is one of those collections, the wiki usecase's ([Objects](../database/objects.html)).
+The four body keys `type`, `collections`, `initialProperties`, and `from` are the whole vocabulary; anything else is `400 request.unknown_field`. The object gets exactly the type and the collections it names — a place in the space's tree is one of those collections, the wiki usecase's ([Objects](../database/objects.html)).
 
 ## 3. Query
 

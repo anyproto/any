@@ -22,7 +22,7 @@ Conventions: offline by default (`addopts = -m 'not integration'`); fixtures are
 
 ## The kernel-fidelity harness
 
-The L2 harness imports the **real guest kernel** host-side with the wasm host interface stubbed, so program tests run under the kernel's actual semantics — curated builtins, the import allowlist, span machinery, and `use()` module loading — instead of plain host CPython. A stray `import contextlib` fails in the test exactly as it fails in the wasm guest. The only fake is the effect boundary itself.
+The L2 harness imports the **real guest kernel** host-side with the wasm host interface stubbed, so program tests run under the kernel's actual semantics — curated builtins, the import allowlist, span machinery, and `use()` module loading — instead of plain host CPython. A stray `import subprocess` fails in the test exactly as it fails in the wasm guest. The only fake is the effect boundary itself.
 
 ```python
 from kernelenv import load_kernel

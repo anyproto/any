@@ -24,7 +24,7 @@ order: 20
 | `2` | server error — a 5xx, or a download, export or stream cut mid-transfer |
 | `3` | transport error — the server cannot be reached |
 
-Output is pretty-printed JSON, always. The two deliberate exceptions are `any file download` (raw bytes to stdout) and streaming commands, which print one JSON object per SSE frame — `{"event": "<name>", "data": <payload>}` — so they pipe cleanly into `jq`. When the server is not running the CLI exits 3 and prints `start it with any run in another terminal`; there is no auto-start.
+Output is pretty-printed JSON, always. The deliberate exceptions are binary/archive commands (`any file download`, `any account icon`, `any identities icon`, `any local export --out -`) and streaming commands, which print one JSON object per SSE frame — `{"event": "<name>", "data": <payload>}` — so they pipe cleanly into `jq`. When the server is not running the CLI exits 3 and prints `start it with any run in another terminal`; there is no auto-start.
 
 Input conventions: JSON-valued flags (`--pipeline`, `--records`, `--draft`, `--body`, `--x-format`, …) accept `'<json>'`, `@FILE` or `-` for stdin; `--filter` is a Mongo-style filter object; windowed queries take `--projection 'any,<typeId>'` or `'-_ver'`.
 
@@ -71,8 +71,6 @@ any devices remove <peerId> --yes                    # permanent for that peer i
 any devices query     [--filter J] [--sort K] [--limit N] [--offset N] [--total] [--projection P]
 any devices subscribe [same flags]
 ```
-
-`GET /v1/account` has no subcommand — call it with `curl`.
 
 ## Spaces
 

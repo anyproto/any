@@ -244,12 +244,13 @@ lifecycle is in `04-events.md`.
   …/properties/:objectId/collections/bin` calls — the server stamps and
   clears the two properties in the same change — and permanent deletion
   stays `DELETE …/objects/:id`. The object keeps its type throughout, so
-  it restores as what it was. `/search` does not know about the bin: a
-  binned object's text still surfaces as a hit, and a hit carries no
-  membership, so drop binned hits by reading the hit's object row (or its
-  `any.collections` from a cached list) before rendering. The clause's
-  second id is the built-in `template` collection: a template is an
-  object of its target type filed under it (`31-templates.md`).
+  it restores as what it was. Exclude binned objects and templates in
+  `/search` the same way — pass
+  `filter: {"any.collections": {"$nin": ["bin", "template"]}}` so the
+  index evaluates it against each hit's object row before paging (§ 6).
+  The clause's second id is the built-in `template` collection: a
+  template is an object of its target type filed under it
+  (`31-templates.md`).
 
 - **Aggregate server-side instead of reducing client-side.** Counts per
   group, top-N rollups, tag distributions: don't page the whole dataset

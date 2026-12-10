@@ -70,9 +70,10 @@ Devices of the same account on the same LAN discover each other over mDNS and sy
 
 | Key | Default | Meaning |
 |---|---|---|
-| `p2p.enabled` | true | false = no listener, no discovery |
-| `p2p.port` | 0 | QUIC listen port; 0 = reuse the port persisted from the previous run, or pick an ephemeral one |
+| `p2p.enabled` | true | false = no listener, no discovery (also suppresses packaged global P2P defaults) |
+| `p2p.port` | 0 | QUIC port; 0 = reuse the port persisted from the previous run, or pick an ephemeral one |
 | `p2p.serviceName` | "" | mDNS service type, default `_any._tcp`; override to isolate a deployment onto its own discovery namespace |
+| `p2p.localDiscovery` | `null` | mDNS announce + browse (`ANY_P2P_LOCAL_DISCOVERY`); `null` = off on a managed macOS server, on elsewhere; toggled at runtime via `GET`/`PUT /v1/local-discovery` |
 
 ### Global (internet-wide) p2p
 
@@ -114,6 +115,7 @@ curl -s http://127.0.0.1:2046/v1/debug/p2p
   "enabled": true,
   "listenerStarted": true,
   "port": 56187,
+  "localDiscovery": true,
   "possibility": "possible",
   "state": "connected",
   "peers": [
@@ -122,13 +124,22 @@ curl -s http://127.0.0.1:2046/v1/debug/p2p
   "global": {
     "enabled": true,
     "endpointId": "3d0c7d61…",
+    "ticket": "…",
     "homeRelay": "https://relay-de-1.anytype.io./",
     "relayConnected": true,
     "peers": [
       { "peerId": "12D3Koo…", "spaceIds": ["spc_…"], "connected": true,
         "sources": ["account"], "tier": "active" }
     ],
-    "account": { "enabled": true, "devices": 2, "ownEntry": true }
+    "account": {
+      "enabled": true,
+      "relays": ["https://pkarr-1.anytype.io/"],
+      "devices": 2,
+      "ownEntry": true,
+      "lastResolved": "2026-09-10T08:11:00Z",
+      "lastPublished": "2026-09-10T08:10:00Z",
+      "clockAheadMs": 0
+    }
   }
 }
 ```

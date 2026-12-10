@@ -9,13 +9,19 @@
   - [Meta](#meta)
   - [Auth](#auth)
   - [Account](#account)
+  - [Identities (account-global directory)](#identities-account-global-directory)
   - [Spaces](#spaces)
+    - [Derived spaces](#derived-spaces)
+    - [One-to-one (direct) spaces](#one-to-one-direct-spaces)
+    - [Direct-add invites (added to a space by identity)](#direct-add-invites-added-to-a-space-by-identity)
     - [Query / subscribe the space list](#query--subscribe-the-space-list)
     - [Dataset schema discovery](#dataset-schema-discovery)
     - [Update space metadata](#update-space-metadata)
     - [Per-space settings (account-private)](#per-space-settings-account-private)
     - [Force a head-sync round (sync now)](#force-a-head-sync-round-sync-now)
+    - [POST /v1/spaces/:spaceId/search — local search index](#post-v1spacesspaceidsearch--local-search-index)
   - [Bundles](#bundles)
+    - [Tech-space bundles](#tech-space-bundles)
   - [Catalog](#catalog)
   - [Objects](#objects)
     - [Blocks](#blocks)
@@ -45,6 +51,7 @@
     - [Shared datasets](#shared-datasets)
     - [Declared indexes](#declared-indexes)
     - [Upsert records](#upsert-records)
+    - [Documents and chats](#documents-and-chats)
     - [Built-in `dataview` type](#built-in-dataview-type)
     - [Built-in hidden type: `page`](#built-in-hidden-type-page)
   - [Collections](#collections)
@@ -64,6 +71,7 @@
     - [File cache (account-wide)](#file-cache-account-wide)
   - [Members](#members)
   - [Invites](#invites)
+    - [Guest key (public read-only access)](#guest-key-public-read-only-access)
   - [ACL operations](#acl-operations)
     - [Permission / status strings](#permission--status-strings)
   - [Sync status](#sync-status)
@@ -73,6 +81,7 @@
   - [Local store](#local-store)
   - [Push notifications](#push-notifications)
   - [Debug (diagnostic)](#debug-diagnostic)
+  - [Local discovery](#local-discovery)
 - [Middleware](#middleware)
 - [Pagination](#pagination)
 - [Idempotency](#idempotency)
@@ -3782,7 +3791,7 @@ first, and nothing reports it; such a dataset keeps one writer per id.
 A create that fails a required
 field or a value shape is screened whole only when it applies first,
 so writers keep the local pre-flight (the SDK's
-[`docs/user-datasets.md` § The IdRule: user contract](https://github.com/anyproto/any-sync-sdk/blob/main/docs/user-datasets.md#the-idrule-user-contract)).
+[`docs/17-user-datasets.md` § The IdRule: user contract](https://github.com/anyproto/any-sync-sdk/blob/main/docs/17-user-datasets.md#the-idrule-user-contract)).
 
 Response (200 even with rejections — the `/modify` partial-success
 stance):

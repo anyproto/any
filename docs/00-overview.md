@@ -58,7 +58,7 @@ token expresses ownership, not authentication (`02-server.md` § Modes).
   (`02-server.md`); `any init` and `POST /v1/auth` create, restore or
   select the account.
 - HTTP endpoints (`03-api.md`) for: auth and account, identities,
-  devices, spaces (create, join, derived, one-to-one, delete, settings),
+  devices, spaces (create, join, one-to-one, delete, settings),
   members / invites / ACL, objects, types / collections / parts /
   properties / runtime datasets, bundles and the usecase catalog, the
   data plane (query, modify, upsert, aggregate), windowed query/subscribe over
@@ -174,5 +174,6 @@ around it here.
 | [27-descriptors.md](27-descriptors.md) | property and field descriptors (`xFormat`) |
 | [28-well-known-bundles.md](28-well-known-bundles.md) | the usecase catalog |
 | [29-client-model.md](29-client-model.md) | the object model for clients |
+| [30-global-p2p.md](30-global-p2p.md) | global p2p — packaged relays, config block, debug and sync-status surfaces |
 | [31-templates.md](31-templates.md) | templates: the `template` collection, copy with `from` |
 | [search/README.md](search/README.md) | search evaluation and tuning decisions |

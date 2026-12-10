@@ -89,6 +89,7 @@ State transitions are sparse, so `lagged` is rare. See [Sync status](../realtime
 
 | Frame | Payload |
 |---|---|
+| `ready` | `{}` — stream opened (first frame) |
 | `member` | `{kind: "added"\|"changed"\|"removed", member: Member, previous: Member \| null}` |
 | `lagged` | `{total}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
@@ -101,6 +102,7 @@ State transitions are sparse, so `lagged` is rare. See [Sync status](../realtime
 
 | Frame | Payload |
 |---|---|
+| `ready` | `{}` — stream opened (first frame) |
 | `identities` | `{added: [IdentityInfo], updated: [IdentityInfo], removed: [identity]}` |
 | `lagged` | `{total}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
@@ -113,6 +115,7 @@ A contact whose profile key arrives later surfaces first in `added` with an empt
 
 | Frame | Payload |
 |---|---|
+| `ready` | `{}` — stream opened (first frame) |
 | `status` | `{fileId, objectId, state: "durable"\|"inflight"\|"limited", cached, attempts?, lastErr?}` |
 | `lagged` | `{total}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
@@ -123,6 +126,7 @@ A contact whose profile key arrives later surfaces first in `added` with an empt
 
 | Frame | Payload |
 |---|---|
+| `ready` | `{}` — stream opened (first frame) |
 | `event` | `{type, scope, spaceId?, target?, data?, sender: {identity, self}}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized" \| "overflow"}` |
 

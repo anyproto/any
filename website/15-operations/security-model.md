@@ -5,7 +5,7 @@ order: 50
 ---
 # Security model
 
-There are two boundaries. The HTTP socket is **localhost-only and currently has no per-caller authentication** — proper auth and access capabilities are planned — so anyone who can run a process on the machine can call it. The data is **end-to-end encrypted before it syncs**: sync nodes, coordinator, file nodes and the push node relay ciphertext they cannot read. Neither boundary covers the disk or outside providers — the data dir is not encrypted at rest, and an online embedder reads the text it embeds. Understanding which boundary protects what is most of operating `any` safely.
+There are two boundaries. The HTTP socket is **localhost-only and has no per-caller authentication**, so anyone who can run a process on the machine can call it. The data is **end-to-end encrypted before it syncs**: sync nodes, coordinator, file nodes and the push node relay ciphertext they cannot read. Neither boundary covers the disk or outside providers — the data dir is not encrypted at rest, and an online embedder reads the text it embeds. Understanding which boundary protects what is most of operating Any safely.
 
 ## The socket: loopback, no auth
 
@@ -34,13 +34,13 @@ Custom schemes are unclaimable by web content and `.localhost` is pinned to loop
 - Profiles pushed to the identity directory are encrypted too — a contact's name resolves only once their key arrives through a shared space or a direct-space invite ([Identities](../auth/identities.html)).
 - Push notifications are encrypted by the sender with keys derived from ACL state; the push node sees topics, not content ([Push](../notifications/push.html)).
 - Files are encrypted as UnixFS DAGs before leaving the device ([Files](../files/index.html)).
-- Search indexing is outside this boundary: with the default `index.embedder: auto` the text of indexed documents and search queries goes to the online embedding provider; `local` keeps it on the device ([Embedders](../search/embedders.html)).
+- Search indexing stays on the device by default (`index.embedder: auto` runs locally alone unless `index.openai.apiKey` is set); when you configure an online provider (`openai` with an API key, or `ollama`), indexed text and search queries go to that endpoint ([Embedders](../search/embedders.html)).
 
 What the network can observe: which peer ids sync which space ids, each space's ACL (member public keys and permissions), object and change ids, DAG shape, sizes and timing, and push topics. What it cannot: field values, records, file contents and names, space names, profiles or message text ([Encryption](../understanding/encryption.html)).
 
 ## Models and external services
 
-Neither boundary covers an inference request. A model provider reads the prompt the harness sends it — selected history, recalled memories, tool results — and a connector's service reads its API calls; end-to-end encryption protects the data at rest and between members, not the copy you hand to a provider. Search embeddings are the other outbound path and are configured apart from agent inference: `index.embedder: auto` embeds through the online primary with a local fallback, `local` keeps it on the device ([Configuration](configuration.html#local-embeddings), [Conversations](../agents/conversations.html#the-message-model)).
+Neither boundary covers an inference request. A model provider reads the prompt the harness sends it — selected history, recalled memories, tool results — and a connector's service reads its API calls; end-to-end encryption protects the data at rest and between members, not the copy you hand to a provider. Search embeddings are configured apart from agent inference: `index.embedder: auto` runs locally unless `index.openai.apiKey` is set (then online primary with local fallback), and `local` always keeps embeddings on the device ([Configuration](configuration.html#local-embeddings), [Conversations](../agents/conversations.html#the-message-model)).
 
 ## Secrets on this machine
 
@@ -55,9 +55,11 @@ Neither boundary covers an inference request. A model provider reads the prompt 
 
 Error responses never carry file paths or internal types; stack traces go to the server log, not the body ([Errors](../reference/errors.html)).
 
-## Local-network peers
+## Direct peer-to-peer (LAN and global)
 
-LAN discovery (`p2p`) announces this device over mDNS. The space exchange proves membership per space and reveals only the set of spaces two peers share; a stranger on the LAN sees an empty list. Disable with `p2p.enabled: false`, or isolate a deployment with `p2p.serviceName` ([Networks](networks.html)).
+LAN discovery (`p2p`) announces this device over mDNS. The space exchange proves membership per space and reveals only the set of spaces two peers share; a stranger on the LAN sees an empty list. Disable with `p2p.enabled: false`, switch mDNS at runtime via `PUT /v1/local-discovery`, or isolate a deployment with `p2p.serviceName` ([Networks](networks.html)).
+
+On the production network, **global P2P** (`p2p.global`) is enabled by default using packaged iroh relays and pkarr relays. It keeps an outbound relay session and publishes an encrypted pkarr account record so your devices can find each other across networks. Relays cannot decrypt traffic or pkarr payloads, though they can observe which endpoints communicate and relay timing/sizes; disable with `ANY_P2P_GLOBAL_ENABLED=false` or `p2p.global.enabled: false` ([Networks](networks.html#global-internet-wide-p2p)).
 
 ## What the server does not provide
 

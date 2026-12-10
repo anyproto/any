@@ -60,7 +60,7 @@ any debug object $SPACE $OBJECT        # GET /v1/spaces/:spaceId/debug/objects/:
 curl -s http://127.0.0.1:2046/v1/debug/p2p
 ```
 
-`debug space` returns per-peer outbound head-sync counters since boot (in-memory, reset on restart; `peers` is empty until one diff round has run):
+`debug space` returns per-peer outbound head-sync counters since boot (in-memory, reset on restart; `peers` is empty until one diff round has run) plus an optional `health` summary (`upgradeMarkedObjects`, `upgradeMarks`, `parkedChanges`, `parkedObjects`, `oldestParkedAt`):
 
 ```json
 { "spaceId": "spc_…",
@@ -68,20 +68,23 @@ curl -s http://127.0.0.1:2046/v1/debug/p2p
                "new": 2, "changed": 5, "lastErr": "" } ] }
 ```
 
-`debug object` is a joint-consistent snapshot of one object's tree and sync state:
+`debug object` is a joint-consistent snapshot of one object's tree and sync state (including `upgradeMarks`, `parkedCount`, and `oldestParkedAt` when changes are parked waiting on an upgrade):
 
 ```json
 { "objectId": "obj_…", "syncState": "syncing", "pending": ["head_a"],
   "lastSyncAt": "2026-05-15T12:00:00Z", "heads": ["head_a"], "headsCount": 1,
   "branchCount": 0, "treeLen": 3, "snapshots": 1,
-  "latestVersionId": "01HX…", "maxAddSeq": 17 }
+  "latestVersionId": "01HX…", "maxAddSeq": 17,
+  "upgradeMarks": 0, "parkedCount": 0 }
 ```
 
 `syncState` is `unknown` / `offline` / `syncing` / `synced` / `error`. `latestVersionId` and `maxAddSeq` are local to this device and never comparable across peers.
 
 > **Note.** `debug object` locks the object tree and walks every change; on a very large tree it can pause local writes noticeably. Never poll it in a tight loop. First touch of a never-loaded object also triggers a cold restore.
 
-`/v1/debug/p2p` shows the local-network layer — own peer id, listener, discovered LAN peers and which spaces they share ([Networks](networks.html)).
+`/v1/debug/p2p` shows both direct layers — LAN discovery (`localDiscovery`, own peer id, listener, LAN peers) and `global` (iroh relays, pkarr account discovery, global peers) ([Networks](networks.html)).
+
+Go runtime profiles are also mounted on loopback at `/debug/pprof/` (standard `net/http/pprof` endpoints such as `/debug/pprof/goroutine` and `/debug/pprof/heap`).
 
 ## Is search behind?
 

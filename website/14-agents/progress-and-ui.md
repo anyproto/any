@@ -21,7 +21,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/objects/$CHAT/chat/messages 
 ```
 
 ```
-any chat send $SPACE $CHAT "Looking at the last 20 issues…" --agent-name bao --agent-done=false
+any chat send $SPACE $CHAT --text "Looking at the last 20 issues…" --agent-name bao --agent-done=false
 ```
 
 | Field | Rule |

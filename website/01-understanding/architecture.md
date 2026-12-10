@@ -54,9 +54,9 @@ Every change on the wire has a cleartext envelope — previous change ids, the A
 
 Two consequences are worth stating plainly. A sync node cannot serve a query, so **every query runs on a device**; and an ACL change needs a consensus node, so **changing membership requires network access** while every other write works offline.
 
-### Two transports
+### Three transports
 
-Devices reach each other two ways, and both carry the same changes: through the network's sync nodes, and directly over the LAN, where any-sync discovers peers with mDNS and syncs the spaces both sides have access to. A device that has both acts as a bridge for one that has only the LAN ([Local-first](local-first.html)).
+Devices reach each other three ways, and all carry the same changes: through the network's sync nodes, directly over the LAN where any-sync discovers peers with mDNS, and over global peer-to-peer relays with pkarr account discovery. A device with multiple transports acts as a bridge for one that only has LAN ([Local-first](local-first.html)).
 
 ## any-sync-sdk — records out of changes
 
@@ -87,7 +87,7 @@ The loopback address is the trust boundary: no TLS, no per-client authentication
 
 Everything above the server is a client of it — the web UI, the CLI, the language bindings, and **anyrt**, the sandboxed runtime that executes Python programs and agents. anyrt talks to the same HTTP API as any other client, so a program or an agent reads and writes your data on the machine; anything it sends out — a model call, a connector request — goes through its logged effects ([Programs and effects](programs-and-effects.html)).
 
-> **Why it matters.** In a hosted backend the database, the auth, the business logic and the sync all live on a server you rent. Here the sync network is a relay for ciphertext, and the database, the auth and the logic run on your device. Content reaches an outside party only through an outside provider — the online embedder of the default `index.embedder: auto`, an agent's model — and only what that provider is sent. That is why the API can promise offline reads and writes, why membership is enforced by signatures instead of sessions, and why the design choices on the following pages look the way they do.
+> **Why it matters.** In a hosted backend the database, the auth, the business logic and the sync all live on a server you rent. Here the sync network is a relay for ciphertext, and the database, the auth and the logic run on your device. Content reaches an outside party only when you configure an external provider — an online embedder (`index.openai.apiKey` or `ollama`), an agent's model — and only what that provider is sent. (The default `index.embedder: auto` runs locally alone unless `index.openai.apiKey` is set.) That is why the API can promise offline reads and writes, why membership is enforced by signatures instead of sessions, and why the design choices on the following pages look the way they do.
 
 ## Further reading
 

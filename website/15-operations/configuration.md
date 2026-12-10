@@ -9,7 +9,7 @@ Configuration comes from three layers, each overriding the last: a YAML file, `A
 
 ## Local embeddings
 
-The one setting most installs change: the default `index.embedder: auto` embeds through the online primary and falls back to the local model, `local` keeps every embedding on the device. Save this as `any-config.yml`:
+The one setting most installs change: `index.embedder: auto` runs locally alone unless `index.openai.apiKey` is set (then online primary + local fallback), while `local` always keeps every embedding on the device. Save this as `any-config.yml`:
 
 ```yaml
 index:
@@ -63,17 +63,24 @@ CLI (client) flags: `--addr` (default: the address the running server recorded i
 | `sync.dialTimeout` / `sync.changeBatchSize` | — | 10s / 100 | sync tuning |
 | `log.defaultLevel` | `ANY_LOG_LEVEL` | `info` | also `log.production`, `log.format` (`0` colorized \| `1` plaintext \| `2` json), `log.outputPaths` (extra absolute file paths), `log.disableStdErr` |
 | `local.enabled` | `ANY_LOCAL_ENABLED` | true | serve the device-local store at `/v1/local`; false answers `409 local.disabled` |
-| `access.redeemUrl` | `ANY_ACCESS_REDEEM_URL` | "" | invite service behind `POST /v1/account/access-code`; "" answers `409 access.disabled` |
+| `access.redeemUrl` | `ANY_ACCESS_REDEEM_URL` | `https://prod-any-invite.anytype.io` (embedded production) / `""` (custom network) | invite service behind `POST /v1/account/access-code`; `""` answers `409 access.disabled` |
 
 The passkey is the one secret the server may need at boot. It arrives from the env var named by `auth.passkeyEnv` or from `--passkey-stdin` — never an interactive prompt, so the server runs under a supervisor or a shell pipeline. Without either the wallet must be plain.
 
-## Local network (p2p)
+## Peer-to-peer (`p2p.*`)
 
-| Key | Default | Meaning |
-|---|---|---|
-| `p2p.enabled` | true | devices of the same account on one LAN discover each other over mDNS and sync directly, even with sync nodes unreachable |
-| `p2p.port` | 0 | QUIC port; 0 = reuse last run's port or pick an ephemeral one |
-| `p2p.serviceName` | "" | mDNS service type; "" = `_any._tcp`; override to isolate a deployment |
+| Key | Env | Default | Meaning |
+|---|---|---|---|
+| `p2p.enabled` | — | true | devices of the same account on one LAN discover each other over mDNS and sync directly, even with sync nodes unreachable; `false` also suppresses packaged global P2P defaults |
+| `p2p.port` | — | 0 | QUIC port; 0 = reuse last run's port or pick an ephemeral one |
+| `p2p.serviceName` | — | "" | mDNS service type; "" = `_any._tcp`; override to isolate a deployment |
+| `p2p.localDiscovery` | `ANY_P2P_LOCAL_DISCOVERY` | `null` | mDNS announce + browse; `null` = off on a managed macOS server, on elsewhere; toggled at runtime via `PUT /v1/local-discovery` |
+| `p2p.global.enabled` | `ANY_P2P_GLOBAL_ENABLED` | `null` | `null` = on when relays are known (default on production); `false` disables iroh/pkarr |
+| `p2p.global.relayUrls` | — | production relays | iroh home-relay candidates |
+| `p2p.global.pkarrRelayUrls` | — | production pkarr relays | pkarr relays for account-level device discovery |
+| `p2p.global.insecureRelay` / `p2p.global.insecurePkarr` | — | `false` | allow `http://` relay / pkarr URLs (development only) |
+| `p2p.global.port` | — | `0` | iroh UDP listen port; `0` = ephemeral |
+| `p2p.global.maxConnections` / `p2p.global.maxInbound` | — | `4` / `8` | max global peer connections and inbound headroom |
 
 ## Search index
 

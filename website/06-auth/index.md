@@ -28,7 +28,7 @@ The account id is what other people address — it goes into an ACL grant, a men
 
 ## How a server becomes authorized
 
-A **standalone** server (`any run`, the default) boots the account it can resolve from the data dir (a single wallet, or the one named by `--account`). A **managed** server (`any run --mode managed`, spawned by a desktop or mobile host) resolves nothing from disk: its host supplies the recovery phrase on every launch. Whenever no account is running the server is **unauthorized**: every `/v1` route except health, shutdown, the OpenAPI document and `/v1/auth` answers `401 auth.required` until a client posts to `/v1/auth` and the engine boots in place.
+A **standalone** server (`any run`, the default) boots the account it can resolve from the data dir (a single wallet, or the one named by `--account`). A **managed** server (`any run --mode managed`, spawned by a desktop or mobile host) resolves nothing from disk: its host supplies the recovery phrase on every launch. Whenever no account is running the server is **unauthorized**: every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/login`, and `/v1/local-discovery` answers `401 auth.required` until a client posts to `/v1/auth` and the engine boots in place.
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/auth
@@ -48,7 +48,7 @@ One process serves one account at a time. A standalone server changes account by
 - The **profile** is pushed to the network encrypted; a contact resolves your name only after receiving the key through a shared space's ACL or a one-to-one invite.
 
 <div class="cards">
-<a href="accounts.html"><strong>Accounts</strong><span>Mnemonic ⇒ account id, `any init`, standalone vs managed servers, the `/v1/auth` flow, per-account data dirs.</span></a>
+<a href="accounts.html"><strong>Accounts</strong><span>Mnemonic ⇒ account id, <code>any init</code>, standalone vs managed servers, the <code>/v1/auth</code> flow, per-account data dirs.</span></a>
 <a href="devices.html"><strong>Devices</strong><span>The synced device registry and the deterministic active-app election.</span></a>
 <a href="identities.html"><strong>Identities</strong><span>The account-global contact directory and why names resolve late.</span></a>
 <a href="profile.html"><strong>Profile</strong><span>Reading and updating your own name, description and icon.</span></a>

@@ -111,9 +111,9 @@ curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/j
 ```
 
 ```bash
-# rotated more than 90 days ago
+# rotated before 2026-10-01 (adjust the cutoff for a 90-day rotation window)
 curl -s -X POST $API/spaces/$SPACE/objects/query -H 'content-type: application/json' -d '{
-  "filter": {"$and": [{"'$CRED.$ROTATED'": {"$lt": {"$date": "2026-06-10T00:00:00Z"}}},
+  "filter": {"$and": [{"'$CRED.$ROTATED'": {"$lt": {"$date": "2026-10-01T00:00:00Z"}}},
                       {"any.collections": {"$nin": ["bin", "template"]}}]},
   "sort": ["'$CRED.$ROTATED'", "id"], "limit": 50}'
 ```

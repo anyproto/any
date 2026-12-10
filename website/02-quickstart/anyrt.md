@@ -43,7 +43,15 @@ agent = { space = "bafyreig…", invite = "2gChBt…" }
 traces = "traces"                     # local trace folder: anyrt run traces, trace blobs
 ```
 
-`agent.space = "bao"` names the account's agent space: the space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). The runtime finds it in the account's space list and creates no space on its own; the agent space is set up once per account. The `agent` overlay is the repo space that ships the agent's own programs and skills; your working space can shadow any module by name ([Modules and overlays](../programs/modules-and-overlays.html)).
+`agent.space = "bao"` names the account's agent space: the space whose row carries `anySpaceType: "bao"` ([Spaces](../database/spaces.html#the-accounts-agent-space)). The runtime finds it in the account's space list and creates no space on its own — create it once per account against the running `any` server before starting `anyrt`:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:2046/v1/spaces \
+  -H 'content-type: application/json' \
+  -d '{"name":"Bao","anySpaceType":"bao"}'
+```
+
+The `[overlays]` section is optional: if you have a shared `agent` overlay space invite, `anyrt` joins it read-only on boot; otherwise omit `[overlays]` and deploy `repos/_agent` straight into your working space in step 3 ([Modules and overlays](../programs/modules-and-overlays.html)).
 
 ## 2. Seed the LLM key
 
@@ -60,6 +68,9 @@ On every `serve` start each ref is written through to the agent's secrets store 
 Programs and skills load from spaces, not the filesystem. With the `agent` overlay configured, the agent's own programs come from that repo space and there is nothing to publish first:
 
 ```bash
+# If you omitted [overlays], publish the agent's built-in repo into your working space once:
+# anyrt deploy --source repos/_agent
+
 anyrt serve                                          # watch the chat, run conversations + triggers
 ```
 

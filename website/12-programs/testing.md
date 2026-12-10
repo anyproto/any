@@ -14,7 +14,7 @@ The examples assume a development checkout of anybao with its test dependencies 
 `tests/kernelenv.py` in the anybao repo exposes one entry point:
 
 ```python
-from tests.kernelenv import load_kernel
+from kernelenv import load_kernel
 
 def test_remind_posts_to_chat():
     sent = []
@@ -45,7 +45,7 @@ def test_remind_posts_to_chat():
 
 Alias-qualified specs (`agent:any@v1`) shim identically. `span.begin/end` are absorbed. An unknown effect raises loudly, so a test cannot silently pass over a call it never expected.
 
-> **Why it matters.** A stray `import contextlib` that the allowlist rejects fails in the test exactly as it would in the wasm guest. The only thing your test replaces is the boundary — the same seam replay uses.
+> **Why it matters.** A stray `import subprocess` that the allowlist rejects fails in the test exactly as it would in the wasm guest. The only thing your test replaces is the boundary — the same seam replay uses.
 
 ## Faking HTTP
 

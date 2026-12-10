@@ -105,6 +105,7 @@ docs-check: docs
 	go vet ./cmd/anydocs
 	go test ./cmd/anydocs
 	python3 cmd/anydocs/check_site.py website/dist
+	python3 cmd/anydocs/check_docs_parity.py
 	node --check website/dist/assets/examples/client.mjs
 	node --test cmd/anydocs/client_js_test.mjs
 	python3 cmd/anydocs/client_python_test.py website/dist/assets/examples/client.py

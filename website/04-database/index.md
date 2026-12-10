@@ -48,7 +48,7 @@ Reads always go through the windowed query primitive: `POST /v1/spaces/:spaceId/
 <a href="collections.html"><strong>Collections</strong><span>File objects under facets that add columns — the wiki, the sidebar, the bin, your own.</span></a>
 <a href="templates.html"><strong>Templates</strong><span>Pre-filled objects of a type, copied with one key on create; duplicate and save-as-template.</span></a>
 <a href="property-lifecycle.html"><strong>Property lifecycle</strong><span>What is pinned, what patches, what removal does.</span></a>
-<a href="data-types.html"><strong>Data types</strong><span>Kinds, the xFormat descriptor, the `{"$date": …}` instant, and the synced / local / account scopes.</span></a>
+<a href="data-types.html"><strong>Data types</strong><span>Kinds, the xFormat descriptor, the <code>{"$date": …}</code> instant, and the synced / local / account scopes.</span></a>
 <a href="reading-data.html"><strong>Reading data</strong><span>Mongo-style filters, sort, limit/offset and cursor paging through /query.</span></a>
 <a href="writing-data.html"><strong>Writing data</strong><span>Property writes, /modify ops, local-scope writes and the ModifyResult receipt.</span></a>
 <a href="indexes.html"><strong>Indexes</strong><span>What is indexed, what is a scan, and how to keep hot queries cheap.</span></a>
@@ -57,6 +57,6 @@ Reads always go through the windowed query primitive: `POST /v1/spaces/:spaceId/
 <a href="aggregation.html"><strong>Aggregation</strong><span>MongoDB-style pipelines over objects or a dataset.</span></a>
 <a href="version-history.html"><strong>Version history</strong><span>List changes, diff versions and view an object as it was.</span></a>
 <a href="markdown-import-export.html"><strong>Markdown import/export</strong><span>Render blocks to markdown and import markdown back, losslessly.</span></a>
-<a href="system-fields.html"><strong>System fields</strong><span>The derived row-root stamps and the `_ver` / `_deletedAt` metadata on every record.</span></a>
+<a href="system-fields.html"><strong>System fields</strong><span>The derived row-root stamps and the <code>_ver</code> / <code>_deletedAt</code> metadata on every record.</span></a>
 <a href="derived-objects.html"><strong>Derived objects</strong><span>Deterministic object ids that every device computes offline.</span></a>
 </div>

@@ -1,4 +1,4 @@
-# website/ — the `any` docs site
+# website/ — the Any docs site
 
 Markdown in, static HTML out. `make docs` renders into `website/dist/`
 (deploy that folder anywhere static); `make docs-serve` previews it.
@@ -10,7 +10,10 @@ Layout rules (the generator, `cmd/anydocs`, has no config):
   becomes the URL path. `index.md` inside is the section's Overview page
   and its `title:` names the section.
 - Pages are ordered by `order:` in front-matter, then filename.
-- Front-matter: `title`, `description` (gallery + llms.txt), `order`.
+- Front-matter: `title`, `description` (gallery + llms.txt), `order`, optional
+  `group` (on a section `index.md` to render a sidebar group label), and
+  optional `aliases` (list of `/old/path.html` or
+  `"/old/path.html -> #anchor"` redirects).
 - Invalid or unclosed front matter fails the build with the source filename.
 - Links between pages: relative markdown links (`../database/objects.md`
   → written as `../database/objects.html`). Use `.html` in links.
@@ -26,11 +29,13 @@ Sources are resolved by their public `/quickstart/javascript.html` and
 not break generation. A linked download without its source page fails the build.
 
 Search indexes every section heading and target, with a shared budget of
-4,000 characters of body text per page. Short sections keep their full text;
-longer sections share the remaining budget.
+65,536 characters of body text per page so full reference pages stay
+searchable. Short sections keep their full text; longer sections share
+the remaining budget.
 
-Verify the renderer, generated links, assets, fragments, search targets and
-downloadable clients from the repository root (requires Go, Node.js and Python 3):
+Verify the renderer, generated links, redirects, assets, fragments, search
+targets, cross-repo parity (`check_docs_parity.py`), and downloadable
+clients from the repository root (requires Go, Node.js and Python 3):
 
 ```sh
 make docs-check
@@ -44,9 +49,9 @@ per paragraph, a runnable `curl`/CLI example per feature, a "Why this
 matters" callout (`> **Why it matters.** …`) where any/anybao differs
 from hosted backends.
 
-Naming: the product and the binary are both `any`, in code, never
-"Any"; the runtime is `anyrt`. Not "the local server" — it is the server,
-or `any run`.
+Naming: the product is **Any** in prose and headings; the binary and CLI
+command in code is `` `any` ``; the companion runtime is `anyrt`. Not
+"the local server" — it is the server, or `` `any run` ``.
 
 The reader is a technical tinkerer, not a buyer. Name the mechanism and
 the component (any-store, any-sync, the DAG, the ACL, the wasm cage)

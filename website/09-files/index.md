@@ -18,7 +18,7 @@ A file in any is space data. It is attached to an object, encrypted under the sp
 
 ## Available versus durable
 
-**Available** means the bytes can be read now — from this device, from a local-network peer holding the complete file, or from the network's public read base, which serves durable files only. **Durable** means a verified network-custody receipt is recorded on the row, or the file is inline. A peer can serve a file before its backup lands, so attempt the content GET as soon as the row arrives instead of waiting for `durable: true`; `409 file.not_available` means no source can serve it *yet*. [Offload](cache.html) has the stricter rule: it needs the network backup.
+**Available** means the bytes can be read now — from this device, from a peer holding the complete file (over LAN or global P2P), or from the network's public read base, which serves durable files only. **Durable** means a verified network-custody receipt is recorded on the row, or the file is inline. A peer can serve a file before its backup lands, so attempt the content GET as soon as the row arrives instead of waiting for `durable: true`; `409 file.not_available` means no source can serve it *yet*. [Offload](cache.html) has the stricter rule: it needs the network backup.
 
 ## The surface at a glance
 

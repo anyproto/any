@@ -30,7 +30,7 @@ This table is the entire host effect catalog — the kernel API between a sandbo
 | `trace.query(pipeline, coll)` | read | `trace.query` | read-only aggregation over the trace storage collections `records` / `runs` / `blobs`; `$out` / `$merge` refused |
 | `blob.read(hash, offset?, length?)` / `blob.put(data, mime)` | read | own name | bytes as handles: read a slice of a stored blob (base64), or store bytes → a ref |
 | `bao.status(line)` | mutate | `bao.status` | set the agent's presence status line (serve only) |
-| `sh.run` · `fs.read` · `fs.list` · `fs.write` · `fs.edit` | `sh.run`, `fs.write`, `fs.edit` mutate; `fs.read`, `fs.list` read | own name | processes and files on the serve's device — present only in a runtime built with the `shell` feature |
+| `sh.run` · `sh.spawn` · `sh.poll` · `sh.kill` · `fs.read` · `fs.list` · `fs.write` · `fs.edit` | `sh.*`, `fs.write`, `fs.edit` mutate; `fs.read`, `fs.list` read | own name | processes and files on the serve's device — present only in a runtime built with the `shell` feature |
 | `span.begin/end` | — | — | guest-declared grouping (broker machinery, not registry effects) |
 
 **Kind** says what the effect does to the world: strict replay serves every recorded effect from the trace, and `mutate` effects are the ones a replay must never re-execute. **Cap** is the capability name the broker checks against a program's grant set before anything runs — the route-derived name for `http.*`, the effect's own name for everything else. The shipped `run` and `serve` attach no grant set, so every capability is permitted; a denial, when a grant set is present, is recorded as `capability_denied`.

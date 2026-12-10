@@ -43,11 +43,20 @@ CLI-side flags (`--addr`, `--timeout`, `--verbose`, `--control-token` / `ANY_CON
 | `storage.topology` | — | `shared` | `shared` or `per-space` |
 | `sync.dialTimeout` | — | `10s` | |
 | `sync.changeBatchSize` | — | `100` | |
-| `p2p.enabled` | — | `true` | local-network (mDNS + QUIC) discovery and sync between the account's devices |
+| `p2p.enabled` | — | `true` | local-network (mDNS + QUIC) discovery and sync between the account's devices; `false` also suppresses packaged global P2P defaults |
 | `p2p.port` | — | `0` | QUIC listen port; 0 = reuse the persisted port or pick an ephemeral one |
 | `p2p.serviceName` | — | `""` | mDNS service type; empty = `_any._tcp` |
+| `p2p.localDiscovery` | `ANY_P2P_LOCAL_DISCOVERY` | `null` | mDNS announce + browse; `null` = off on a managed macOS server, on elsewhere; toggled at runtime via `PUT /v1/local-discovery` |
+| `p2p.global.enabled` | `ANY_P2P_GLOBAL_ENABLED` | `null` | `null` = on when relays are known (default on production); `false` disables iroh/pkarr |
+| `p2p.global.relayUrls` | — | production relays | iroh home-relay URLs |
+| `p2p.global.pkarrRelayUrls` | — | production pkarr relays | pkarr relay URLs for account-level device discovery |
+| `p2p.global.insecureRelay` | — | `false` | admit `http://` iroh relay URLs (development only) |
+| `p2p.global.insecurePkarr` | — | `false` | admit `http://` pkarr relay URLs (development only) |
+| `p2p.global.port` | — | `0` | iroh UDP listen port; `0` = ephemeral |
+| `p2p.global.maxConnections` | — | `4` | max global peer connections kept open |
+| `p2p.global.maxInbound` | — | `8` | headroom above `maxConnections` for inbound global connections |
 | `local.enabled` | `ANY_LOCAL_ENABLED` | `true` | serve the device-local store at `/v1/local`; `false` answers `409 local.disabled` and leaves existing storage collections on disk |
-| `access.redeemUrl` | `ANY_ACCESS_REDEEM_URL` | `""` | base URL of the invite service `POST /v1/account/access-code` relays to; empty answers `409 access.disabled` |
+| `access.redeemUrl` | `ANY_ACCESS_REDEEM_URL` | `https://prod-any-invite.anytype.io` (prod) / `""` (custom) | base URL of the invite service `POST /v1/account/access-code` relays to; empty answers `409 access.disabled` |
 | `log.defaultLevel` | `ANY_LOG_LEVEL` | `info` | |
 | `log.production` | — | `false` | |
 | `log.format` | — | `0` | an integer: `0` colorized \| `1` plaintext \| `2` json; a string here fails config parsing |
@@ -97,7 +106,8 @@ The passkey is the one secret the server may need at boot: it comes from the env
 | `index.search.adaptiveWeights` | `ANY_INDEX_SEARCH_ADAPTIVE_WEIGHTS` | `false` | turns fixed weights on (1 / 1 at k 60 unless set) and down-weights flat FTS scores |
 | `index.search.defaultOperator` | `ANY_INDEX_SEARCH_DEFAULT_OPERATOR` | `or` | `or` \| `and` for bare FTS terms |
 | `index.search.minVectorSim` | `ANY_INDEX_SEARCH_MIN_VECTOR_SIM` | `0` | cosine floor; 0 = `> 0` |
-| `index.search.bm25B` / `bm25K1` | `ANY_INDEX_SEARCH_BM25_B` / `_K1` | `0` | 0 = engine defaults 0.75 / 1.2 |
+| `index.search.bm25B` | `ANY_INDEX_SEARCH_BM25_B` | `0` | BM25 length normalization (`0` = engine default `0.75`) |
+| `index.search.bm25K1` | `ANY_INDEX_SEARCH_BM25_K1` | `0` | BM25 term-frequency saturation (`0` = engine default `1.2`) |
 | `index.search.titleWeight` | `ANY_INDEX_SEARCH_TITLE_WEIGHT` | `0` | BM25F title boost; 0 = no boost and no title field in the index (0 → non-zero needs a rebuild) |
 | `index.search.queryEmbedTimeout` | `ANY_INDEX_SEARCH_QUERY_EMBED_TIMEOUT` | `5s` | bound on embedding one search query; past it hybrid answers lexical-only and `mode: vector` answers `503 index.embedder_unavailable` |
 

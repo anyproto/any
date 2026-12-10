@@ -27,7 +27,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query \
   -d '{"objectId":"'$OBJ'","dataset":"chat_messages","sort":["-_ver.id","-id"],"limit":50}'
 ```
 
-The single exception is `GET …/editor/:collection/markdown`, which is a render transform, not a dataset read.
+Point lookups (`GET …/objects/:objectId`, `GET /v1/spaces`, `GET /v1/devices`, `GET /v1/identities`) and the markdown render transform (`GET …/editor/:collection/markdown`) use `GET`; every windowed or filtered dataset read goes through `POST /query` and `POST /query/subscribe`.
 
 ## 3. Writes go through the module's handler
 

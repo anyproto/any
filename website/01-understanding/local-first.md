@@ -53,7 +53,7 @@ curl http://127.0.0.1:2046/v1/spaces/$SPACE/sync-status
 ```json
 { "spaceId": "bafy…", "state": "syncing",
   "synced": 1, "total": 3,
-  "networkPeers": 1, "localPeers": 0, "p2p": "notconnected",
+  "networkPeers": 1, "localPeers": 0, "globalPeers": 0, "p2p": "notconnected",
   "lastSyncedAt": "2026-08-24T10:12:00Z" }
 ```
 

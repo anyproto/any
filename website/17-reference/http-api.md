@@ -15,7 +15,7 @@ The `any` server listens on `127.0.0.1:2046` and exposes one JSON API under `/v1
 - **Object ids**: wherever a request names an object (the `:objectId` path param, the top-level body `objectId`, `?objectId=` on the file list) the value is the full id (59 characters, used as is) or a short id, the head of the id: an optional `bafyrei`, then 5 to 52 of the characters that follow it (`[a-z2-7]`). Anything else is `400 request.invalid_field`; a serialized nil is `400 object.id_required`. A short id no object carries is `404 object.not_found` on every route; one that several share is `409 object.ambiguous_id`. Every other id is a full id. See [Short ids](../database/objects.html#short-ids).
 - **Body limit** 1 MB on every route except file attach, the avatar upload and local-store import, whose raw bodies stream past it.
 - **Strict bodies**: endpoints whose OpenAPI schema carries `additionalProperties: false` answer `400 request.unknown_field` for any unknown top-level key. `GET /v1/openapi.json` is the authoritative list.
-- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` answers `401 auth.required`.
+- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/login`, and `/v1/local-discovery` answers `401 auth.required`.
 - **Tech space**: `GET /v1/account` returns its id as `techSpaceId`. It is a valid `:spaceId` for bundles, for types, collections and records on bundle roots, and for the space read, sync-status, debug and sync routes; every other space-scoped route there answers `405 space.unsupported`.
 
 ### Write result
@@ -168,8 +168,8 @@ Reads over the link index the search indexer maintains — not SDK methods. All 
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `…/objects/:objectId/backlinks` | `?record&dataset` \| `?prop`, `?kind` (repeatable), `?limit` | `{object: [Link], parts: [Link], truncated?}` | edges pointing at the object itself vs one of its records or property values; `limit` default and max 500; unknown full ids answer empty lists |
-| GET | `…/objects/:objectId/links` | same narrowing, `?dataset` alone | `{links: [Link], truncated?}` | edges whose source is the object |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/backlinks` | `?record&dataset` \| `?prop`, `?kind` (repeatable), `?limit` | `{object: [Link], parts: [Link], truncated?}` | edges pointing at the object itself vs one of its records or property values; `limit` default and max 500; unknown full ids answer empty lists |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/links` | same narrowing, `?dataset` alone | `{links: [Link], truncated?}` | edges whose source is the object |
 | GET | `/v1/backlinks` | `?target=<global any:// uri>`, `?kind`, `?limit` | `{spaces: [{spaceId, object, parts, truncated?}]}` | across every indexed space; a bare in-space URI is `400 request.invalid_field` |
 
 `Link` = `{source: {spaceId, objectId, dataset, recordId, typeId?}, kind, target: {uri, kind, spaceId?, objectId?, dataset?, recordId?, propId?, identity?, fileId?}}`; `kind` is `mention`, `link`, `card`, `embed` or `relation`; an identity target (`u`) has no `spaceId`. A change publishes a device-scope `links.updated` event naming the moved targets. See [Links](../types/links.html).
@@ -178,13 +178,13 @@ Reads over the link index the search indexer maintains — not SDK methods. All 
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `…/objects/:objectId/editor/:collection/markdown` | — | `{content, version}` | render transform over the editor storage collection (`editor_blocks` or `<typeId>_<key>`); `404 dataset.not_found` when no editor part in the space declares `:collection` |
-| PUT | `…/objects/:objectId/editor/:collection/markdown` | `{content, ifVersion?}` | `{inserted, updated, deleted, unchanged, version}` | parse → diff → per-block ops; `409 markdown.conflict` when the document moved past `ifVersion`; `400 markdown.block_too_large` (also on PATCH and append); every editor write answers `400 dataset.not_declared` when the object's type does not declare that storage collection |
-| PATCH | `…/objects/:objectId/editor/:collection/markdown` | `{edits: [{oldText, newText, replaceAll?}]}` | PUT shape without `version` | all-or-nothing; `400 markdown.no_match`, `markdown.ambiguous_match`, `markdown.overlapping_edits` |
-| POST | `…/objects/:objectId/editor/:collection/markdown/append` | `{content}` | PUT shape, `inserted` only, no `version` | O(fragment), no diff |
-| POST | `…/objects/:objectId/editor/:collection/blocks` | `{type, style?, text?, nav?}` | 201 write result | `recordIds[0]` is the block id; `400 blocks.type_required` |
-| PATCH | `…/objects/:objectId/editor/:collection/blocks/:blockId` | `{set: {"dotted.path": v}, unset: [path]}` | write result | required fields cannot be unset; `404 blocks.not_found` |
-| DELETE | `…/objects/:objectId/editor/:collection/blocks/:blockId` | — | write result | no cascade to children; `404 blocks.not_found` |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/markdown` | — | `{content, version}` | render transform over the editor storage collection (`editor_blocks` or `<typeId>_<key>`); `404 dataset.not_found` when no editor part in the space declares `:collection` |
+| PUT | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/markdown` | `{content, ifVersion?}` | `{inserted, updated, deleted, unchanged, version}` | parse → diff → per-block ops; `409 markdown.conflict` when the document moved past `ifVersion`; `400 markdown.block_too_large` (also on PATCH and append); every editor write answers `400 dataset.not_declared` when the object's type does not declare that storage collection |
+| PATCH | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/markdown` | `{edits: [{oldText, newText, replaceAll?}]}` | PUT shape without `version` | all-or-nothing; `400 markdown.no_match`, `markdown.ambiguous_match`, `markdown.overlapping_edits` |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/markdown/append` | `{content}` | PUT shape, `inserted` only, no `version` | O(fragment), no diff |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/blocks` | `{type, style?, text?, nav?}` | 201 write result | `recordIds[0]` is the block id; `400 blocks.type_required` |
+| PATCH | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/blocks/:blockId` | `{set: {"dotted.path": v}, unset: [path]}` | write result | required fields cannot be unset; `404 blocks.not_found` |
+| DELETE | `/v1/spaces/:spaceId/objects/:objectId/editor/:collection/blocks/:blockId` | — | write result | no cascade to children; `404 blocks.not_found` |
 
 Reads: `POST /v1/spaces/:spaceId/query` with `{"objectId", "dataset": "editor_blocks", "sort": ["nav.pos", "id"]}` — a document is read whole. See [Editor](../types/editor.html) and [Markdown import/export](../database/markdown-import-export.html).
 
@@ -227,10 +227,10 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/datasets/query \
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `…/objects/:objectId/history` | `?dataset&recordId&traceId&author&limit&cursor&coalesce&coalesceWindow` | `{changes, cursor}` | newest-first DAG order; `limit` default 50, cap 200 |
-| GET | `…/objects/:objectId/history/diff` | `?version&base?&dataset?&recordIds?` | `{base, version, datasets}` | no `base` = effect diff against parents |
-| GET | `…/objects/:objectId/history/:version` | `?dataset?` | records grouped by dataset | `413 history.view_too_large` |
-| GET | `…/objects/:objectId/history/:version/datasets/:dataset/records/:recordId` | — | `{exists, deleted?, record?}` | record fast path; on a shared dataset `:recordId` is the plain record id |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/history` | `?dataset&recordId&traceId&author&limit&cursor&coalesce&coalesceWindow` | `{changes, cursor}` | newest-first DAG order; `limit` default 50, cap 200 |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/history/diff` | `?version&base?&dataset?&recordIds?` | `{base, version, datasets}` | no `base` = effect diff against parents |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/history/:version` | `?dataset?` | records grouped by dataset | `413 history.view_too_large` |
+| GET | `/v1/spaces/:spaceId/objects/:objectId/history/:version/datasets/:dataset/records/:recordId` | — | `{exists, deleted?, record?}` | record fast path; on a shared dataset `:recordId` is the plain record id |
 
 A version is a `changeId`. Errors: `404 history.version_not_found`, `404 history.truncated` (reserved). `chat_messages` opts out of history. See [Version history](../database/version-history.html).
 
@@ -242,35 +242,38 @@ A version is a `changeId`. Errors: `404 history.version_not_found`, `404 history
 | POST | `/v1/spaces/:spaceId/types` | `{name?, description?, iconCid?, xKey, layout?, hidden?, meta?}` | 201 `{typeId}` | `400 type.xkey_required`, `409 type.xkey_conflict` (one handle namespace with collections); properties and parts are added through their own routes |
 | GET | `/v1/spaces/:spaceId/types/:typeId` | — | `TypeInfo` | `404 type.not_found`, `410 object.deleted`; `400 type.not_a_type` for a user collection id |
 | DELETE | `/v1/spaces/:spaceId/types/:typeId` | — | 204 | objects of the type keep its id; `400 type.registered` (built-in or registered), `400 type.not_a_type` (a user collection), `404 type.not_found`, `410 object.deleted`; `403 space.read_only`, `409 object.derived_undeletable` |
-| GET | `…/types/:typeId/properties` | — | `{properties: [PropertyDef]}` | `404 type.not_found`, `410 object.deleted`; `200 []` means "no properties yet" |
-| POST | `…/types/:typeId/properties` | `{name?, description?, kind, xKey?, xFormat?, meta?, scope?}` | 201 `{propId}` | `kind` required and pinned (`string`, `number`, `boolean`, `array`, `object`, `datetime`); `xFormat` is the descriptor ([Types and properties](../database/types-and-properties.html)); `meta` takes only `index`; `400 property.format_invalid`, `409 property.xkey_conflict`, `400 type.registered` |
-| PATCH | `…/types/:typeId/properties/:propId` | `{set, unset}` | 204 | `name`, `description`, `xKey`, `meta.index`, `xFormat.*` leaves; `400 property.immutable`, `400 property.format_invalid`, `409 property.xkey_conflict`, `404 sdk.not_found` |
-| DELETE | `…/types/:typeId/properties/:propId` | — | 204 | tombstone; values not cleaned up |
-| PATCH | `…/types/:typeId` | `{name?, description?, iconCid?, layout?, hidden?, meta?}` | 204 | rendering slice, the hidden flag and the per-key meta bag (`null` unsets a key); `400 type.registered`, `404 type.not_found`, `410 object.deleted` |
-| GET | `…/types/:typeId/parts` | — | `{parts: [{id, key, name?, icon?, pos?, hidden?, ui?, uses?, datasets: [DatasetDef]}]}` | |
-| POST | `…/types/:typeId/parts` | `{key, name?, icon?, pos?, hidden?, ui?, uses?, datasets?: [dataset draft]}` | 201 `{partId}` | one change; `409 dataset.key_conflict`, `400 dataset.decl_invalid`, `400 dataset.module_unknown`, `400 dataset.module_reserved`, `409 dataset.module_owned` |
-| PATCH | `…/types/:typeId/parts/:partId` | `{set, unset}` | 204 | `name`, `icon`, `pos`, `hidden`, `ui`, `uses`; `400 dataset.immutable` |
-| DELETE | `…/types/:typeId/parts/:partId` | — | 204 | removes the part and its datasets |
-| POST | `…/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset without a key is `400 request.missing_field`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
-| GET | `…/types/:typeId/datasets` | — | `{datasets: [DatasetDef]}` | flat compiled view; each carries its storage `collection`, `module`, `partId`, and `shared?`, `indexes?: [{id, key, fields, sparse?, invalid?, invalidReason?}]` |
-| PATCH | `…/types/:typeId/datasets/:defId` | `{set, unset}` | 204 | display leaves only; `400 dataset.immutable` |
-| DELETE | `…/types/:typeId/datasets/:defId` | — | 204 | |
-| POST | `…/types/:typeId/datasets/:defId/fields` | field def | 201 `{fieldDefId}` | never `required` |
-| PATCH | `…/types/:typeId/datasets/:defId/fields/:fieldId` | `{set, unset}` | 204 | `name`, `description`, `xFormat.*`; `400 dataset.immutable` |
-| DELETE | `…/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | a field a declared index names is `400 dataset.decl_invalid` |
-| POST | `…/types/:typeId/datasets/:defId/indexes` | `{key, fields, sparse?}` | 201 `{indexDefId}` | one to four fields; at most eight indexes per dataset; pinned; `400 dataset.decl_invalid`, `409 dataset.module_owned`, `404 sdk.not_found` |
-| DELETE | `…/types/:typeId/datasets/:defId/indexes/:indexId` | — | 204 | `404 sdk.not_found` |
+| GET | `/v1/spaces/:spaceId/types/:typeId/properties` | — | `{properties: [PropertyDef]}` | `404 type.not_found`, `410 object.deleted`; `200 []` means "no properties yet" |
+| POST | `/v1/spaces/:spaceId/types/:typeId/properties` | `{name?, description?, kind, xKey?, xFormat?, meta?, scope?}` | 201 `{propId}` | `kind` required and pinned (`string`, `number`, `boolean`, `array`, `object`, `datetime`); `xFormat` is the descriptor ([Types and properties](../database/types-and-properties.html)); `meta` takes only `index`; `400 property.format_invalid`, `409 property.xkey_conflict`, `400 type.registered` |
+| PATCH | `/v1/spaces/:spaceId/types/:typeId/properties/:propId` | `{set, unset}` | 204 | `name`, `description`, `xKey`, `meta.index`, `xFormat.*` leaves; `400 property.immutable`, `400 property.format_invalid`, `409 property.xkey_conflict`, `404 sdk.not_found` |
+| DELETE | `/v1/spaces/:spaceId/types/:typeId/properties/:propId` | — | 204 | tombstone; values not cleaned up |
+| PATCH | `/v1/spaces/:spaceId/types/:typeId` | `{name?, description?, iconCid?, layout?, hidden?, meta?}` | 204 | rendering slice, the hidden flag and the per-key meta bag (`null` unsets a key); `400 type.registered`, `404 type.not_found`, `410 object.deleted` |
+| GET | `/v1/spaces/:spaceId/types/:typeId/parts` | — | `{parts: [{id, key, name?, icon?, pos?, hidden?, ui?, uses?, datasets: [DatasetDef]}]}` | |
+| POST | `/v1/spaces/:spaceId/types/:typeId/parts` | `{key, name?, icon?, pos?, hidden?, ui?, uses?, datasets?: [dataset draft]}` | 201 `{partId}` | one change; `409 dataset.key_conflict`, `400 dataset.decl_invalid`, `400 dataset.module_unknown`, `400 dataset.module_reserved`, `409 dataset.module_owned` |
+| PATCH | `/v1/spaces/:spaceId/types/:typeId/parts/:partId` | `{set, unset}` | 204 | `name`, `icon`, `pos`, `hidden`, `ui`, `uses`; `400 dataset.immutable` |
+| DELETE | `/v1/spaces/:spaceId/types/:typeId/parts/:partId` | — | 204 | removes the part and its datasets |
+| POST | `/v1/spaces/:spaceId/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset without a key is `400 request.missing_field`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
+| GET | `/v1/spaces/:spaceId/types/:typeId/datasets` | — | `{datasets: [DatasetDef]}` | flat compiled view; each carries its storage `collection`, `module`, `partId`, and `shared?`, `indexes?: [{id, key, fields, sparse?, invalid?, invalidReason?}]` |
+| PATCH | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId` | `{set, unset}` | 204 | display leaves only; `400 dataset.immutable` |
+| DELETE | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId` | — | 204 | |
+| POST | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId/fields` | field def | 201 `{fieldDefId}` | never `required` |
+| PATCH | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId/fields/:fieldId` | `{set, unset}` | 204 | `name`, `description`, `xFormat.*`; `400 dataset.immutable` |
+| DELETE | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | a field a declared index names is `400 dataset.decl_invalid` |
+| POST | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId/indexes` | `{key, fields, sparse?}` | 201 `{indexDefId}` | one to four fields; at most eight indexes per dataset; pinned; `400 dataset.decl_invalid`, `409 dataset.module_owned`, `404 sdk.not_found` |
+| DELETE | `/v1/spaces/:spaceId/types/:typeId/datasets/:defId/indexes/:indexId` | — | 204 | `404 sdk.not_found` |
 | GET | `/v1/spaces/:spaceId/collections` | `includeHidden?` | `{collections}` | the meta row `collection` first, then the registered hidden `template`, `miniapp` and `bin`, then user collections |
 | POST | `/v1/spaces/:spaceId/collections` | `{name?, description?, iconCid?, xKey, parentId?, hidden?, meta?}` | 201 `{collectionId}` | the type body minus `layout` plus optional `parentId`; `400 type.xkey_required`, `409 type.xkey_conflict`, `400 collection.registered` (built-in `parentId`), `409 collection.cycle`, `400 collection.depth_exceeded` |
 | GET | `/v1/spaces/:spaceId/collections/:collectionId` | — | `CollectionInfo` | `404 collection.not_found`, `410 object.deleted`; `400 collection.not_a_collection` for a user type id |
-| PATCH | `…/collections/:collectionId` | `{name?, description?, iconCid?, parentId?, hidden?, meta?}` | 204 | `400 collection.registered` on a built-in (or built-in `parentId`), `409 collection.cycle`, `400 collection.depth_exceeded`, `404 collection.not_found`, `410 object.deleted` |
-| DELETE | `…/collections/:collectionId` | — | 204 | members keep its id; `400 collection.registered` (the meta row or a registered one), `400 collection.not_a_collection` (a user type), `404 collection.not_found`, `410 object.deleted`; `403 space.read_only`, `409 object.derived_undeletable` |
-| GET/POST/PATCH/DELETE | `…/collections/:collectionId/properties[/:propId]` | as the `…/types` twins | as the `…/types` twins | one property surface: same bodies, same codes; a column write on a built-in is `400 type.registered` |
+| PATCH | `/v1/spaces/:spaceId/collections/:collectionId` | `{name?, description?, iconCid?, parentId?, hidden?, meta?}` | 204 | `400 collection.registered` on a built-in (or built-in `parentId`), `409 collection.cycle`, `400 collection.depth_exceeded`, `404 collection.not_found`, `410 object.deleted` |
+| DELETE | `/v1/spaces/:spaceId/collections/:collectionId` | — | 204 | members keep its id; `400 collection.registered` (the meta row or a registered one), `400 collection.not_a_collection` (a user type), `404 collection.not_found`, `410 object.deleted`; `403 space.read_only`, `409 object.derived_undeletable` |
+| GET | `/v1/spaces/:spaceId/collections/:collectionId/properties` | — | `{properties: [PropertyDef]}` | same surface as `…/types/:typeId/properties` |
+| POST | `/v1/spaces/:spaceId/collections/:collectionId/properties` | `{name?, description?, kind, xKey?, xFormat?, meta?, scope?}` | 201 `{propId}` | same body and codes as `…/types`; a column write on a built-in is `400 type.registered` |
+| PATCH | `/v1/spaces/:spaceId/collections/:collectionId/properties/:propId` | `{set, unset}` | 204 | same body and codes as `…/types` |
+| DELETE | `/v1/spaces/:spaceId/collections/:collectionId/properties/:propId` | — | 204 | same behavior as `…/types` |
 | GET | `/v1/spaces/:spaceId/properties/:objectId` | — | `{record}` | raw `objects` row |
 | POST | `/v1/spaces/:spaceId/properties/:objectId/set/:ownerId` | `{patch: {propId: value}}` | write result | `ownerId` is the object's type, one of its collections, or a module namespace its type grants (`chat` for `chat.notifyMode`); routes by the props' declared scope; `400 property.format_violation`, `property.kind_mismatch`, `property.not_found`; `400 dataset.not_declared` for an owner the object does not have |
-| POST | `…/properties/:objectId/type/:typeId` | — | write result | `$set any.type`, replacing the previous one (no unset; a raw `$unset` is `400 membership.type_required`); checks both ids (`404 object.not_found`, `404 type.not_found` / `410 object.deleted` for the type, `400 type.not_a_type`); `400 type.reserved_carrier`; `400 membership.meta_type` for a meta id |
-| POST | `…/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$addToSet any.collections`; checks both ids (`404 object.not_found`, `404 collection.not_found` / `410 object.deleted` for the collection, `400 collection.not_a_collection`, `400 collection.limit_exceeded` above 64 direct collections); `collections/bin` also stamps `bin.movedAt` / `bin.movedBy` |
-| DELETE | `…/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$pull`; checks neither id (the repair path); values and records stay as orphan data; `collections/bin` clears the stamps |
+| POST | `/v1/spaces/:spaceId/properties/:objectId/type/:typeId` | — | write result | `$set any.type`, replacing the previous one (no unset; a raw `$unset` is `400 membership.type_required`); checks both ids (`404 object.not_found`, `404 type.not_found` / `410 object.deleted` for the type, `400 type.not_a_type`); `400 type.reserved_carrier`; `400 membership.meta_type` for a meta id |
+| POST | `/v1/spaces/:spaceId/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$addToSet any.collections`; checks both ids (`404 object.not_found`, `404 collection.not_found` / `410 object.deleted` for the collection, `400 collection.not_a_collection`, `400 collection.limit_exceeded` above 64 direct collections); `collections/bin` also stamps `bin.movedAt` / `bin.movedBy` |
+| DELETE | `/v1/spaces/:spaceId/properties/:objectId/collections/:collectionId` | — | write result | idempotent `$pull`; checks neither id (the repair path); values and records stay as orphan data; `collections/bin` clears the stamps |
 
 ```bash
 curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/types -H 'Content-Type: application/json' -d '{"name":"Book","xKey":"book"}'
@@ -286,13 +289,13 @@ Values are keyed by `propId`, never `xKey`. See [Types and properties](../databa
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| POST | `…/objects/:objectId/chat/messages` | `{text?, replyToMessageId?, agent?, attachments?, context?, control?}` | 201 write result | text required unless `attachments` or `control` is set (`400 chat.text_required`); text ≤ 32 KiB (`400 chat.text_too_long`); `400 chat.reply_id_invalid`, `chat.agent_invalid`, `chat.attachments_invalid`, `chat.context_invalid`, `chat.control_invalid` |
-| PATCH | `…/chat/messages/:msgId` | `{text, attachments?}` | write result | `attachments` replaces the whole map (`{}` clears, absent keeps); text may be empty only while an attachment stays (`400 chat.text_required`); `400 chat.attachments_invalid`, `403 chat.not_author`, `404 chat.not_found` |
-| DELETE | `…/chat/messages/:msgId` | — | write result | own only |
-| POST | `…/chat/messages/:msgId/reactions/:emoji` | — | write result | toggle; `400 chat.emoji_invalid` (empty or > 64 bytes) |
-| POST | `…/chat/read-all` | — | 204 | |
-| POST | `…/chat/messages/:msgId/read` | — | 204 | marks this and everything before it |
-| POST | `…/chat/messages/:msgId/reactions-read` | — | 204 | |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/chat/messages` | `{text?, replyToMessageId?, agent?, attachments?, context?, control?}` | 201 write result | text required unless `attachments` or `control` is set (`400 chat.text_required`); text ≤ 32 KiB (`400 chat.text_too_long`); `400 chat.reply_id_invalid`, `chat.agent_invalid`, `chat.attachments_invalid`, `chat.context_invalid`, `chat.control_invalid` |
+| PATCH | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId` | `{text, attachments?}` | write result | `attachments` replaces the whole map (`{}` clears, absent keeps); text may be empty only while an attachment stays (`400 chat.text_required`); `400 chat.attachments_invalid`, `403 chat.not_author`, `404 chat.not_found` |
+| DELETE | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId` | — | write result | own only |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/reactions/:emoji` | — | write result | toggle; `400 chat.emoji_invalid` (empty or > 64 bytes) |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/chat/read-all` | — | 204 | |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/read` | — | 204 | marks this and everything before it |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/reactions-read` | — | 204 | |
 
 Reads: `POST /v1/spaces/:spaceId/query` with `dataset: "chat_messages"`, `sort: ["-_ver.id", "-id"]`, a `limit`. See [Chat](../types/chat.html).
 
@@ -308,9 +311,9 @@ A change is `{objectId, dataset, recordIds, tags, changeId}`. The cursor is opaq
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| POST | `…/objects/:objectId/files` | raw body; `Content-Type`; `?name&variant&variantOf` | 201 `FileInfo` | body-limit exempt; `400 file.variant_invalid`; deleted object `410 object.deleted` |
-| POST | `…/objects/:objectId/files/query` | snapshot body | `{records, total?, hasNext?}` | cleartext payload rows; `404 file.not_found` before first attach |
-| POST | `…/objects/:objectId/files/query/subscribe` | snapshot body | SSE | |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/files` | raw body; `Content-Type`; `?name&variant&variantOf` | 201 `FileInfo` | body-limit exempt; `400 file.variant_invalid`; deleted object `410 object.deleted` |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/files/query` | snapshot body | `{records, total?, hasNext?}` | cleartext payload rows; `404 file.not_found` before first attach |
+| POST | `/v1/spaces/:spaceId/objects/:objectId/files/query/subscribe` | snapshot body | SSE | |
 | GET | `/v1/spaces/:spaceId/files` | `?objectId&limit` | `{files}` | |
 | GET | `/v1/spaces/:spaceId/files/stats` | — | durability counts | |
 | GET | `/v1/spaces/:spaceId/files/subscribe` | — | SSE `status` frames | local transitions only |
@@ -365,13 +368,15 @@ Permissions: `none`, `reader`, `guest`, `writer`, `admin`, `owner`. Member statu
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
 | GET | `/v1/spaces/:spaceId/sync-status` | — | `{spaceId, state, synced, total, networkPeers, localPeers, globalPeers, p2p, lastSyncedAt}` | `state`: `unknown\|offline\|syncing\|synced\|error` |
-| GET | `…/sync-status/objects/:objectId` | — | `{objectId, state, lastSyncAt}` | unknown full ids answer `state: "unknown"` |
-| GET | `…/sync-status/objects/:objectId/subscribe` | — | SSE `status` frames | |
+| GET | `/v1/spaces/:spaceId/sync-status/objects/:objectId` | — | `{objectId, state, lastSyncAt}` | unknown full ids answer `state: "unknown"` |
+| GET | `/v1/spaces/:spaceId/sync-status/objects/:objectId/subscribe` | — | SSE `status` frames | |
 | GET | `/v1/sync-status/subscribe` | — | SSE, every space | account-scoped |
-| GET | `…/sync-status/peers` | — | — | `501 sdk.not_implemented` |
+| GET | `/v1/spaces/:spaceId/sync-status/peers` | — | — | `501 sdk.not_implemented` |
 | GET | `/v1/spaces/:spaceId/debug` | — | per-peer headsync counters | diagnostic, unstable |
-| GET | `…/debug/objects/:objectId` | — | tree + sync snapshot | locks the tree; don't poll |
-| GET | `/v1/debug/p2p` | — | LAN discovery snapshot | |
+| GET | `/v1/spaces/:spaceId/debug/objects/:objectId` | — | tree + sync snapshot | locks the tree; don't poll |
+| GET | `/v1/debug/p2p` | — | LAN discovery + global P2P snapshot | diagnostic, unstable |
+| GET | `/v1/local-discovery` | — | `{enabled}` | works unauthorized; whether LAN mDNS announce/browse is on |
+| PUT | `/v1/local-discovery` | `{enabled}` | `{enabled}` | works unauthorized; switches LAN mDNS at runtime (managed: control token) |
 
 See [Sync status](../realtime/sync-status.html) and [Debugging](../operations/debugging.html).
 
