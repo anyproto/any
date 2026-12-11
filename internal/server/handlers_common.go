@@ -23,6 +23,7 @@ import (
 	"github.com/anyproto/any-sync-sdk/space"
 
 	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/errkind"
 )
 
 // handlerLog carries the raw errors behind sanitized 500 bodies —
@@ -480,7 +481,7 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.As(err, &pe) {
 		return filterParseError(c, pe, details)
 	}
-	handlerLog.Error("unclassified sdk error", zap.Error(err))
+	handlerLog.Error("unclassified sdk error", zap.Error(err), errkind.Field(err))
 	return writeError(c, http.StatusInternalServerError, "internal", "internal error", details)
 }
 

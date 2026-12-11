@@ -7,11 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
 
@@ -50,6 +54,12 @@ func TestFileErrorMapping(t *testing.T) {
 		{fmt.Errorf("files: offload X: %w", space.ErrFileNotBackedUp), http.StatusConflict, api.ErrFileNotDurable},
 		{fmt.Errorf("%w: network advertises no public read base", space.ErrFileNotAvailable), http.StatusConflict, api.ErrFileNotAvailable},
 		{space.ErrFileNotAvailable, http.StatusConflict, api.ErrFileNotAvailable},
+		// The public read cannot reach its host: the device is offline.
+		{fmt.Errorf("filefetch: %w: %w", space.ErrFileNotAvailable, &url.Error{Op: "Get", URL: "https://storage.example/blob/s/c",
+			Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "storage.example", IsNotFound: true}}}),
+			http.StatusConflict, api.ErrFileNotAvailable},
+		// A dial timeout matches context.DeadlineExceeded too.
+		{fmt.Errorf("network unreachable: %w: %w", space.ErrFileNotAvailable, context.DeadlineExceeded), http.StatusConflict, api.ErrFileNotAvailable},
 		{fmt.Errorf("files: variant original A: %w", space.ErrFileVariantInvalid), http.StatusBadRequest, api.ErrFileVariantInvalid},
 		{fmt.Errorf("files: attach to X: %w", space.ErrNotFound), http.StatusNotFound, api.ErrFileNotFound},
 		{fmt.Errorf("payloads: derive under X: %w", space.ErrObjectDeleted), http.StatusGone, codeObjectDeleted},
@@ -61,19 +71,15 @@ func TestFileErrorMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
-		if err := fileError(c, tc.err, nil); err != nil {
-			t.Fatalf("fileError returned %v", err)
-		}
+		require.NoError(t, fileError(c, tc.err, nil))
 		var env api.ErrorEnvelope
-		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
-			t.Fatalf("decode envelope: %v (%s)", err, rec.Body.String())
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env), rec.Body.String())
+		assert.Equal(t, tc.wantStatus, rec.Code, tc.err.Error())
+		assert.Equal(t, tc.wantCode, env.Error.Code, tc.err.Error())
+		if rec.Code == http.StatusInternalServerError {
+			assert.Equal(t, "internal error", env.Error.Message, "no SDK text on a 500")
 		}
-		if rec.Code != tc.wantStatus || env.Error.Code != tc.wantCode {
-			t.Errorf("fileError(%v) = %d %s, want %d %s", tc.err, rec.Code, env.Error.Code, tc.wantStatus, tc.wantCode)
-		}
-		if rec.Code == http.StatusInternalServerError && env.Error.Message != "internal error" {
-			t.Errorf("fileError(%v) leaks %q", tc.err, env.Error.Message)
-		}
+		assert.NotContains(t, env.Error.Message, "storage.example", "no transport text on the wire")
 	}
 }
 

@@ -107,6 +107,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `space.not_found` | 404 | unknown space id |
 | `space.not_accepted` | 409 | join pending approval; space not materialized |
+| `space.not_available` | 409 | the space is known but does not open on this device: its local storage fails to open, or its pull from the nodes fails (`details.spaceId`); not permanent — retry on a user action or a space-list update, not in a loop |
 | `space.deleted` | 409 | the row is a tombstone; a declined or withdrawn join is re-requestable via `POST /v1/spaces/join` |
 | `space.join_not_pending` | 409 | `POST …/acl/cancel-join` with nothing to withdraw: the row is not `joining`, or the owner already accepted (the row settles to `active` on its own) |
 | `space.derived_exists` | 409 | create with an `anySpaceType` the account's derived space serves, on a device that holds that space; `details.spaceId` names it |
@@ -227,7 +228,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `file.not_found` | 404 | unknown fileId/objectId, or files query before the first attach |
 | `file.not_durable` | 409 | offload refused: local bytes are the only copy |
-| `file.not_available` | 409 | content not local and not fetchable yet — retry |
+| `file.not_available` | 409 | content not local and not fetchable yet, or the network is unreachable — retry |
 | `file.variant_invalid` | 400 | variant/variantOf pairing broken |
 | `device.not_found` | 404 | peer id not in this device's registry (pruned, unknown, or not synced here yet) |
 | `device.app_not_installed` | 409 | `activate` for a device whose row doesn't carry the app |

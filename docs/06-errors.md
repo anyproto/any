@@ -51,6 +51,10 @@ authentication.
 
 Handler errors and recovered panics log at `error` on the server
 (panics with their stack). Clients receive the sanitized body only.
+An unclassified error and `space.not_available` also log `errorKind`: the
+error's types, sentinels and errno or SQLite codes, outermost first,
+joined by `/` (`space.ErrSpaceNotAvailable/sqlite:SQLITE_NOTADB`). It
+holds no error text, so it carries no paths or user data.
 
 ## Error code namespace
 
@@ -87,6 +91,7 @@ shutdown.not_managed             # 403 — standalone server refuses POST /v1/sh
 
 space.not_found                  # 404
 space.not_accepted               # 409 — join pending approval; space not materialized yet
+space.not_available              # 409 — the space is known but does not open on this device: its local storage fails to open, or its pull from the nodes fails (details.spaceId). Not permanent: retry on a user action or a space-list update, not in a loop
 space.deleted                    # 409 — space is deleted (row is a tombstone); 1-1s re-creatable via one-to-one start; a declined or withdrawn join re-requestable via POST /v1/spaces/join
 space.already_member             # 409 — POST /v1/spaces/join by an active member, or with a guest token for a space tracked outside guest mode
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
@@ -184,7 +189,7 @@ device.pruned                    # 409 — this device was pruned: PUT /me is ab
 
 file.not_found                   # 404 — unknown fileId / objectId, or files query before the first attach
 file.not_durable                 # 409 — offload refused: local bytes are the only copy (not backed up yet)
-file.not_available               # 409 — the first byte asked for is not local and not fetchable yet (no reachable peer holds it, and it is not durable yet or there is no public read base); retry after the row gains networkSign. Also an avatar download whose bytes the network cannot serve yet
+file.not_available               # 409 — the first byte asked for is not local and not fetchable yet (no reachable peer holds it, and it is not durable yet, there is no public read base, or the public read cannot reach its host or gets a 429 or 5xx); retry after the row gains networkSign, or once the network is back. Also an avatar download whose bytes the network cannot serve yet
 file.variant_invalid             # 400 — variant/variantOf pairing broken, or original on a different object
 
 history.version_not_found        # 404 — unknown version (ChangeId), or not in this object's DAG

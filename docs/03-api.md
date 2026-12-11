@@ -4684,13 +4684,15 @@ file (local-network or global p2p), otherwise (or when the peer fails)
 from the network's public read base; every fetched block persists, so
 repeated reads accrete toward a complete local copy. When the first
 byte of the requested range is not local and not fetchable from either
-source — no reachable peer holds it, and the file is not durable yet or
-the network advertises no public read base — the reply is
+source — no reachable peer holds it, and the file is not durable yet,
+the network advertises no public read base, or the public read cannot
+reach its host or gets a 429 or 5xx — the reply is
 `409 file.not_available`, never a 2xx with an empty body: a
 **retry-later resource state**, not a fault. A source lost after the first byte cuts the body
 (`docs/17-files.md` § Download semantics). The signal that the file
 became fetchable is the row's `networkSign` appearing (a row-update
-event on `…/files/query/subscribe`, or `durable: true` on a re-GET).
+event on `…/files/query/subscribe`, or `durable: true` on a re-GET);
+for a row that already has it, the network coming back.
 
 #### Payload-row query / subscribe
 

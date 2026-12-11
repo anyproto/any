@@ -13,6 +13,7 @@ import (
 	"github.com/anyproto/any-sync-sdk/space"
 
 	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/errkind"
 )
 
 func registerSpaceRoutes(g *echo.Group, d *deps) {
@@ -680,6 +681,17 @@ func oneToOneError(c echo.Context, err error, field string) error {
 // everything else. As the SDK grows more sentinels we should grow this
 // map (e.g. ErrSpaceExists → 409 space.exists).
 func spaceError(c echo.Context, err error, spaceID string) error {
+	// Before the context case: a dial timeout in the cause matches
+	// context.DeadlineExceeded too.
+	if errors.Is(err, space.ErrSpaceNotAvailable) && c.Request().Context().Err() == nil {
+		var details map[string]any
+		if spaceID != "" {
+			details = map[string]any{"spaceId": spaceID}
+		}
+		handlerLog.Warn("space not available", zap.String("spaceId", spaceID), zap.Error(err), errkind.Field(err))
+		return writeError(c, http.StatusConflict, "space.not_available",
+			"the space cannot be opened on this device", details)
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
@@ -736,7 +748,7 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 	if len(details) == 0 {
 		details = nil
 	}
-	handlerLog.Error("unclassified space error", zap.Error(err))
+	handlerLog.Error("unclassified space error", zap.Error(err), errkind.Field(err))
 	return writeError(c, http.StatusInternalServerError, "internal", "internal error", details)
 }
 
