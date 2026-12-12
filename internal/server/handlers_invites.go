@@ -23,6 +23,7 @@ import (
 //	@Failure	403		{object}	api.ErrorEnvelope	"acl.forbidden — only the space owner can make the space shareable"
 //	@Failure	409		{object}	api.ErrorEnvelope	"invite.duplicate — an invite already exists; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space"
 //	@Failure	500		{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/invites [post]
 func (d *deps) inviteCreate(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -136,6 +137,7 @@ func inviteInfoToAPI(spaceId string, inv space.InviteInfo) api.InviteInfo {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/invites/{recordId} [delete]
 func (d *deps) inviteRevoke(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -159,6 +161,7 @@ func (d *deps) inviteRevoke(c echo.Context) error {
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/invites [delete]
 func (d *deps) inviteRevokeAll(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -182,6 +185,7 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 //	@Failure	403		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space"
 //	@Failure	500		{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/guest-key [post]
 func (d *deps) guestKeyCreate(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -215,6 +219,7 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/guest-key [delete]
 func (d *deps) guestKeyRevoke(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -244,6 +249,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/join [post]
 func (d *deps) spaceJoin(c echo.Context) error {
 	req, ok := bindBodyStrict[api.SpaceJoinRequest](c, "")

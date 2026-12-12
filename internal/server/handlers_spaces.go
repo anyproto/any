@@ -444,6 +444,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Success	204
 // @Failure	409	{object}	api.ErrorEnvelope
 // @Failure	500	{object}	api.ErrorEnvelope
+// @Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 // @Router		/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")
@@ -681,23 +682,22 @@ func oneToOneError(c echo.Context, err error, field string) error {
 // everything else. As the SDK grows more sentinels we should grow this
 // map (e.g. ErrSpaceExists → 409 space.exists).
 func spaceError(c echo.Context, err error, spaceID string) error {
-	// Before the context case: a dial timeout in the cause matches
-	// context.DeadlineExceeded too.
-	if errors.Is(err, space.ErrSpaceNotAvailable) && c.Request().Context().Err() == nil {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
-		handlerLog.Warn("space not available", zap.String("spaceId", spaceID), zap.Error(err), errkind.Field(err))
-		return writeError(c, http.StatusConflict, "space.not_available",
-			"the space cannot be opened on this device", details)
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
-	}
 	var udet map[string]any
 	if spaceID != "" {
 		udet = map[string]any{"spaceId": spaceID}
+	}
+	// Before the context case: a dial timeout in the cause matches
+	// context.DeadlineExceeded too.
+	if errors.Is(err, space.ErrSpaceNotAvailable) && c.Request().Context().Err() == nil {
+		handlerLog.Warn("space not available", zap.String("spaceId", spaceID), zap.Error(err), errkind.Field(err))
+		return writeError(c, http.StatusConflict, "space.not_available",
+			"the space cannot be opened on this device", udet)
+	}
+	if networkUnavailable(c, err) {
+		return writeNetworkUnavailable(c, err, udet)
+	}
+	if requestCancelled(c, err) {
+		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
 	if resp, done := unsupportedError(c, err, udet); done {
 		return resp

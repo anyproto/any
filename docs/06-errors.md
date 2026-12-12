@@ -36,7 +36,7 @@ Every error response — regardless of status code — has the same body:
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
-| 503    | Request cancelled or the engine tearing down (`server.unavailable`); embedder unreachable (`index.embedder_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
+| 503    | Request cancelled or the engine tearing down (`server.unavailable`); the network could not be reached (`network.unavailable`, `account.network_unavailable`); embedder unreachable (`index.embedder_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
 No caller authentication in v1 (loopback is the trust boundary). The
@@ -102,7 +102,7 @@ space.derived_undeletable        # 409 — DELETE on a derived space; derived sp
 space.derived_unshareable        # 409 — invite create, guest key or direct add on a derived space; a derived space belongs to its account alone
 space.unsupported                # 405 — the route is not available on the tech space (allowed there: bundles, type reads and dataset declarations on bundle roots, records on bundle roots, GET space, sync-status, debug)
 
-members.not_found                # 404 — the member a members / ACL operation names is unknown (e.g. GET …/members/:identity)
+members.not_found                # 404 — the member a members / ACL operation names is unknown (e.g. GET …/members/:identity), or an ACL remove names an identity with no permissions (removed already, or a pending joiner, whose request is declined instead), or a permission change names an identity the ACL never held
 acl.forbidden                    # 403 — the ACL refuses the operation for this account's permissions, or the coordinator refuses it (make-shareable on invite create is owner-only)
 acl.limit_reached                # 409 — the coordinator refuses an ACL operation for the space owner's plan, whoever calls: the owner's shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key). One code for both limits; GET /v1/account/limits reads the shared-spaces limit
 acl.record_not_found             # 404 — the ACL record the operation names does not exist
@@ -267,6 +267,7 @@ sdk.store_corrupt                # 500 — the account's SDK store (sdk.db) has 
 
 storage.no_space                 # 507 — the device has no disk space left: POST /v1/auth could not create the account dir, write the device key or open a store; free space and retry
 
+network.unavailable              # 503 — the coordinator or the space's nodes could not be reached or did not complete the call: ACL operations, join, cancel join, and DELETE of a joining space. An ACL write cut mid-way may have landed: read the state before retrying it; a join and a cancel join are safe to retry
 server.unavailable               # 503 — request cancelled / engine tearing down
 server.internal                  # 500 — the embedded usecase catalog failed to compile (catalog routes, and every write the catalog handles gate: type and collection create, a bundle install, an xkey rename)
 internal                         # 500 — catch-all

@@ -23,6 +23,7 @@ import (
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of readers or writers for the space"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/accept [post]
 func (d *deps) aclAccept(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAcceptRequest](c, "")
@@ -58,6 +59,7 @@ func (d *deps) aclAccept(c echo.Context) error {
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/decline [post]
 func (d *deps) aclDecline(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLDeclineRequest](c, "")
@@ -86,8 +88,10 @@ func (d *deps) aclDecline(c echo.Context) error {
 //	@Param		body	body	api.ACLChangePermissionsRequest	true	"Permission changes"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — the ACL has no account for an identity"
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of readers or writers for the space"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/permissions [post]
 func (d *deps) aclChangePermissions(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLChangePermissionsRequest](c, "")
@@ -129,7 +133,9 @@ func (d *deps) aclChangePermissions(c echo.Context) error {
 //	@Param		body	body	api.ACLRemoveRequest	true	"Identities to remove"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — the ACL has no account for an identity"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/remove [post]
 func (d *deps) aclRemove(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLRemoveRequest](c, "")
@@ -160,6 +166,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; space.derived_unshareable — a derived space"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/add [post]
 func (d *deps) aclAdd(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAddRequest](c, "")
@@ -213,6 +220,7 @@ func (d *deps) aclAdd(c echo.Context) error {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/ownership [post]
 func (d *deps) aclOwnership(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLOwnershipRequest](c, "")
@@ -244,6 +252,7 @@ func (d *deps) aclOwnership(c echo.Context) error {
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/self-remove [post]
 func (d *deps) aclSelfRemove(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -274,6 +283,7 @@ func (d *deps) aclSelfRemove(c echo.Context) error {
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
 //	@Failure		409	{object}	api.ErrorEnvelope	"space.join_not_pending"
 //	@Failure		500	{object}	api.ErrorEnvelope
+//	@Failure		503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router			/spaces/{spaceId}/acl/cancel-join [post]
 func (d *deps) aclCancelJoin(c echo.Context) error {
 	id := c.Param("spaceId")
@@ -307,6 +317,7 @@ func (d *deps) aclCancelJoin(c echo.Context) error {
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/stop-sharing [post]
 func (d *deps) aclStopSharing(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)

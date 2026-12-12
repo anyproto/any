@@ -42,6 +42,7 @@ var sentinels = []sentinel{
 	{net.ErrClosed, "net.ErrClosed"},
 	{space.ErrSpaceNotAvailable, "space.ErrSpaceNotAvailable"},
 	{space.ErrFileNotAvailable, "space.ErrFileNotAvailable"},
+	{space.ErrNetworkUnavailable, "space.ErrNetworkUnavailable"},
 	{anystore.ErrDocNotFound, "anystore.ErrDocNotFound"},
 	{anystore.ErrCollectionNotFound, "anystore.ErrCollectionNotFound"},
 	{anystore.ErrIndexNotFound, "anystore.ErrIndexNotFound"},
