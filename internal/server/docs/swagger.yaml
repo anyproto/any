@@ -5910,6 +5910,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Delete a space
       tags:
       - spaces
@@ -6022,6 +6029,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Accept a join request
       tags:
       - acl
@@ -6068,6 +6082,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Add members directly (bypasses invite flow)
       tags:
       - acl
@@ -6108,6 +6129,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Cancel your pending join request
       tags:
       - acl
@@ -6152,6 +6180,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Decline a join request
       tags:
       - acl
@@ -6190,6 +6225,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Transfer ownership
       tags:
       - acl
@@ -6222,6 +6264,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: members.not_found — the ACL has no account for an identity
         "409":
           content:
             application/json:
@@ -6235,6 +6283,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Change member permissions (batch)
       tags:
       - acl
@@ -6267,12 +6322,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: members.not_found — the ACL has no account for an identity
         "500":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Remove members (rotates read key)
       tags:
       - acl
@@ -6294,6 +6362,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Remove yourself from a space
       tags:
       - acl
@@ -6315,6 +6390,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Stop sharing (removes all non-owners)
       tags:
       - acl
@@ -7799,6 +7881,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Revoke the space's guest key
       tags:
       - invites
@@ -7840,6 +7929,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Create (or return) the space's guest key — public read-only access
       tags:
       - invites
@@ -7937,6 +8033,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Revoke all invites
       tags:
       - invites
@@ -7999,6 +8102,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Create an invite
       tags:
       - invites
@@ -8032,6 +8142,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Revoke a single invite
       tags:
       - invites
@@ -11787,6 +11904,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: network.unavailable — the network could not be reached or did
+            not complete the call
       summary: Join a space via invite token
       tags:
       - spaces

@@ -42,7 +42,7 @@ Every error response from the any server — whatever the status code — has th
 | 500 | unexpected engine or server failure (`internal`); the stack goes to the server log only — plus the typed `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501 | route registered for an SDK surface that is not implemented yet |
 | 502 | the invite service is unreachable or answered unexpectedly (`access.unavailable`) |
-| 503 | not ready — request cancelled, shutting down, or the embedder is unreachable |
+| 503 | not ready — request cancelled, shutting down, the network or the embedder is unreachable |
 | 507 | the device has no disk space left (`storage.no_space`) |
 
 Panics are converted to `500 internal` with a generic message.
@@ -107,6 +107,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `space.not_found` | 404 | unknown space id |
 | `space.not_accepted` | 409 | join pending approval; space not materialized |
+| `space.not_available` | 409 | the space is known but does not open on this device: its local storage fails to open, or its pull from the nodes fails (`details.spaceId`); not permanent — retry on a user action or a space-list update, not in a loop |
 | `space.deleted` | 409 | the row is a tombstone; a declined or withdrawn join is re-requestable via `POST /v1/spaces/join` |
 | `space.join_not_pending` | 409 | `POST …/acl/cancel-join` with nothing to withdraw: the row is not `joining`, or the owner already accepted (the row settles to `active` on its own) |
 | `space.derived_exists` | 409 | create with an `anySpaceType` the account's derived space serves, on a device that holds that space; `details.spaceId` names it |
@@ -116,7 +117,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.already_member` | 409 | `POST /v1/spaces/join` by an active member, or with a guest token for a space this account tracks outside guest mode; `details.spaceId` names it |
 | `space.read_only` | 403 | a guest, a reader or a removed member tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
-| `members.not_found` | 404 | unknown member identity in this space |
+| `members.not_found` | 404 | unknown member identity in this space, an ACL remove of an identity with no permissions (removed already, or a pending joiner: decline its request instead), or a permission change for an identity the ACL never held |
 | `acl.forbidden` | 403 | the caller's role does not allow this ACL operation (minting an invite is owner-only) |
 | `acl.limit_reached` | 409 | the coordinator refuses for the space owner's plan: shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key) |
 | `acl.record_not_found` | 404 | the ACL record named (a join request) does not exist |
@@ -227,7 +228,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `file.not_found` | 404 | unknown fileId/objectId, or files query before the first attach |
 | `file.not_durable` | 409 | offload refused: local bytes are the only copy |
-| `file.not_available` | 409 | content not local and not fetchable yet — retry |
+| `file.not_available` | 409 | content not local and not fetchable yet, or the network is unreachable — retry |
 | `file.variant_invalid` | 400 | variant/variantOf pairing broken |
 | `device.not_found` | 404 | peer id not in this device's registry (pruned, unknown, or not synced here yet) |
 | `device.app_not_installed` | 409 | `activate` for a device whose row doesn't carry the app |
@@ -279,6 +280,7 @@ Panics are converted to `500 internal` with a generic message.
 | `sdk.crdt_version_newer` | 409 | data was written by a newer release: either the account's data version is ahead (`details.stored` > `details.supported`: booting refuses, a running server turns read-only account-wide; `GET /v1/health` → `crdtVersion`), or one space contains newer-version changes (`details.scope: "space"`, `details.spaceId`, `SpaceInfo.upgradeRequired: true`: only that space is read-only until upgraded) |
 | `sdk.store_corrupt` | 500 | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); booting it refuses and it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
 | `storage.no_space` | 507 | the device has no disk space left — `POST /v1/auth` could not create the account dir, write the device key or open a store; free space and retry |
+| `network.unavailable` | 503 | the network could not be reached or did not complete an ACL operation, a join, a cancel join or the delete of a joining space; an ACL write may have landed, so read the state before retrying it |
 | `server.unavailable` | 503 | request cancelled / server shutting down |
 | `server.internal` | 500 | the embedded usecase catalog failed to compile — on the catalog routes and on every write the catalog handles gate (type and collection create, a bundle install, an `xkey` rename) |
 | `internal` | 500 | catch-all |

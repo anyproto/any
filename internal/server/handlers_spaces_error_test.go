@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
 )
@@ -28,6 +31,10 @@ func TestSpaceError_Mapping(t *testing.T) {
 			"s1", space.ErrSpaceDeleted), http.StatusConflict, "space.deleted"},
 		{"unknown", fmt.Errorf("spaceimpl: %w %q",
 			space.ErrSpaceUnknown, "s1"), http.StatusNotFound, "space.not_found"},
+		{"unavailable", fmt.Errorf("%w: %w", space.ErrSpaceNotAvailable,
+			errors.New(`open "/private/var/s1.db": file is not a database`)), http.StatusConflict, "space.not_available"},
+		{"unavailable on a dial timeout", fmt.Errorf("%w: %w", space.ErrSpaceNotAvailable,
+			context.DeadlineExceeded), http.StatusConflict, "space.not_available"},
 		{"fallback", errors.New("boom"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tc := range cases {
@@ -35,15 +42,12 @@ func TestSpaceError_Mapping(t *testing.T) {
 			e := echo.New()
 			rec := httptest.NewRecorder()
 			c := e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)
-			if err := spaceError(c, tc.err, "s1"); err != nil {
-				t.Fatalf("spaceError returned %v", err)
-			}
-			if rec.Code != tc.wantHTTP {
-				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.wantHTTP, rec.Body.String())
-			}
-			if got := errEnvCode(t, rec.Body.Bytes()); got != tc.wantCode {
-				t.Errorf("code = %q, want %q", got, tc.wantCode)
-			}
+			require.NoError(t, spaceError(c, tc.err, "s1"))
+			require.Equal(t, tc.wantHTTP, rec.Code, rec.Body.String())
+			env := decodeErrEnvelope(t, rec.Body.Bytes())
+			assert.Equal(t, tc.wantCode, env.Code)
+			assert.Equal(t, "s1", env.Details["spaceId"])
+			assert.NotContains(t, rec.Body.String(), "/private/var", "no path on the wire")
 		})
 	}
 }

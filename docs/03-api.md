@@ -4684,13 +4684,15 @@ file (local-network or global p2p), otherwise (or when the peer fails)
 from the network's public read base; every fetched block persists, so
 repeated reads accrete toward a complete local copy. When the first
 byte of the requested range is not local and not fetchable from either
-source — no reachable peer holds it, and the file is not durable yet or
-the network advertises no public read base — the reply is
+source — no reachable peer holds it, and the file is not durable yet,
+the network advertises no public read base, or the public read cannot
+reach its host or gets a 429 or 5xx — the reply is
 `409 file.not_available`, never a 2xx with an empty body: a
 **retry-later resource state**, not a fault. A source lost after the first byte cuts the body
 (`docs/17-files.md` § Download semantics). The signal that the file
 became fetchable is the row's `networkSign` appearing (a row-update
-event on `…/files/query/subscribe`, or `durable: true` on a re-GET).
+event on `…/files/query/subscribe`, or `durable: true` on a re-GET);
+for a row that already has it, the network coming back.
 
 #### Payload-row query / subscribe
 
@@ -4930,14 +4932,21 @@ Bodies (every successful op returns `204 No Content`):
 required field or an empty batch is `400 request.missing_field`; an
 unknown permission string is `400 request.schema`. SDK refusals map to
 `403 acl.forbidden` (insufficient permissions),
-`404 acl.record_not_found` (no such ACL record) and
+`404 acl.record_not_found` (no such ACL record),
+`404 members.not_found` (a remove of an identity with no permissions:
+removed already, or a pending joiner, whose request is declined instead;
+a permission change for an identity the ACL never held) and
 `409 acl.limit_reached` (the owner's plan is at its limit of readers or
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
 the owner accepts. Every ACL write — these routes, the invite and
 guest-key writes, and `POST /v1/spaces/join` with a member invite —
 answers `409 acl.space_deleted` while the network holds the space as
-deleted or in pending deletion (§ Account → Deletion).
+deleted or in pending deletion (§ Account → Deletion), and
+`503 network.unavailable` when the coordinator or the space's nodes
+cannot be reached or do not complete the call. An ACL write cut mid-way
+may have landed: read the state before retrying it; a join and a
+cancel-join are safe to retry.
 
 `cancel-join` is the one ACL op that never resolves the space: a
 pending join is never materialized, so the server posts the withdrawal

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"strconv"
 
@@ -579,10 +580,15 @@ func (d *deps) resolveSpaceFile(c echo.Context) (space.Space, string, error, boo
 // Anything else falls through to sdkOpError.
 func fileError(c echo.Context, err error, details map[string]any) error {
 	switch {
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded),
-		c.Request().Context().Err() != nil:
+	case c.Request().Context().Err() != nil:
 		// The request itself was cancelled — a client abort mid-upload
 		// surfaces as a body read error, not as a context error.
+		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
+	case errors.Is(err, space.ErrFileNotAvailable):
+		// A retry-later state, not a fault. Before the context case: a
+		// dial timeout matches context.DeadlineExceeded too.
+		return writeError(c, http.StatusConflict, api.ErrFileNotAvailable, fileNotAvailableMessage(err), details)
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	case errors.Is(err, space.ErrObjectDeleted):
 		// Attach refuses a deleted owner before reading the body.
@@ -596,16 +602,19 @@ func fileError(c echo.Context, err error, details map[string]any) error {
 	case errors.Is(err, space.ErrFileNotBackedUp):
 		// Offload refused: the local bytes are the only copy.
 		return writeError(c, http.StatusConflict, api.ErrFileNotDurable, err.Error(), details)
-	case errors.Is(err, space.ErrFileNotAvailable):
-		// The receiver-side wait state: row synced, bytes not local, and
-		// the network can't serve them yet (not durable, or no public
-		// read base). A retry-later resource state, NOT a server fault —
-		// clients poll or wait for the row's networkSign update.
-		return writeError(c, http.StatusConflict, api.ErrFileNotAvailable, err.Error(), details)
 	case errors.Is(err, space.ErrFileVariantInvalid):
 		return writeError(c, http.StatusBadRequest, api.ErrFileVariantInvalid, err.Error(), details)
 	}
 	return sdkOpError(c, err, details)
+}
+
+// fileNotAvailableMessage is the SDK's text, unless the chain holds a
+// transport error, whose text names hosts and addresses.
+func fileNotAvailableMessage(err error) string {
+	if ne := net.Error(nil); errors.As(err, &ne) {
+		return "file content not available: the network is unreachable"
+	}
+	return err.Error()
 }
 
 func fileInfoToAPI(info space.FileInfo) api.FileInfo {

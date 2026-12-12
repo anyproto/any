@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -158,4 +160,53 @@ func TestOpError_InsufficientPermissions(t *testing.T) {
 			t.Errorf("%s: code = %q, want %s", name, got, tc.want)
 		}
 	}
+}
+
+// An unreachable network is a typed 503 on every mapper, ahead of the
+// context case its timeout cause matches, with no transport text. A dead
+// request is server.unavailable, whatever its error.
+func TestOpError_NetworkUnavailable(t *testing.T) {
+	e := echo.New()
+	for name, mapper := range map[string]func(echo.Context, error, map[string]any) error{
+		"sdkOpError": sdkOpError,
+		"aclOpError": aclOpError,
+		"spaceError": func(c echo.Context, err error, _ map[string]any) error { return spaceError(c, err, "s") },
+	} {
+		for cause, err := range map[string]error{
+			"unreachable": fmt.Errorf("%w: acl: make shareable: unable to connect to 192.0.2.7:443", space.ErrNetworkUnavailable),
+			"timeout":     fmt.Errorf("%w: %w", space.ErrNetworkUnavailable, context.DeadlineExceeded),
+		} {
+			rec := httptest.NewRecorder()
+			c := e.NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+			require.NoError(t, mapper(c, err, map[string]any{"spaceId": "s"}), name)
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, "%s %s", name, cause)
+			env := decodeErrEnvelope(t, rec.Body.Bytes())
+			assert.Equal(t, "network.unavailable", env.Code, "%s %s", name, cause)
+			assert.Equal(t, "s", env.Details["spaceId"], "%s %s", name, cause)
+			assert.NotContains(t, env.Message, "192.0.2.7", "%s %s", name, cause)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		for _, err := range []error{
+			fmt.Errorf("%w: unable to connect", space.ErrNetworkUnavailable),
+			errors.New("acl: make shareable: unable to connect"),
+		} {
+			rec := httptest.NewRecorder()
+			c := e.NewContext(httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), rec)
+			require.NoError(t, mapper(c, err, nil), name)
+			assert.Equal(t, "server.unavailable", errEnvCode(t, rec.Body.Bytes()), "%s: %v", name, err)
+		}
+	}
+}
+
+// A member the ACL no longer holds (a repeated remove whose first answer
+// was lost) is a 404 on the ACL routes, not a server fault.
+func TestAclOpError_MemberNotFound(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	err := fmt.Errorf("%w: no such account", space.ErrNotFound)
+	require.NoError(t, aclIdentityOpError(c, err, "identities", map[string]any{"spaceId": "s"}))
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	assert.Equal(t, "members.not_found", errEnvCode(t, rec.Body.Bytes()))
 }

@@ -105,6 +105,7 @@ any/
 │   │   └── web/          embedded debug harness served at /ui
 │   ├── config/           config file + env var loading, embedded nodeconf
 │   ├── embedded/         in-process server lifecycle for the mobile shims
+│   ├── errkind/          names an error's kind for logs, never its text
 │   ├── bundles/          bundle install / adopt / resolve engine
 │   ├── catalog/          usecase catalog (catalog.yml) loader + validator
 │   ├── chat/             `chat` module (chat_messages)
