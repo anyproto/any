@@ -240,6 +240,36 @@ func spaceNotPushedError(c echo.Context, details map[string]any) error {
 		"the space has not reached the network yet; retry once its first push has landed", details)
 }
 
+// resolveShareSpace is resolveSpace for invite create, direct add and
+// the guest key routes: a space that does not open answers by its row
+// (unopenedSpaceError).
+func (d *deps) resolveShareSpace(c echo.Context) (space.Space, error, bool) {
+	ctx, id := c.Request().Context(), c.Param("spaceId")
+	if id == "" {
+		return d.resolveSpace(c)
+	}
+	sp, err := d.sdk.Spaces().Get(ctx, id)
+	if err == nil {
+		return sp, nil, false
+	}
+	var row space.SpaceInfo
+	if errors.Is(err, space.ErrSpaceNotAvailable) {
+		row, _ = d.activeSpace(ctx, id)
+	}
+	return nil, unopenedSpaceError(c, err, id, row), true
+}
+
+// unopenedSpaceError maps the error of a space that did not open, row
+// being the account's row of it. A refused child is on no node, so a
+// device that does not store it cannot open it: the answer is the code
+// of the refusal on its row.
+func unopenedSpaceError(c echo.Context, err error, spaceId string, row space.SpaceInfo) error {
+	if errors.Is(err, space.ErrSpaceNotAvailable) && row.Status == space.StatusActive && row.Refusal != space.RefusalNone {
+		return unpushedSpaceError(c, row)
+	}
+	return spaceError(c, err, spaceId)
+}
+
 // derivedUnshareable refuses to share a derived space. Such a space
 // belongs to one account for good: the network admits no second
 // member, and words that refusal as a plan limit.

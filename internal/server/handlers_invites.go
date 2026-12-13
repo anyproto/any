@@ -28,7 +28,7 @@ import (
 //	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
 //	@Router			/spaces/{spaceId}/invites [post]
 func (d *deps) inviteCreate(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
@@ -184,14 +184,14 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 //	@Produce	json
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
-//	@Failure	403		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
+//	@Failure	403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
+//	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
 //	@Header		409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Failure	503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
 //	@Router		/spaces/{spaceId}/guest-key [post]
 func (d *deps) guestKeyCreate(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
@@ -221,13 +221,13 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
-//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller"
+//	@Failure	409	{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/guest-key [delete]
 func (d *deps) guestKeyRevoke(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}

@@ -104,7 +104,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/guest-key
 
 One guest identity per space, idempotent — repeated calls return the same token; owner only. Anyone holding the token joins through the regular `POST /v1/spaces/join`; the guest kind is encoded in the token and auto-detected. No join request, no approval, no per-user ACL entry: the join answers `201 SpaceInfo` (`202` while the space still loads in the background), the space loads read-only with `ownRole: "guest"`, and writes return `403 space.read_only`. An account that tracks the space outside guest mode gets `409 space.already_member`, or `202` with its `joining` row while its member request is pending.
 
-An organization and its [child spaces](child-spaces.html#no-guest-role) have no guest key: there the mint and the revoke answer `409 acl.no_guest_role`.
+An organization and its [child spaces](child-spaces.html#no-guest-role) have no guest key: there the mint and the revoke answer `409 acl.no_guest_role`. A [refused child](child-spaces.html#a-refused-child) answers it on a device that stores the child, and the code of its refusal on any other device.
 
 ```bash
 any invite guest-key        <spaceId>

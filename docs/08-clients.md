@@ -1230,7 +1230,9 @@ the deletion of its parent was pending stays refused after that
 deletion is taken back, until a retry.
 `503 network.unreachable` changed nothing. A refused child is on no
 node, so sharing it (invite, direct add) answers the refusal's code at
-once: clear the refusal first.
+once: clear the refusal first. A device of the account that does not
+store the child asks the nodes for it before it answers that code, and
+with no node in reach it answers only when the request ends.
 
 **Members.** Only a member of the parent becomes a member of a child. A
 direct add of an outsider, an accept of a joiner who left the parent

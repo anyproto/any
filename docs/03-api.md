@@ -1385,13 +1385,19 @@ coordinator's answer is on the row before the reply:
 
 A refused child is shared with nobody: no node holds it. On it
 `POST …/invites` and `POST …/acl/add` answer at once with the code of
-the recorded refusal, the one `retry-push` answers:
+the recorded refusal, the one `retry-push` answers, on every device of
+the account (the refusal is on the synced row; a device that does not
+store the child asks the nodes for it first, and with no node in reach
+it answers only when the request ends):
 `409 space.parent_not_available`, `409 space.parent_deleted`,
 `409 space.parent_invalid`, `403 space.parent_permission_denied`,
 `409 space.child_limit_reached`, or `409 acl.limit_reached` for
 `space_limit_reached`.
-`GET …/children` on it answers the same code. An add at `guest` answers
-`409 acl.no_guest_role` instead: that refusal comes first.
+`GET …/children` on it answers the same code, and so do the guest key
+routes (`POST` and `DELETE …/guest-key`) on a device that does not
+store the child. On a device that stores it, those routes and an add at
+`guest` answer `409 acl.no_guest_role` instead: that refusal comes
+first there.
 
 A refused child that is no longer wanted is removed with
 `DELETE /v1/spaces/:spaceId`.
@@ -1593,10 +1599,11 @@ member is a `reader`. In both types these calls answer
 | `POST …/acl/accept` | with `permission: "guest"` |
 
 The type of the space decides (`SpaceInfo.type`), for any caller and
-before its role is checked, and nothing is sent. A space of type
-`any.space` keeps its guest key and its guests. The coordinator
-enforces the same rule: it refuses an ACL record that makes an account
-a guest in the two types.
+before its role is checked, and nothing is sent. A refused child
+answers so on a device that stores it (**A refused child**, above). A
+space of type `any.space` keeps its guest key and its guests. The
+coordinator enforces the same rule: it refuses an ACL record that makes
+an account a guest in the two types.
 
 **Deleting.** `DELETE /v1/spaces/:spaceId` on a child deletes it on the
 network only for its owner; for any other member, the parent's owner
@@ -5498,7 +5505,8 @@ space loads read-only (`ownRole:"guest"`); writes return
 
 An organization and its child spaces have no guest key: on one the
 mint and the revoke answer `409 acl.no_guest_role`, whoever calls and
-whether or not the network holds the space (§ Child spaces).
+whether or not the network holds the space, on a device that stores it
+(§ Child spaces).
 
 `DELETE /v1/spaces/:spaceId/guest-key` revokes (`204`;
 `404 guest_key.not_found` when none is active): the guest identity is

@@ -1370,6 +1370,58 @@ func TestUnpushedSpaceError(t *testing.T) {
 	}
 }
 
+// Invite create, direct add and the guest key routes on a space this
+// device cannot open: a refused child, which no node holds, answers the
+// code of the refusal on its row. A row with no refusal, a row that is
+// not active and any other error of the open answer as the space mapper
+// does. The errors are shaped as the SDK returns them.
+func TestUnopenedSpaceError(t *testing.T) {
+	unavailable := fmt.Errorf("%w: %w", space.ErrSpaceNotAvailable,
+		fmt.Errorf("spaceimpl: load space %q: %w", "s1", errors.New("space is missing")))
+	row := func(st space.Status, r space.Refusal) space.SpaceInfo {
+		return space.SpaceInfo{Id: "s1", Status: st, Refusal: r}
+	}
+	for _, tc := range []struct {
+		refusal  space.Refusal
+		wantHTTP int
+		wantCode string
+	}{
+		{space.RefusalParentNotAvailable, http.StatusConflict, "space.parent_not_available"},
+		{space.RefusalParentDeleted, http.StatusConflict, "space.parent_deleted"},
+		{space.RefusalParentInvalid, http.StatusConflict, "space.parent_invalid"},
+		{space.RefusalParentPermissionDenied, http.StatusForbidden, "space.parent_permission_denied"},
+		{space.RefusalChildLimitReached, http.StatusConflict, "space.child_limit_reached"},
+		{space.RefusalSpaceLimitReached, http.StatusConflict, "acl.limit_reached"},
+	} {
+		code, env := mapError(t, func(c echo.Context) error {
+			return unopenedSpaceError(c, unavailable, "s1", row(space.StatusActive, tc.refusal))
+		})
+		assert.Equal(t, tc.wantHTTP, code, tc.refusal.String())
+		assert.Equal(t, tc.wantCode, env.Error.Code, tc.refusal.String())
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], tc.refusal.String())
+	}
+
+	refused := row(space.StatusActive, space.RefusalParentDeleted)
+	for _, tc := range []struct {
+		name string
+		err  error
+		row  space.SpaceInfo
+	}{
+		{"a row with no refusal", unavailable, row(space.StatusActive, space.RefusalNone)},
+		{"no row", unavailable, space.SpaceInfo{}},
+		{"a refused row that is not active", unavailable, row(space.StatusDeleted, space.RefusalParentDeleted)},
+		{"a request that ended during the open", fmt.Errorf("spaceimpl: load space %q: %w", "s1", context.Canceled), refused},
+		{"a deleted space", fmt.Errorf("spaceimpl: space %q: %w", "s1", space.ErrSpaceDeleted), refused},
+		{"a space the account does not hold", fmt.Errorf("spaceimpl: %w %q", space.ErrSpaceUnknown, "s1"), refused},
+	} {
+		wantHTTP, want := mapError(t, func(c echo.Context) error { return spaceError(c, tc.err, "s1") })
+		code, env := mapError(t, func(c echo.Context) error { return unopenedSpaceError(c, tc.err, "s1", tc.row) })
+		assert.Equal(t, wantHTTP, code, tc.name)
+		assert.Equal(t, want.Error.Code, env.Error.Code, tc.name)
+		assert.NotEqual(t, "space.parent_deleted", env.Error.Code, tc.name)
+	}
+}
+
 // A refusal for the account's permissions answers 403 acl.forbidden
 // from the SDK's sentinel, with the mapper's own message, and from the
 // text of the network's refusal, which arrives untyped.

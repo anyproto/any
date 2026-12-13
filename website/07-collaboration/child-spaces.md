@@ -145,7 +145,7 @@ any space retry-push $CHILD
 | `409 space.not_stored` | this device has no copy of the space; a device that holds it retries the push |
 | `400 request.invalid_field` | the id is not a space id |
 
-A refused child is shared with nobody: no node holds it. On it `POST …/invites` and `POST …/acl/add` answer at once with the code of the recorded refusal, the one `retry-push` answers: `409 acl.limit_reached` for `space_limit_reached`. `GET …/children` on it answers the same code. An add at `guest` answers `409 acl.no_guest_role` instead: that refusal comes first.
+A refused child is shared with nobody: no node holds it. On it `POST …/invites` and `POST …/acl/add` answer at once with the code of the recorded refusal, the one `retry-push` answers, on every device of the account (the refusal is on the synced row; a device that does not store the child asks the nodes for it first, and with no node in reach it answers only when the request ends): `409 acl.limit_reached` for `space_limit_reached`. `GET …/children` on it answers the same code, and so do the guest key routes (`POST` and `DELETE …/guest-key`) on a device that does not store the child. On a device that stores it, those routes and an add at `guest` answer `409 acl.no_guest_role` instead: that refusal comes first there.
 
 A refused child that is no longer wanted is removed with `DELETE /v1/spaces/:spaceId`.
 
@@ -181,7 +181,7 @@ An organization and its children have no guest role: no account is a guest in on
 | `POST …/acl/permissions` | when a change is to `guest`; no change of the batch is made |
 | `POST …/acl/accept` | with `permission: "guest"` |
 
-The type of the space decides (`SpaceInfo.type`), for any caller and before its role is checked, and nothing is sent to the network. A space of type `any.space` keeps its guest key and its guests.
+The type of the space decides (`SpaceInfo.type`), for any caller and before its role is checked, and nothing is sent to the network. A [refused child](#a-refused-child) answers so on a device that stores it. A space of type `any.space` keeps its guest key and its guests.
 
 The coordinator enforces the same rule: it refuses an ACL record that makes an account a guest in the two types.
 

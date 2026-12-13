@@ -199,7 +199,7 @@ func (d *deps) aclAdd(c echo.Context) error {
 			},
 		})
 	}
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}

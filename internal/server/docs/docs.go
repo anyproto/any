@@ -12036,7 +12036,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "Forbidden"
+                        "description": "acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
                     },
                     "404": {
                         "content": {
@@ -12056,7 +12056,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller"
+                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
                     },
                     "500": {
                         "content": {
@@ -12106,7 +12106,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "Forbidden"
+                        "description": "acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
                     },
                     "409": {
                         "content": {
@@ -12116,7 +12116,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again",
+                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
