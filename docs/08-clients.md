@@ -1168,8 +1168,23 @@ derived space is a tag its application chooses. A space list filtered
 on `type: "any.space"` shows neither organizations nor their children:
 name the three types in the filter,
 `{"type": {"$in": ["any.space", "any.organization", "any.organization.space"]}}`.
-A device on a release that does not know the two types lists and opens
-them as ordinary spaces and creates neither.
+The operator of a network switches organizations on with a
+child-spaces limit above zero, and only once its nodes do not accept
+protocol 13, the protocol a release that does not know the two types
+speaks: a device on such a release then syncs nothing through the
+network's nodes.
+
+Such a device still syncs directly with another device of its account,
+over the local network or p2p. With rows it gets that way, or got while
+the nodes still accepted it, it lists and opens organizations and their
+children as ordinary spaces and creates neither. It keeps neither
+`parentSpaceId` nor `refusal` of the rows it receives (an update of
+that device alone does not bring them back: `parentSpaceId` returns
+when the space is next opened on an updated device, `refusal` at the
+coordinator's next answer about that child, which a push from a device
+that holds it gets), and it can delete an organization with no answer
+from the coordinator (**Delete**, below). Every device of an account
+runs a release that knows organizations before the account uses them.
 
 **List** from two sides. A member reads the children it belongs to off
 its own space list, live, by `parentSpaceId`:

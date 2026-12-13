@@ -18,7 +18,9 @@ The type is in the signed, immutable [space header](../understanding/spaces-and-
 
 Only an organization has children. A space of type `any.space`, the tech space, a [one-to-one](one-to-one.html) space, a [derived space](derived-spaces.html) and a child have none: nesting has one level.
 
-A device on a release that does not know the two types lists, joins and opens an organization and its children as ordinary spaces, under these type strings. It creates neither.
+The operator of a network switches organizations on with a child-spaces limit above zero ([`childSpaces.limit`](#limits)), and only once its nodes do not accept protocol 13, the protocol a release that does not know the two types speaks. A device on such a release then syncs nothing through the network's nodes. The limit gates the children: the network accepts an organization itself whatever the limit.
+
+Devices of one account also sync directly, over the local network or p2p, whatever the nodes accept. A device on such a release that gets the rows that way, or got them while the nodes still accepted it, lists and opens an organization and its children as ordinary spaces and creates neither. It keeps neither `parentSpaceId` nor `refusal` of the rows it receives, and an update of that device alone does not bring them back: `parentSpaceId` returns when the space is next opened on an updated device, and `refusal` at the coordinator's next answer about that child, which a push from a device that holds it gets. It can also delete an organization with no answer from the coordinator ([Deleting](#deleting)). So every device of an account runs a release that knows organizations before the account uses them.
 
 ## Who can do what
 
@@ -179,7 +181,7 @@ An organization and its children have no guest role: no account is a guest in on
 
 The type of the space decides (`SpaceInfo.type`), for any caller and before its role is checked, and nothing is sent to the network. A space of type `any.space` keeps its guest key and its guests.
 
-The coordinator refuses an ACL record that makes an account a guest in the two types, so a device on a release that does not know them is refused by the network, and answers that refusal without this code.
+The coordinator enforces the same rule: it refuses an ACL record that makes an account a guest in the two types.
 
 ## Listing the children of a parent
 

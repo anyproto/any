@@ -1212,9 +1212,26 @@ space like `any.space`: objects, chats, files, members and invites work
 the same. Two things differ: it has children, and neither it nor a
 child has a guest role (**No guest role**, below).
 
-A device on a release that does not know the two types lists, joins and
-opens an organization and its children as ordinary spaces, under these
-type strings. It creates neither.
+The operator of a network switches organizations on with a
+child-spaces limit above zero (`childSpaces.limit` on
+`GET /v1/account/limits`), and only once its nodes do not accept
+protocol 13, the protocol a release that does not know the two types
+speaks. A device on such a release then syncs nothing through the
+network's nodes. The limit gates the children: the network accepts an
+organization itself whatever the limit.
+
+Devices of one account also sync directly, over the local network or
+p2p, whatever the nodes accept. A device on such a release that gets
+the rows that way, or got them while the nodes still accepted it, lists
+and opens an organization and its children as ordinary spaces and
+creates neither. It keeps neither `parentSpaceId` nor `refusal` of the
+rows it receives, and an update of that device alone does not bring
+them back: `parentSpaceId` returns when the space is next opened on an
+updated device, and `refusal` at the coordinator's next answer about
+that child, which a push from a device that holds it gets. It can also
+delete an organization with no answer from the coordinator
+(**Deleting**, below). So every device of an account runs a release
+that knows organizations before the account uses them.
 
 | Action | Who |
 |--------|-----|
@@ -1563,10 +1580,9 @@ member is a `reader`. In both types these calls answer
 
 The type of the space decides (`SpaceInfo.type`), for any caller and
 before its role is checked, and nothing is sent. A space of type
-`any.space` keeps its guest key and its guests. The coordinator refuses
-an ACL record that makes an account a guest in the two types, so a
-device on a release that does not know them is refused by the network,
-and answers that refusal without this code.
+`any.space` keeps its guest key and its guests. The coordinator
+enforces the same rule: it refuses an ACL record that makes an account
+a guest in the two types.
 
 **Deleting.** `DELETE /v1/spaces/:spaceId` on a child deletes it on the
 network only for its owner; for any other member, the parent's owner
