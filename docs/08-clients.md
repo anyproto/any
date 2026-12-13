@@ -1216,8 +1216,12 @@ node, so sharing it (invite, direct add) answers the refusal's code at
 once: clear the refusal first.
 
 **Members.** Only a member of the parent becomes a member of a child. A
-direct add, an accept or a join that would admit an outsider answers
-`409 acl.not_parent_member`: the account joins the parent first.
+direct add of an outsider, an accept of a joiner who left the parent
+and the join request of an outsider answer `409 acl.not_parent_member`:
+the account joins the parent first. The same calls answer
+`409 space.parent_not_available` while the parent's ACL is not on the
+network yet, which passes by itself, and `409 space.parent_deleted`
+when the parent is deleted or in deletion.
 
 An organization and its children have no guest role: on a space whose
 `type` is `any.organization` or `any.organization.space` the guest key

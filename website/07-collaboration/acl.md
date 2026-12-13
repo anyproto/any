@@ -96,7 +96,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/add \
 any acl add <spaceId> <identity>[,<identity>...] <permission>
 ```
 
-In a [child space](child-spaces.html) only members of the parent can be added: an account outside it refuses the whole batch with `409 acl.not_parent_member`, and so do an accept of a joiner who left the parent and an ownership change to a new owner who is not a member of the parent.
+In a [child space](child-spaces.html) only members of the parent can be added: an account outside it refuses the whole batch with `409 acl.not_parent_member`, and so do an accept of a joiner who left the parent and an ownership change to a new owner who is not a member of the parent. The three answer `409 space.parent_not_available` while the ACL of the parent is not on the network yet, which passes by itself, and `409 space.parent_deleted` when the parent is deleted or its deletion is under way.
 
 An organization and its child spaces have [no guest role](child-spaces.html#no-guest-role): an add, a permission change or an accept that names `guest` there answers `409 acl.no_guest_role`, for the whole batch.
 
