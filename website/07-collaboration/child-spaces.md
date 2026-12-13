@@ -373,6 +373,8 @@ The number of child spaces is a limit of the account that owns the parent. It is
 
 A child created past it is refused with `refusal: "child_limit_reached"`. The member who created the child cannot read the owner's limit: the refusal is what they see.
 
+A child's files and its member limits are charged to the owner of the child, as for any space; only the number of children is charged to the owner of the organization.
+
 ## Without the network
 
 | Call | Offline |

@@ -1249,7 +1249,9 @@ tech space, a one-to-one space, a derived space and a child have none:
 nesting has one level. The number of child spaces is a limit of the
 account that owns the parent, counted across all the organizations it
 owns, whoever creates the children (`childSpaces` on that account's
-`GET /v1/account/limits`).
+`GET /v1/account/limits`). A child's files and its member limits are
+charged to the owner of the child, as for any space; only the number of
+children is charged to the owner of the organization.
 
 **Creating a child.** `POST /v1/spaces` with `parentSpaceId`
 (`Service.CreateChild`) creates the space under that organization and
