@@ -15,8 +15,10 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/anyproto/any-sync/commonspace/object/acl/list"
 	"github.com/anyproto/any-sync/coordinator/coordinatorproto"
 	anynet "github.com/anyproto/any-sync/net"
 	"github.com/anyproto/any-sync/util/crypto"
@@ -1071,6 +1073,59 @@ func TestShareOpError_WaitAndNetwork(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A direct add that names a member is 409 acl.already_member, with no
+// Retry-After: the SDK refuses the whole batch, from this device's copy
+// of the ACL or on the network's refusal of a record that arrived
+// meanwhile. The errors are shaped as the SDK returns them.
+func TestShareOpError_AlreadyMember(t *testing.T) {
+	for name, err := range map[string]error{
+		"a member in this device's ACL":   fmt.Errorf("acl: AddAccounts: %w: %w", space.ErrAlreadyMember, list.ErrDuplicateAccounts),
+		"a member the network knows of":   fmt.Errorf("acl: AddAccounts: %w: %w", space.ErrAlreadyMember, fmt.Errorf("add accounts: %w", list.ErrDuplicateAccounts)),
+		"the sentinel with no cause":      fmt.Errorf("acl: AddAccounts: %w", space.ErrAlreadyMember),
+		"the sentinel under a publish op": fmt.Errorf("acl: publish: %w", fmt.Errorf("acl: AddAccounts: %w", space.ErrAlreadyMember)),
+	} {
+		rec, env := mapErrorReply(t, func(c echo.Context) error {
+			return shareOpError(c, err, "accounts", map[string]any{"spaceId": "s1"})
+		})
+		assert.Equal(t, http.StatusConflict, rec.Code, name)
+		assert.Equal(t, "acl.already_member", env.Error.Code, name)
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], name)
+		assert.Contains(t, env.Error.Message, "nobody of the batch is added", name)
+		assert.Empty(t, rec.Header().Get("Retry-After"), name)
+	}
+}
+
+// POST …/acl/add of a batch that names a member answers 409
+// acl.already_member with no network in reach: the check reads this
+// device's copy of the ACL before any request, and nobody of the batch
+// is added.
+func TestServer_ACLAdd_AlreadyMember(t *testing.T) {
+	_, e := newOfflineServer(t)
+	id := createSpace(t, e, "plain")
+	var acc api.AccountResponse
+	decodeGet(t, e, "/v1/account", &acc)
+	require.NotEmpty(t, acc.Id)
+
+	other := newIdentity(t)
+	for name, accounts := range map[string][]api.ACLAddAccount{
+		"the member alone":              {{Identity: acc.Id, Permission: api.SpacePermissionWriter}},
+		"the member after another":      {{Identity: other, Permission: api.SpacePermissionReader}, {Identity: acc.Id, Permission: api.SpacePermissionReader}},
+		"the member before another one": {{Identity: acc.Id, Permission: api.SpacePermissionReader}, {Identity: other, Permission: api.SpacePermissionReader}},
+	} {
+		body, err := json.Marshal(api.ACLAddRequest{Accounts: accounts})
+		require.NoError(t, err)
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+"/acl/add", string(body))
+		expectError(t, name, rec, http.StatusConflict, "acl.already_member")
+		assert.Empty(t, rec.Header().Get("Retry-After"), name)
+	}
+
+	// An add that names no member reaches the network, which is out of
+	// reach.
+	body, err := json.Marshal(api.ACLAddRequest{Accounts: []api.ACLAddAccount{{Identity: other, Permission: api.SpacePermissionReader}}})
+	require.NoError(t, err)
+	expectUnreachable(t, "an add of an account that is no member", id, doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+"/acl/add", string(body)))
 }
 
 // shareRoutes is the three routes that share the space id, with a body

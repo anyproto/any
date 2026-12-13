@@ -6467,7 +6467,8 @@ paths:
         It can outlast the caller''s own timeout: a client whose connection ended
         reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds
         only the accounts that list does not show. A batch that names an account that
-        is a member by then is refused, and nobody of it is added.'
+        holds a role in the space is 409 acl.already_member: nothing is sent, the
+        space is not shared by the call, and nobody of the batch is added.'
       parameters:
       - description: Space ID
         in: path
@@ -6507,7 +6508,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: acl.limit_reached — the owner's plan is at its limit of shared
+          description: acl.already_member — an account of the batch holds a role in
+            the space in this device's copy of the ACL, and nobody of the batch is
+            added; acl.limit_reached — the owner's plan is at its limit of shared
             spaces, or of readers or writers for the space; acl.not_parent_member
             — in a child space, an added account is not a member of the parent; acl.no_guest_role
             — an account added as guest in an organization or one of its child spaces,

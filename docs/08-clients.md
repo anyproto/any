@@ -1376,7 +1376,9 @@ repeated mint that answers `409 invite.duplicate` means the invite is
 there: read it on `GET …/invites`, and revoke it and mint again when
 its row carries no `inviteToken`. Before a repeated direct add, read
 `GET …/members` and add only the accounts it does not show: a batch
-that names a member is refused whole.
+that names a member answers `409 acl.already_member`, and nobody of it
+is added. That answer comes before any network request, so it is not a
+reason to wait: drop the members from the batch and send the rest.
 
 A child the coordinator refused answers neither code: the mint and the
 add answer the code of its refusal at once (§ 17), and waiting does not

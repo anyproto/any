@@ -211,6 +211,11 @@ func shareOpError(c echo.Context, err error, field string, details map[string]an
 		return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
 			"the network could not be reached", details)
 	}
+	// A direct add that names a member: the whole batch is refused.
+	if errors.Is(err, space.ErrAlreadyMember) {
+		return writeError(c, http.StatusConflict, "acl.already_member",
+			"an account of the batch is a member of the space already: nobody of the batch is added", details)
+	}
 	if field != "" {
 		return aclIdentityOpError(c, err, field, details)
 	}

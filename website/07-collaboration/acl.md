@@ -110,6 +110,14 @@ POST /v1/spaces/:spaceId/invite/decline           # 204 — synced sticky, non-t
 
 Accept flips the synced status to active on every device and loads the space; it is idempotent and overrides an earlier decline. Decline suppresses the invite account-wide but changes nothing on the ACL — the account remains a member until it self-removes.
 
+An add that names an account with a role in the space answers `409 acl.already_member`, for the whole batch:
+
+```json
+{"error": {"code": "acl.already_member", "message": "an account of the batch is a member of the space already: nobody of the batch is added", "details": {"spaceId": "bafyrei…"}}}
+```
+
+Nobody of the batch is added, no ACL record is sent, the space is not made shareable by the call and no member is notified again. The code covers the caller, a member, and an account whose direct-add invite is pending or declined: it is a member in the ACL from the add on. Take the accounts to add from [`GET …/members`](members-and-roles.html), and send the batch without the ones it shows. The check reads this device's copy of the ACL before any network request, so it answers with no network and for a space that is not pushed yet. An account another device added, whose record has not reached this device, is not caught by it: the network refuses that add as a record built on a stale ACL head, with another error, and the repeat answers `409 acl.already_member` once the record has arrived.
+
 | Status | Code | When |
 |--------|------|------|
 | 404 | `space.not_found` | unknown space id |

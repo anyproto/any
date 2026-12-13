@@ -806,7 +806,9 @@ the coordinator inbox (durable, retried): on their side the space shows
 up as an `invite_pending` row (`any invite pending`), which they resolve
 with `any invite accept` / `any invite decline`. Decline is synced +
 sticky account-wide but non-terminal — a later accept overrides it; the
-declined account stays on the ACL.
+declined account stays on the ACL. An add that names an account with a
+role in the space, a declined one included, fails with
+`acl.already_member`, and nobody of the batch is added.
 
 ### Sync status
 

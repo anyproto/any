@@ -47,7 +47,7 @@ Past the wait the call can outlast the caller: it runs to its end on the server,
 
 - the invite on `GET …/invites`, with its `inviteToken` on a device of the account that minted it;
 - the guest key by calling `POST …/guest-key` again, which answers the same token;
-- the added accounts on the members list (`GET …/members`). Read it before repeating a direct add, and add only the accounts it does not show: a batch that names an account that is a member by then is refused, and nobody of it is added.
+- the added accounts on the members list (`GET …/members`). Read it before repeating a direct add, and add only the accounts it does not show: a batch that names an account that is a member by then answers `409 acl.already_member`, and nobody of it is added.
 
 With no coordinator or node in reach the three answer `503 network.unreachable`, with no `Retry-After`: repeat the same call when the device is online again.
 

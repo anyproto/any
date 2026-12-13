@@ -5398,8 +5398,9 @@ the space keeps it:
   same token;
 - the added accounts on the members list (`GET …/members`). Read it
   before repeating a direct add, and add only the accounts it does not
-  show: a batch that names an account that is a member by then is
-  refused, and nobody of it is added.
+  show: a batch that names an account that is a member by then answers
+  `409 acl.already_member`, and nobody of it is added (§ ACL
+  operations).
 
 With no coordinator or node in reach the three answer
 `503 network.unreachable`.
@@ -5559,7 +5560,22 @@ an identity the ACL holds no account of) and
 `409 acl.limit_reached` (the owner's plan is at its limit of readers or
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
-the owner accepts. In a child space `add`, `accept` and `ownership`
+the owner accepts.
+
+An `add` that names an account with a role in the space is
+`409 acl.already_member`, for the whole batch: nobody of it is added,
+no ACL record is sent, the space is not made shareable by the call and
+no member is notified again. That is the caller, a member, and an
+account whose direct-add invite is pending or declined, which is a
+member in the ACL from the add on. The check reads this device's copy
+of the ACL before any network request: it answers with no network, for
+a space that is not pushed yet and on a child the coordinator refused.
+An account another device added, whose record has not reached this
+device, is not caught by it: the network refuses that add as a record
+built on a stale ACL head, with another error, and the repeat answers
+`409 acl.already_member` once the record has arrived.
+
+In a child space `add`, `accept` and `ownership`
 also answer `409 acl.not_parent_member` (§ Child spaces): an added
 account, a joiner or a new owner that is not a member of the parent. In
 an organization and in a child space `add`, `permissions` and `accept`
