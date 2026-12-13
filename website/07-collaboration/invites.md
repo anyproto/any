@@ -39,7 +39,7 @@ The mint, the guest key and a direct add need the space on the network. For a sp
 {"error": {"code": "space.not_pushed", "message": "the space has not reached the network yet; retry once its first push has landed", "details": {"spaceId": "bafyrei…"}}}
 ```
 
-The space is the account's own and reaches the network by itself: the server tries the push again every 30 seconds, the time `Retry-After` carries. Repeat the call after it.
+The space is the account's own and reaches the network by itself: the server tries the push again every 30 seconds, the time `Retry-After` carries. Wait that time and repeat the same call. The three share this condition, so another of them in its place answers the same code.
 
 The 20 seconds bound that wait and nothing after it, so `409 space.not_pushed` comes within the CLI's default request timeout of 30 seconds. Once the space is on the network the call runs to its end, whatever becomes of the request: a record that is published gets its key stored and its accounts notified. Each request that publishes has 30 seconds of its own. One the network does not answer in that time fails the call with `503 server.unavailable`, and a record that did land then stands without its key or its notifications: an invite with a token nobody holds, for which the next mint answers `409 invite.duplicate` until it is revoked, or an added account that is a member and was not notified.
 
@@ -49,7 +49,7 @@ Past the wait the call can outlast the caller: it runs to its end on the server,
 - the guest key by calling `POST …/guest-key` again, which answers the same token;
 - the added accounts on the members list (`GET …/members`). Read it before repeating a direct add, and add only the accounts it does not show: a batch that names an account that is a member by then is refused, and nobody of it is added.
 
-With no coordinator or node in reach the three answer `503 network.unreachable`.
+With no coordinator or node in reach the three answer `503 network.unreachable`, with no `Retry-After`: repeat the same call when the device is online again.
 
 A [child space](child-spaces.html#a-refused-child) the coordinator refused is not waited for: the mint and a direct add answer the code of its refusal.
 

@@ -1321,6 +1321,44 @@ waits, the parent is an active space on the network: only an account
 that is a writer or above in it and holds it as an active space creates
 children under it, and each new child is one more to delete first.
 
+## 18. Sharing a space: repeat the same call, after the time the reply gives
+
+Invite create (`POST …/invites`), the guest key (`POST …/guest-key`)
+and a direct add (`POST …/acl/add`) need the space on the network. Two
+of their answers mean "not yet", not "refused". Full contract:
+`03-api.md` § Invites.
+
+| Reply | Cause | The client |
+|-------|-------|------------|
+| `409 space.not_pushed`, header `Retry-After: 30` | the coordinator does not know the space yet: its first push has not landed within the call's 20 seconds | waits the seconds of `Retry-After`, then repeats the same call with the same body |
+| `503 network.unreachable`, no `Retry-After` | no coordinator or node could be reached | keeps the action, and repeats the same call when the device is online again |
+
+**`409 space.not_pushed`.** Nothing is shared and nothing is wrong: the
+space is the account's own, and the server pushes it again every 30
+seconds, the time the header carries. Show "the space is still reaching
+the network", not an error. Take the wait from the header: a webview
+origin reads it through CORS, and the Go client (`internal/client`)
+carries it as `ServerError.RetryAfter`. Repeat the call that was made.
+The three share this one condition, so another of them in its place
+answers the same code.
+
+**`503 network.unreachable`.** The reply has no time to wait for: the
+network is out of reach, at once or after the call's 20 seconds. Do not
+loop on it. Repeat the call when the device is online again: on the
+user's next try, or once the space's `sync-status` shows a sync node
+connected (`networkPeers` above zero).
+
+**A repeat is safe.** A repeated guest key answers the same token. A
+repeated mint that answers `409 invite.duplicate` means the invite is
+there: read it on `GET …/invites`, and revoke it and mint again when
+its row carries no `inviteToken`. Before a repeated direct add, read
+`GET …/members` and add only the accounts it does not show: a batch
+that names a member is refused whole.
+
+A child the coordinator refused answers neither code: the mint and the
+add answer the code of its refusal at once (§ 17), and waiting does not
+clear it.
+
 ## See also
 
 - `03-api.md` — endpoint catalog and request/response bodies.
