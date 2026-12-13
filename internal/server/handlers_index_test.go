@@ -1,11 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/anyproto/any-sync-sdk/space"
@@ -273,7 +274,7 @@ func TestIndexChunkers_FullFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChangedSince: %v", err)
 	}
-	if !sort.SliceIsSorted(changed, func(i, j int) bool { return changed[i].ApplySeq < changed[j].ApplySeq }) {
+	if !slices.IsSortedFunc(changed, func(a, b space.ObjectChange) int { return cmp.Compare(a.ApplySeq, b.ApplySeq) }) {
 		t.Errorf("ChangedSince not ascending")
 	}
 	ids := map[string]bool{}

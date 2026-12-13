@@ -500,3 +500,47 @@ func TestProjection_NoProjectionIsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestProjection_SetVerNodePreservedAsAtomicLeaf(t *testing.T) {
+	const setRec = `{
+	  "id": "rec-set",
+	  "_ver": {
+	    "id": "v1",
+	    "any": {
+	      "type": "v1",
+	      "collections": {".": "v2", "0123456789abcdef": "v3"}
+	    },
+	    "tags": {".": "v4", "fedcba9876543210": "v5"}
+	  },
+	  "any": {"type": "note", "collections": ["colA"]},
+	  "tags": [{"name": "go", "secret": "hidden"}]
+	}`
+
+	// Deeper element-wise include under a set field must keep the set _ver node intact.
+	inc := shape(t, recordShaper{proj: parseProj(t, `{"tags.name":1,"any.collections":1}`)}, setRec)
+	ver, _ := inc["_ver"].(map[string]any)
+	tagsVer, _ := ver["tags"].(map[string]any)
+	if tagsVer["."] != "v4" || tagsVer["fedcba9876543210"] != "v5" {
+		t.Errorf("expected set _ver.tags preserved verbatim, got %#v", ver["tags"])
+	}
+	anyVer, _ := ver["any"].(map[string]any)
+	collsVer, _ := anyVer["collections"].(map[string]any)
+	if collsVer["."] != "v2" || collsVer["0123456789abcdef"] != "v3" {
+		t.Errorf("expected set _ver.any.collections preserved verbatim, got %#v", anyVer["collections"])
+	}
+
+	// Sub-path exclusion under a set field carves the record element, not the set _ver node.
+	subExc := shape(t, recordShaper{proj: parseProj(t, `{"tags.secret":-1}`)}, setRec)
+	subVer, _ := subExc["_ver"].(map[string]any)
+	subTagsVer, _ := subVer["tags"].(map[string]any)
+	if subTagsVer["."] != "v4" || subTagsVer["fedcba9876543210"] != "v5" {
+		t.Errorf("sub-path exclude must not strip set _ver keys, got %#v", subVer["tags"])
+	}
+
+	// Excluding the set field itself removes its _ver entry.
+	fullExc := shape(t, recordShaper{proj: parseProj(t, `{"tags":-1}`)}, setRec)
+	fullVer, _ := fullExc["_ver"].(map[string]any)
+	if _, ok := fullVer["tags"]; ok {
+		t.Errorf("excluding set field must remove _ver.tags, got %#v", fullVer["tags"])
+	}
+}

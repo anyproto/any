@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/anyproto/any-store/v2/anyenc"
@@ -70,7 +70,7 @@ func TestParseSchemaDatasets(t *testing.T) {
 	}
 	// No-x-search, malformed and invalid-scope docs land in the
 	// always-evicted set.
-	sort.Strings(unsearchable)
+	slices.Sort(unsearchable)
 	wantNames := []string{"badscope", "badtext", "broken", "plain"}
 	if !reflect.DeepEqual(unsearchable, wantNames) {
 		t.Errorf("unsearchable = %v, want %v", unsearchable, wantNames)
@@ -249,7 +249,7 @@ func TestParseSchemaDatasets_LinkFields(t *testing.T) {
 	c := NewSchemaChunker(DatasetProp, DatasetSchemaVirtual)
 	sp := fakeDatasetsSpace{id: "sp1", datasets: list}
 	text := c.EvictText(context.Background(), sp, map[string]bool{"t1": true, "t2": true})
-	sort.Strings(text)
+	slices.Sort(text)
 	if !reflect.DeepEqual(text, []string{"cleared", "linkonly"}) {
 		t.Errorf("EvictText = %v, want the two link-only datasets", text)
 	}
@@ -260,7 +260,7 @@ func TestParseSchemaDatasets_LinkFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(evict)
+	slices.Sort(evict)
 	if !reflect.DeepEqual(evict, []string{"cleared", "nothing"}) {
 		t.Errorf("EvictDatasets = %v, want the detached and the empty one", evict)
 	}

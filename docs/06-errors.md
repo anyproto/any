@@ -69,7 +69,7 @@ request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
 auth.required                    # 401 — server unauthorized; POST /v1/auth first
-auth.login_pending               # 503 — a login waits for the account's first sync; poll GET /v1/auth
+auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait=<revision>
 auth.already_authorized          # 409 — `{}` while an account runs (a fresh account is never minted in place), or DELETE /v1/auth/login on an open account
 auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; login.json unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed
 auth.not_managed                 # 403 — standalone server: a different account on POST, or DELETE (switching = restart)
@@ -88,10 +88,10 @@ shutdown.not_managed             # 403 — standalone server refuses POST /v1/sh
 space.not_found                  # 404 — the account has no such space; on GET …/children and the /v1/children/:childId routes, which ask the network: the coordinator does not know the space. GET …/children answers space.not_pushed instead for a space the account holds as active; the /v1/children/:childId routes answer space.not_found for the account's own child that has not reached the network yet too
 space.not_accepted               # 409 — join pending approval; space not materialized yet
 space.deleted                    # 409 — space is deleted (row is a tombstone); 1-1s re-creatable via one-to-one start; a declined or withdrawn join re-requestable via POST /v1/spaces/join; on GET …/children and on the members and acl routes under /v1/children/:childId: the coordinator holds the space as deleted or in deletion
-space.already_member             # 409 — POST /v1/spaces/join for a space this account already tracks as a member
+space.already_member             # 409 — POST /v1/spaces/join by an active member, or with a guest token for a space tracked outside guest mode
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
-space.read_only                  # 403 — synced write into a space this account cannot write (guest access or reader role)
+space.read_only                  # 403 — synced write into a space this account cannot write (guest access, reader role, or removed from the space)
 space.derived_exists             # 409 — POST /v1/spaces with an anySpaceType the account's derived space serves, on a device that holds that space; details.spaceId names it
 space.derived_undeletable        # 409 — DELETE on a derived space; derived spaces are permanent
 space.derived_unshareable        # 409 — invite create, guest key or direct add on a derived space; a derived space belongs to its account alone
@@ -116,7 +116,7 @@ acl.space_deleted                # 409 — the network refuses an ACL change for
 invite.invalid                   # 400 — invite token malformed or not decodable as an invite
 invite.duplicate                 # 409 — POST …/invites while this device's copy of the ACL holds the space's invite, whoever minted it: a space holds one, and a mint replaces nothing — revoke it to mint another. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: repeated once the device has that invite, it answers this code
 invite.not_found                 # 404 — GET …/invites/:recordId for an unknown record
-invite.revoked                   # 410 — POST /v1/spaces/join with an invite the space's ACL no longer holds: revoked, replaced or never minted
+invite.revoked                   # 410 — POST /v1/spaces/join by a non-member with an invite the space's ACL no longer holds: revoked, replaced or never minted
 guest_key.not_found              # 404 — revoke with no active guest key
 identity.not_found               # 404 — GET /v1/identities/:identity for an identity not in the directory
 identity.icon_not_found          # 404 — GET /v1/identities/:identity/icon: identity unknown, its resolved profile names no usable avatar, or the avatar is over the size cap and refused unread
@@ -165,17 +165,20 @@ filter.unknown_operator          # 400 — filter names an operator outside the 
 filter.invalid                   # 400 — any other filter-grammar violation (wrong operand type, malformed $and/$or array, bad $regex, …); message carries the parser's path + reason (details.path, details.operator). Filters parse at the request boundary, so these never surface mid-subscribe. Both codes also answer a bad `filter` on POST /v1/spaces/:id/search
 
 type.not_found                   # 404 — unknown typeId on GET/DELETE …/types/:typeId, GET …/types/:typeId/properties (existence-checked: a real type with no properties answers 200 [], an unknown id never does) POST …/properties/:objectId/type/:typeId, POST …/objects and POST …/bundles/:bundleId/children (`type` names a type the space does not have); 400 when a bundle ensure's rootType does — an unknown rootProperties owner is collection.not_found
-membership.wrong_slot            # 400 — a write put a known collection id in any.type or a known type id in any.collections through a raw route (POST …/modify on the objects row, a bundle child); the membership routes and POST …/objects answer type.not_a_type / collection.not_a_collection instead
+membership.wrong_slot            # 400 — a write put a known collection id in any.type or a known type id in any.directCollections through a raw route (POST …/modify on the objects row, a bundle child); the membership routes and POST …/objects answer type.not_a_type / collection.not_a_collection instead
 membership.type_required         # 400 — a raw write cleared any.type; every object has exactly one type (POST …/objects without `type` and a bare bundle body without `rootType` answer request.missing_field)
-membership.meta_type             # 400 — a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as any.type: on create, retype, a raw write, a bundle root or a bundle child; also POST …/objects whose `from` names a definition's own row (a type's or a collection's, the general chat root included)
+membership.meta_type             # 400 — a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as any.type: on create, retype, a raw write, a bundle root or a bundle child; also `collection.parentId` (on collection create, PATCH, properties set, or modify), or POST …/objects whose `from` names a definition's own row (a type's or a collection's, the general chat root included)
 type.not_a_type                  # 400 — a …/types route, or POST …/properties/:objectId/type/:typeId, names a user COLLECTION (details.collectionId): use the …/collections routes, or file the object with POST …/properties/:objectId/collections/:collectionId. A registered collection's id (miniapp, bin, template) has no type row at all and answers type.not_found
 type.xkey_required               # 400 — a type or a collection created without an xKey (both need a stable handle)
 type.reserved_carrier            # 400 — object create `type`, POST …/properties/:objectId/type/:typeId, a bundle's rootType or a bundle child's type, or an `any.type` op through …/modify names a type whose part declares a reserved module: that type is carried only by its own root (details.typeId)
 type.xkey_conflict               # 409 — the xKey is already a handle in this space, on EITHER surface: a type's xKey or id (details.xKey, details.existingTypeId), or a collection's (details.xKey, details.existingCollectionId) — a collection never takes a type's handle and vice versa; on POST …/types, POST …/collections, a POST …/bundles install or adopt and an xkey change through POST …/properties/:id/set/type|collection also a handle the usecase catalog declares that the writer is not a catalog bundle declaring (not in the tech space) (details.xKey, details.catalogBundleId, details.usecase, details.spaceId); also raised by POST …/bundles and POST /v1/catalog/:usecaseId/setup when an install's xKey is already held — install path only, never on adopt (details.existingTypeId or details.existingCollectionId by the holder's surface; details.bundleId; a setup adds details.usecase, details.usecaseId)
 type.registered                  # 400 — add/patch/remove a property, part or dataset, or PATCH or DELETE the type itself, on a built-in or registered type; also a column write on a registered built-in collection (declarations are static)
-collection.not_found             # 404 — unknown collectionId on GET/PATCH/DELETE …/collections/:collectionId, GET …/collections/:collectionId/properties and POST …/properties/:objectId/collections/:collectionId; 400 when a bundle ensure's rootCollections names a collection the space does not have
-collection.not_a_collection      # 400 — a …/collections route, or POST …/properties/:objectId/collections/:collectionId, names a user TYPE (details.typeId): use the …/types routes, or set it with POST …/properties/:objectId/type/:typeId. A registered type's id (page, dataview) answers collection.not_found
-collection.registered            # 400 — PATCH the metadata of a registered built-in collection (miniapp, bin, template), or DELETE it or the meta row `collection`: it is statically declared (a column write on one is type.registered)
+collection.not_found             # 404 — unknown collectionId on GET/PATCH/DELETE …/collections/:collectionId, GET …/collections/:collectionId/properties, `collection.parentId` (on collection create, PATCH, properties set, or modify), and POST …/properties/:objectId/collections/:collectionId; 400 when a bundle ensure's rootCollections names a collection the space does not have
+collection.not_a_collection      # 400 — a …/collections route (including `collection.parentId` on create, PATCH, properties set, or modify), or POST …/properties/:objectId/collections/:collectionId, names a user TYPE: use the …/types routes, or set it with POST …/properties/:objectId/type/:typeId. A registered type's id (page, dataview) answers collection.not_found
+collection.registered            # 400 — PATCH the metadata of a registered built-in collection (miniapp, bin, template), DELETE it or the meta row `collection`, or set one as `parentId` on a collection: it is statically declared (a column write on one is type.registered)
+collection.cycle                 # 409 — `collection.parentId` (on collection create, PATCH, properties set, or modify) introduces a cycle in the collection hierarchy
+collection.depth_exceeded        # 400 — `collection.parentId` (on collection create, PATCH, properties set, or modify) exceeds the 16-ancestor depth cap
+collection.limit_exceeded        # 400 — an object membership write (object create, attach collection, bundle rootCollections, or modify on `any.directCollections`) exceeds the 64-direct-collection cap
 template.type_mismatch           # 400 — POST …/objects with `from` and a `type` that is not the source's type (details.from, details.type): a copy keeps the source's type; omit `type`
 template.record_refused          # 409 — POST …/objects with `from`: a record of the source no longer passes its dataset's create rules (a required field unset since), or a handler rejects it at apply (details.from); the half copy is deleted — repair the source
 property.not_found               # 400 — a value write names a property the owner — the object's type or one of its collections — does not declare
@@ -199,7 +202,7 @@ history.version_not_found        # 404 — unknown version (ChangeId), or not in
 history.view_too_large           # 413 — materializing that version blew the SDK's view bound; narrow with dataset/recordId
 history.truncated                # 404 — the causal past needed is not on this device (reserved; the SDK keeps full history)
 
-chat.text_required               # 400 — send with no text, attachments or control; edit with empty text
+chat.text_required               # 400 — send with no text, attachments or control; edit without `text`, or leaving neither text nor attachments
 chat.text_too_long               # 400 — text over the byte cap (details.max_bytes, details.got_bytes)
 chat.reply_id_invalid            # 400 — replyToMessageId too long
 chat.agent_invalid               # 400 — malformed agent group
@@ -265,7 +268,7 @@ search.bad_scope                 # 400 — scope not a valid slug ([a-z0-9_-], m
 
 sdk.not_implemented              # 501 — GET …/sync-status/peers
 sdk.not_found                    # 404 — the SDK reports no such target (object, type, property, part or dataset definition)
-sdk.crdt_version_newer           # 409 — the account's data was written by a newer release (details.stored > details.supported): POST /v1/auth refuses to boot it; a running server whose account is raised by another device turns read-only — every synced write answers this until the server is upgraded (GET /v1/health.crdtVersion)
+sdk.crdt_version_newer           # 409 — data was written by a newer release: either the account's tech space carries details.stored > details.supported (POST /v1/auth refuses to boot; a running server turns read-only account-wide, GET /v1/health.crdtVersion), or one space carries newer-version changes (details.scope == "space", details.spaceId; SpaceInfo.upgradeRequired == true, only that space refuses synced writes until upgraded)
 sdk.store_corrupt                # 500 — the account's SDK store (sdk.db) has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read): POST /v1/auth refuses to boot it; never repaired in place — remove sdk.db and the files named after it from the account's sdk dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in sdk.db is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone)
 
 storage.no_space                 # 507 — the device has no disk space left: POST /v1/auth could not create the account dir, write the device key or open a store; free space and retry

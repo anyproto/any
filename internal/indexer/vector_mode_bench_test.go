@@ -1,13 +1,14 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,7 +133,7 @@ func exactTopKIdx(q []float32, vecs [][]float32, k int) map[string]bool {
 		}
 		scored[i] = sc{i, dot}
 	}
-	sort.Slice(scored, func(a, b int) bool { return scored[a].s > scored[b].s })
+	slices.SortFunc(scored, func(a, b sc) int { return cmp.Compare(b.s, a.s) })
 	out := make(map[string]bool, k)
 	for i := 0; i < k && i < len(scored); i++ {
 		out[fmt.Sprintf("r%d", scored[i].i)] = true

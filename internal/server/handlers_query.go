@@ -69,7 +69,7 @@ func (d *deps) spaceQuery(c echo.Context) error {
 	}
 	details := map[string]any{"spaceId": sp.Id(), "objectId": pq.objectId, "dataset": pq.dataset}
 	if pq.includeDeleted {
-		return d.spaceQueryWithDeleted(c, pq, details)
+		return d.spaceQueryWithDeleted(c, sp, pq, details)
 	}
 	res, err := pq.q.Snapshot(c.Request().Context(), pq.opts)
 	if err != nil {
@@ -86,7 +86,7 @@ func (d *deps) spaceQuery(c echo.Context) error {
 // shares the filter / sort / limit / offset build with Snapshot. The
 // reply keeps the snapshot shape; `total` here is the full match
 // count, not the page-bounded one Snapshot reports.
-func (d *deps) spaceQueryWithDeleted(c echo.Context, pq perObjectQuery, details map[string]any) error {
+func (d *deps) spaceQueryWithDeleted(c echo.Context, sp space.Space, pq perObjectQuery, details map[string]any) error {
 	ctx := c.Request().Context()
 	q := pq.q.Projection(space.ProjectionOpts{IncludeDeleted: true})
 	fa := getFastjsonArena()
@@ -114,6 +114,9 @@ func (d *deps) spaceQueryWithDeleted(c echo.Context, pq perObjectQuery, details 
 		return sdkOpError(c, err, details)
 	}
 	out := api.QueryResponse{Records: records}
+	if epoch, gErr := sp.Changes().Generation(ctx); gErr == nil {
+		out.StoreEpoch = epoch
+	}
 	if pq.opts.IncludeTotal {
 		total, err := q.Count(ctx)
 		if err != nil {
@@ -432,7 +435,10 @@ func applyQueryParams(root *fastjson.Value, q space.Query, keys []any) (space.Qu
 // record fields withheld from the wire (key material on tech-space
 // rows — see spaceListStrippedFields).
 func writeQueryResponse(c echo.Context, res *space.QueryResult, includeTotal bool, shaper recordShaper) error {
-	out := api.QueryResponse{Records: shapeRecords(res.Initial, shaper)}
+	out := api.QueryResponse{
+		Records:    shapeRecords(res.Initial, shaper),
+		StoreEpoch: res.StoreEpoch,
+	}
 	if includeTotal {
 		t := res.Total
 		out.Total = &t

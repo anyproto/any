@@ -270,7 +270,8 @@ restart.
   `DELETE /v1/account/deletion` (§ Account → Deletion) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
-  itself returns at once; poll `GET /v1/auth`. With no network the
+  itself returns at once; follow the wait with `GET /v1/auth?wait=<revision>`
+  (below). With no network the
   wait does not end, and it survives a restart: a login cut off before
   its first sync waits again on the next start. Once the sync has
   happened the account dir records it, and every later start is
@@ -294,7 +295,8 @@ a managed one allows.
 
 ```json
 // GET /v1/auth
-{ "authorized": true, "accountId": "A8g1…",
+{ "revision": "…",                           // opaque — see ?wait below
+  "authorized": true, "accountId": "A8g1…",
   "mode": "standalone",                       // or "managed" — informative only
   "capabilities": {                           // branch on THESE, never on mode
     "deauthorize":   false,                   // DELETE /v1/auth accepted
@@ -307,7 +309,7 @@ a managed one allows.
 
 ```json
 // GET /v1/auth while a login waits for its first sync
-{ "authorized": false,
+{ "revision": "…", "authorized": false,
   "login": { "accountId": "A8g1…",
              "sync": "offline",                // the tech space: offline | syncing | synced | unknown | error
              "networkPeers": 0,                // sync nodes connected
@@ -319,8 +321,20 @@ a managed one allows.
 `login.sync: "offline"` means nothing the tech space could sync from is
 connected, so the wait cannot end yet. `login.deletion` is the
 account's deletion state on the network (§ Account → Deletion), present
-once the network has answered. `GET /v1/health` carries the same
+once the network has answered and refreshed when the state or its date
+changes. `GET /v1/health` carries the same
 `login` object, with an empty `account`.
+
+**`GET /v1/auth?wait=<revision>` is the long-poll.** `revision` moves
+whenever `authorized`, `accountId` or `login` changes, and with the
+server's own changes to `accounts`, not with a wallet another process
+writes. The call answers as soon as the revision differs from
+`wait` — at once for a revision the server does not hold, a restarted
+server's included — and otherwise after 25 s with the same reply. To
+follow a login, read `GET /v1/auth`, then repeat
+`GET /v1/auth?wait=<revision of the last reply>` with a read timeout
+above 25 s. A change between two calls is never lost: the next call
+answers at once.
 
 A managed server reports every capability `true` and an empty
 `accounts` list: it holds no keys, so the client owns the account list
@@ -578,9 +592,9 @@ network grants the account:
 
 ```jsonc
 {
-  "storage": {                      // the file-storage pool, shared by all the account's spaces
+  "storage": {                      // the account's file-storage pool
     "limitBytes": 1073741824,       // the cap; 0 = the network grants no storage
-    "usageBytes": 52428800,         // bytes of durable files this account uploaded, in every space
+    "usageBytes": 52428800,         // durable bytes in spaces this account owns + its own uploads in 1-1 spaces
     "fetchedAt":  "2026-08-20T17:06:40Z"
   },
   "sharedSpaces": {
@@ -615,10 +629,16 @@ file nodes or keeps no account pool, and `childSpaces` while the
 coordinator gives no such limit. An unreachable network is never an
 error: the route answers `200` offline.
 
-The network accounts the pool on its own schedule: a new grant or a
-finished backup shows some minutes later. A file the pool has no room
-for stays `limited` (docs/17-files.md § Durability states) until the
-pool grows or files are deleted.
+On shared, personal, and other non-1-1 spaces, every durable file is
+charged to the **space owner's** pool regardless of which member uploaded
+it (files uploaded as a participant in spaces owned by others do not draw
+from this account's pool), and transferring ownership moves the space's
+counted file usage to the new owner; on 1-1 spaces, each member's uploads
+draw from their own pool. The network accounts the pool on its own
+schedule: a new grant, finished backup, or ownership transfer shows some
+minutes later. A file the charged pool has no room for stays `limited`
+(docs/17-files.md § Durability states) until the pool grows or files are
+deleted.
 
 **Deletion.** `POST /v1/account/deletion` (`Account.RequestDeletion`)
 asks the network to delete the account, and
@@ -996,6 +1016,17 @@ coordinator refused for it. Both are plain synced row fields, omitted
 when empty: list rows carry them, and the raw rows on
 `POST /v1/spaces/query[/subscribe]` stream a refusal being set and
 cleared.
+
+`SpaceInfo.upgradeRequired` (`true` when set, omitted otherwise) marks a
+space containing changes written by a newer release: reads keep serving
+and other spaces stay editable, while synced writes in that space answer
+`409 sdk.crdt_version_newer` (`details.scope: "space"`,
+`details.spaceId`) until the server is upgraded. Present on
+`GET /v1/spaces`, `GET /v1/spaces/:spaceId`, and
+`POST /v1/spaces/query[/subscribe]` (updating live over the space-list
+stream). Clients must suppress automatic background writes (such as chat
+read markers) in an `upgradeRequired` space instead of toasting or
+retrying `409` in a loop.
 
 #### Derived spaces
 
@@ -2003,7 +2034,8 @@ a device that ensures before that tree has reached it reads "nothing
 installed" and mints a root competing with the one already out there.
 So every bundle call — list, get, install, uninstall, children,
 resolve — answers `409 bundle.not_ready` on a space whose registry has
-not reached this device, for every role and both root strategies:
+not reached this device, for every role and both root strategies (an
+uninstall refuses a member without write permission first):
 
 - A space **created on this device** (`POST /v1/spaces`, or a derived
   space this device created) has its registry from the moment it is
@@ -2329,15 +2361,15 @@ loser is deleted at the head this device holds. An uninstall made
 while apart from another device's install of the same id deletes what
 this device has seen; the other install arrives as a live claim the
 next install inherits as a loser (**Conflicts** above), and the next
-uninstall takes it. It runs behind the registry gate:
+uninstall takes it. `403 space.read_only` for a member without write
+permission, then the registry gate:
 `409 bundle.not_ready` until the space's registry has reached this
 device. Then `404 bundle.not_found` for a
 bundle the registry does not list, `409 bundle.not_ready` while the
 winner's tree has not reached this device,
 `409 bundle.loser_not_ready` while a loser's tree has not (any-sync's
 settings delete needs the local head; retry),
-`409 object.derived_undeletable` for a derived install,
-`403 space.read_only` for a reader.
+`409 object.derived_undeletable` for a derived install.
 
 **Restore.** A device that logs in to an account serves nothing until
 the account's space list has synced (§ Auth), and then refuses bundle
@@ -4451,7 +4483,7 @@ no `layout`: an object of type `page` renders by the client's default.
 | GET    | `/v1/spaces/:spaceId/collections`                             | `CollectionsAPI.List`  |
 | POST   | `/v1/spaces/:spaceId/collections`                             | `CollectionsAPI.Create` |
 | GET    | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Get`   |
-| PATCH  | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Patch` — name / description / icon / hidden / meta |
+| PATCH  | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Patch` — name / description / icon / parentId / hidden / meta |
 | DELETE | `/v1/spaces/:spaceId/collections/:collectionId`               | `CollectionsAPI.Delete` — members keep its id |
 | GET    | `/v1/spaces/:spaceId/collections/:collectionId/properties`    | list the columns       |
 | POST   | `/v1/spaces/:spaceId/collections/:collectionId/properties`    | add a column           |
@@ -4466,7 +4498,7 @@ who is also a contact is one object with `type: profile` and
 layout and carrying both property groups.
 
 `POST …/collections` takes `{name?, description?, iconCid?, xKey,
-hidden?, meta?}` → `201 {"collectionId": "…"}`. **`xKey` is required**
+parentId?, hidden?, meta?}` → `201 {"collectionId": "…"}`. **`xKey` is required**
 and follows the type rules exactly: empty → `400 type.xkey_required`;
 already a handle in the space, on either surface → `409
 type.xkey_conflict` (`details: {xKey, existingCollectionId}`, or
@@ -4481,7 +4513,7 @@ catalog setup, which writes only the keys a collection lacks, does not
 seed a cleared key again.
 
 `GET …/collections` → `{"collections": […]}`, each entry
-`{id, name?, description?, iconCid?, xKey?, builtIn?, hidden?, meta?}`:
+`{id, name?, description?, iconCid?, xKey?, parentId?, builtIn?, hidden?, meta?}`:
 the synthetic meta `collection` (the shape of collection objects — not
 one objects are filed under, so a picker skips it), then every
 registered collection, then the space's user collections.
@@ -4491,10 +4523,10 @@ always. The meta row and registered collections report `builtIn: true`,
 registered ones with `xKey` equal to their id.
 
 **`PATCH …/collections/:collectionId`** takes `{name?, description?,
-iconCid?, hidden?, meta?}`, at least one (`400 request.missing_field`):
-absent keeps, an empty string clears a text field, `meta` patches per
-key. `204`; `400 collection.registered` on a built-in; `404
-collection.not_found`; `410 object.deleted`.
+iconCid?, parentId?, hidden?, meta?}`, at least one (`400 request.missing_field`):
+absent keeps, an empty string clears a text field (`"parentId": ""` clears the parent), `meta` patches per
+key. `204`; `400 collection.registered` on a built-in (or when `parentId` names a built-in/registered collection); `409 collection.cycle`; `400 collection.depth_exceeded`; `404
+collection.not_found`; `410 object.deleted`. The same `collection.parentId` rules apply on `POST …/collections`, `POST …/properties/:objectId/set/collection`, and `POST …/modify`.
 
 An id that names a user type answers `400 collection.not_a_collection`
 on every route here — set it with
@@ -4681,7 +4713,7 @@ the DELETE clears them, in the same change as the membership op
 | Method | Path                                                                     | Purpose                  |
 |--------|--------------------------------------------------------------------------|--------------------------|
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages`                         | send a message           |
-| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message text    |
+| PATCH  | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | edit own message         |
 | DELETE | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId`                  | delete own message       |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/messages/:msgId/reactions/:emoji` | toggle own reaction      |
 | POST   | `/v1/spaces/:spaceId/objects/:objectId/chat/read-all`                         | mark everything read     |
@@ -4832,9 +4864,10 @@ devices. Filterable like any field: `{"filter":{"unread":true}}`.
 which is second-resolution — display-only. A message edited within
 the second it was sent carries equal stamps, so an "edited" marker
 comes from `_ver`, not the clock: `_ver.text != _ver.id` means the
-text changed after creation (`_ver.id` is the creation marker, set
-once; `_ver.<path>` advances with every write to that path). `text`
-is markdown; rendering is the client's.
+message was edited after creation, since every edit writes `text`
+(`_ver.id` is the creation marker, set once; `_ver.<path>` advances
+with every write to that path). `text` is markdown; rendering is the
+client's.
 
 `mentions` is server-DERIVED (`x-scope` derived) — never accepted from
 a client: the send route has no such field and a direct `$set` via
@@ -4881,14 +4914,14 @@ an agent subscribed to `chat_messages` ignores its own messages
 (`agent` present) and only responds to human ones (`agent` absent).
 Omitted from responses when unset.
 
-`attachments` is an optional, create-only map keyed by short opaque
+`attachments` is an optional map keyed by short opaque
 ids (1–64 chars, `[A-Za-z0-9_-]+`); each entry is `{type, link}`, both
 required. `type` (≤ 64 bytes) is an open enum — known values are
 `"link"` and `"image"`; clients fall back to rendering `link` as a
 plain anchor for unknown types rather than dropping the entry. `link`
 is ≤ 2 KiB. Up to 32 attachments per message; violations are
-`400 chat.attachments_invalid`. Immutable post-create — the handler
-rejects $set on the attachments path.
+`400 chat.attachments_invalid`. The author can replace the whole map
+on edit (§ Edit / delete); a single entry is never patched in place.
 
 `context` is the sender's view at send time — the page on screen when
 they hit send: `spaceId` (required), `objectId` (the open object /
@@ -4971,8 +5004,14 @@ each page client-side for oldest-at-top display. See `08-clients.md`
 
 #### Edit / delete (own only)
 
-`PATCH .../chat/messages/:msgId` body `{ "text": "..." }` replaces the
-text (required, non-empty, ≤ 32 KiB) and bumps `modifiedAt`.
+`PATCH .../chat/messages/:msgId` body `{ "text": "...", "attachments"?: {...} }`
+replaces the text (required, ≤ 32 KiB) and bumps `modifiedAt`.
+`attachments`, when present, replaces the whole map with the same rules
+as send (`400 chat.attachments_invalid`); `{}` removes every
+attachment; absent keeps them (an empty `text` re-writes them as the
+server last read them); `null` is refused. Text and attachments land
+in one change. `text` may be empty only while the edited message keeps
+an attachment; otherwise `400 chat.text_required`.
 `DELETE .../chat/messages/:msgId` tombstones the record. Both return
 `200` with the shared write result
 `{versionId, changeId, recordIds}` (`recordIds=[msgId]`), `403
@@ -5361,11 +5400,14 @@ covers an invite that never existed: any-sync cannot tell the two apart.
 A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
 token for a space this account deleted returns `409 space.deleted` before
-anything reaches the network — the tombstone is sticky. A guest token for
-a space this account already tracks is `409 space.already_member`. A
-token of a child space whose parent this account is not a member of is
-`409 acl.not_parent_member`: the network refuses the join request, and
-no row is written (§ Child spaces). A join
+anything reaches the network — the tombstone is sticky. A member token
+from an active member, or a guest token for a space this account tracks
+outside guest mode, is `409 space.already_member` with `details.spaceId`,
+also when the member's invite was revoked since; a guest token while the
+account's member request is pending answers `202` with the `joining`
+row. A token of a child space whose parent this account is not a member
+of is `409 acl.not_parent_member`: the network refuses the join request,
+and no row is written (§ Child spaces). A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.

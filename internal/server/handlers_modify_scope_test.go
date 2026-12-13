@@ -105,6 +105,24 @@ func TestServer_PropertyScope(t *testing.T) {
 	if res.ChangeId != "" {
 		t.Errorf("local set: got DAG changeId %q, local writes must not mint one", res.ChangeId)
 	}
+
+	// Synced broad $unset of a mixed-scope owner namespace is refused (400), keeping local values intact.
+	modifyURL := "/v1/spaces/" + sp.Id + "/modify"
+	for _, opJSON := range []string{
+		fmt.Sprintf(`{"type":"$unset","path":%q}`, typeResp.TypeId),
+		fmt.Sprintf(`{"type":"$unset","value":{%q:null}}`, typeResp.TypeId),
+	} {
+		rec = doJSON(t, e, http.MethodPost, modifyURL, fmt.Sprintf(
+			`{"objectId":%q,"dataset":"objects","records":[{"id":%q,"ops":[%s]}]}`,
+			obj.ObjectId, obj.ObjectId, opJSON,
+		))
+		assertStatusCode(t, rec, http.StatusBadRequest, "dataset.validation")
+	}
+	propsAfter := propertiesRecord(t, e, sp.Id, obj.ObjectId)
+	ownerMap, _ := propsAfter[typeResp.TypeId].(map[string]any)
+	if ownerMap[pinProp.PropId] != true {
+		t.Fatalf("local property lost after refused broad unset: %v", ownerMap)
+	}
 }
 
 // TestServer_ModifyLocalScope_ChatUnread exercises the local-scope

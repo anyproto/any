@@ -117,6 +117,14 @@ func pollUntilSynced(t *testing.T, deadline time.Duration, spaceID string, peers
 // handshake. Blocks until the joiner's /members/me reports active.
 func joinSpace(t *testing.T, owner, joiner *peer, spaceID, permission string) {
 	t.Helper()
+	acceptJoin(t, owner, joiner, spaceID, awaitJoinRequest(t, owner, joiner, spaceID), permission)
+}
+
+// awaitJoinRequest mints an invite on owner, has the joiner post it,
+// and blocks until owner sees the pending request via headsync. Returns
+// the JoinRequest the owner should act on.
+func awaitJoinRequest(t *testing.T, owner, joiner *peer, spaceID string) api.JoinRequest {
+	t.Helper()
 
 	var minted api.InviteCreateResponse
 	mustJSON(t, http.MethodPost, owner.base+"/v1/spaces/"+spaceID+"/invites",
@@ -131,7 +139,7 @@ func joinSpace(t *testing.T, owner, joiner *peer, spaceID, permission string) {
 		t.Fatalf("marshal join body: %v", err)
 	}
 	// RequestToJoin returns 202 with status="joining" — the actual
-	// active flip happens after the owner accepts (polled below).
+	// active flip happens after the owner accepts (acceptJoin polls it).
 	mustJSON(t, http.MethodPost, joiner.base+"/v1/spaces/join",
 		string(body), http.StatusAccepted, &joined)
 	if joined.Id != spaceID {
@@ -161,7 +169,13 @@ func joinSpace(t *testing.T, owner, joiner *peer, spaceID, permission string) {
 	}) {
 		t.Fatalf("owner never saw join request from %s", joiner.addr)
 	}
+	return req
+}
 
+// acceptJoin accepts req on owner and blocks until the joiner's
+// /members/me reports active.
+func acceptJoin(t *testing.T, owner, joiner *peer, spaceID string, req api.JoinRequest, permission string) {
+	t.Helper()
 	accept, _ := json.Marshal(api.ACLAcceptRequest{
 		RequestRecordId: req.RecordId,
 		Permission:      permission,
@@ -187,39 +201,6 @@ func joinSpace(t *testing.T, owner, joiner *peer, spaceID, permission string) {
 	}) {
 		t.Fatalf("joiner never reached active status")
 	}
-}
-
-// awaitJoinRequest mints an invite on owner, has the joiner post it,
-// and blocks until owner sees the pending request via headsync. Returns
-// the JoinRequest the owner should act on. Used by the negative-path
-// tests (decline, cancel) that don't want the full accept flow.
-func awaitJoinRequest(t *testing.T, owner, joiner *peer, spaceID string) api.JoinRequest {
-	t.Helper()
-
-	var minted api.InviteCreateResponse
-	mustJSON(t, http.MethodPost, owner.base+"/v1/spaces/"+spaceID+"/invites",
-		"", http.StatusCreated, &minted)
-	body, _ := json.Marshal(api.SpaceJoinRequest{InviteToken: minted.InviteToken})
-	mustStatus(t, http.MethodPost, joiner.base+"/v1/spaces/join",
-		string(body), http.StatusAccepted)
-
-	// Plain pollUntil — see the joinSpace note on why this path avoids
-	// forced sync.
-	var req api.JoinRequest
-	if !pollUntil(90*time.Second, func() bool {
-		var resp api.JoinRequestsResponse
-		mustJSON(t, http.MethodGet,
-			owner.base+"/v1/spaces/"+spaceID+"/members/requests", "",
-			http.StatusOK, &resp)
-		if len(resp.Requests) > 0 {
-			req = resp.Requests[0]
-			return true
-		}
-		return false
-	}) {
-		t.Fatalf("owner never saw join request")
-	}
-	return req
 }
 
 // TestE2E_MultipeerInviteAccept covers the happy-path invite flow:

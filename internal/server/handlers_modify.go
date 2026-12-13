@@ -20,6 +20,8 @@ import (
 //	@Param		body	body		api.SpaceModifyRequest	true	"Modify batch"
 //	@Success	200		{object}	api.ModifyResult
 //	@Failure	400		{object}	api.ErrorEnvelope
+//	@Failure	404		{object}	api.ErrorEnvelope
+//	@Failure	409		{object}	api.ErrorEnvelope
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/modify [post]
 func (d *deps) spaceModify(c echo.Context) error {

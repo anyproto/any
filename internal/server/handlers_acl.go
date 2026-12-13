@@ -20,6 +20,7 @@ import (
 //	@Param		body	body	api.ACLAcceptRequest	true	"Request record + permission"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/accept [post]
@@ -55,6 +56,7 @@ func (d *deps) aclAccept(c echo.Context) error {
 //	@Param		body	body	api.ACLDeclineRequest	true	"Identity to decline"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/decline [post]
 func (d *deps) aclDecline(c echo.Context) error {

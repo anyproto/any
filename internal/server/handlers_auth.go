@@ -26,21 +26,33 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 	g.DELETE("/auth/login", d.loginDiscard)
 }
 
-// authStatus handles GET /v1/auth.
+// authStatus handles GET /v1/auth, and with ?wait its long-poll.
 //
-//	@Summary	Authorization state, ownership mode, capabilities and locally available accounts
-//	@Tags		auth
-//	@Produce	json
-//	@Success	200	{object}	api.AuthStatusResponse
-//	@Router		/auth [get]
+//	@Summary		Authorization state, ownership mode, capabilities and locally available accounts
+//	@Description	With `wait`, answers once the reply's revision differs from it, or after 25 s with the same state.
+//	@Tags			auth
+//	@Produce		json
+//	@Param			wait	query		string	false	"a revision from an earlier reply"
+//	@Success		200		{object}	api.AuthStatusResponse
+//	@Router			/auth [get]
 func (d *deps) authStatus(c echo.Context) error {
-	// One gated read decides both fields, so a teardown racing this
-	// call never yields authorized:true with an empty account.
-	account := d.accountID()
+	if c.QueryParams().Has("wait") {
+		ctx := c.Request().Context()
+		d.authWatch.wait(ctx, c.QueryParam("wait"))
+		if ctx.Err() != nil {
+			// The client is gone: skip the account listing nobody reads.
+			return nil
+		}
+	}
+	revision, _, _ := d.authWatch.current()
+	// One gated read decides authorized and accountId, so a teardown
+	// racing this call never yields authorized:true with an empty account.
+	account, login := d.authState()
 	resp := api.AuthStatusResponse{
+		Revision:     revision,
 		Authorized:   account != "",
 		AccountId:    account,
-		Login:        d.loginState(),
+		Login:        login,
 		Mode:         d.cfg.Mode,
 		Capabilities: d.capabilities(),
 		Accounts:     []api.AuthAccount{},

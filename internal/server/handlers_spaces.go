@@ -765,6 +765,9 @@ func spaceErrorDetails(c echo.Context, err error, details map[string]any) error 
 		return writeError(c, http.StatusConflict, "space.derived_undeletable",
 			"derived spaces are permanent and cannot be deleted", details)
 	}
+	if errors.Is(err, space.ErrCRDTVersionNewer) {
+		return crdtVersionNewerError(c, err, details)
+	}
 	handlerLog.Error("unclassified space error", zap.Error(err))
 	return writeError(c, http.StatusInternalServerError, "internal", "internal error", details)
 }
@@ -785,8 +788,9 @@ func spaceInfoToAPI(info space.SpaceInfo) api.SpaceInfo {
 		Settings:     info.Settings,
 		Derived:      info.Derived,
 
-		ParentSpaceId: info.ParentSpaceId,
-		Refusal:       spaceRefusalString(info.Refusal),
+		ParentSpaceId:   info.ParentSpaceId,
+		Refusal:         spaceRefusalString(info.Refusal),
+		UpgradeRequired: info.UpgradeRequired,
 	}
 	if pk := info.PushKeys; pk != nil {
 		out.Push = &api.SpacePushKeys{

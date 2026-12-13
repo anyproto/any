@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -331,6 +332,15 @@ func modifyResultToAPI(r space.ModifyResult) api.ModifyResult {
 	return out
 }
 
+const readOnlyMessage = "space is read-only for this account (guest access, reader role, or no longer a member)"
+
+// writeRefused reports a synced write this account may not make: the
+// SDK's gate refuses guests and readers, and any-sync's ACL check
+// refuses a member removed from the space.
+func writeRefused(err error) bool {
+	return errors.Is(err, space.ErrReadOnlySpace) || errors.Is(err, space.ErrInsufficientPermissions)
+}
+
 // sdkOpError maps SDK-side errors from object/type/property surfaces to
 // the canonical envelope. Conservative mirror of spaceError until
 // the SDK exports comparable sentinels.
@@ -338,9 +348,8 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
-	if errors.Is(err, space.ErrReadOnlySpace) {
-		return writeError(c, http.StatusForbidden, "space.read_only",
-			"space is read-only for this account (guest access or reader role)", details)
+	if writeRefused(err) {
+		return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage, details)
 	}
 	if resp, done := unsupportedError(c, err, details); done {
 		return resp
@@ -363,11 +372,31 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		// A known collection id written as the type, or a known type id
 		// filed as a collection — the SDK's pre-flight refused it.
 		return writeError(c, http.StatusBadRequest, "membership.wrong_slot",
-			"a type goes in any.type, a collection in any.collections", details)
+			"a type goes in any.type, a collection in any.directCollections", details)
 	}
 	if errors.Is(err, space.ErrMetaType) {
 		return writeError(c, http.StatusBadRequest, "membership.meta_type",
 			"any, type, collection and spaceIndex are not an object's type", details)
+	}
+	if errors.Is(err, space.ErrCollectionCycle) {
+		return writeError(c, http.StatusConflict, "collection.cycle",
+			"collection parent creates a cycle", details)
+	}
+	if errors.Is(err, space.ErrCollectionDepth) {
+		return writeError(c, http.StatusBadRequest, "collection.depth_exceeded",
+			"collection parent exceeds max ancestor depth", details)
+	}
+	if errors.Is(err, space.ErrTooManyCollections) {
+		return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+			"object exceeds max direct collections", details)
+	}
+	if errors.Is(err, space.ErrTypeRegistered) {
+		return writeError(c, http.StatusBadRequest, "collection.registered",
+			"built-in and registered collections cannot be modified or used as a parent collection", details)
+	}
+	if errors.Is(err, space.ErrNotACollection) {
+		return writeError(c, http.StatusBadRequest, "collection.not_a_collection",
+			"the id names a type — use the …/types routes", details)
 	}
 	if errors.Is(err, space.ErrRecordDeleted) {
 		// A write addressed a tombstoned record: the id is burned for
@@ -402,9 +431,7 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	// read-only until this server is upgraded (GET /v1/health reports
 	// the versions).
 	if errors.Is(err, space.ErrCRDTVersionNewer) {
-		return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
-			"the account's data was written by a newer version — this server is read-only until it is upgraded",
-			crdtVersionDetails(err, details))
+		return crdtVersionNewerError(c, err, details)
 	}
 	// A write to a storage collection the object's type does not declare:
 	// no write sets a type, the caller sets a declaring type first.
@@ -442,6 +469,12 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	}
 	if resp, done := unknownDatasetError(c, err, details); done {
 		return resp
+	}
+	if errors.Is(err, space.ErrNotFound) {
+		if details["collectionId"] != nil || details["typeId"] == metaCollectionId || details["dataset"] == objectsDataset {
+			return writeError(c, http.StatusNotFound, "collection.not_found", "collection not found", details)
+		}
+		return writeError(c, http.StatusNotFound, "sdk.not_found", "definition not found", details)
 	}
 	// Filters are parsed at the request boundary (checkFilter), but a
 	// ParseError can still ride an SDK op for filters assembled past it
@@ -499,18 +532,36 @@ func filterParseError(c echo.Context, pe *query.ParseError, details map[string]a
 	return writeError(c, http.StatusBadRequest, "filter.invalid", msg+": "+pe.Reason, details)
 }
 
-// crdtVersionDetails adds the stored/supported CRDT versions carried
-// by a space.CRDTVersionNewerError to an error's details.
+func crdtVersionNewerError(c echo.Context, err error, details map[string]any) error {
+	var newer *space.CRDTVersionNewerError
+	if errors.As(err, &newer) && newer.SpaceId != "" {
+		return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
+			"this space's data was written by a newer version — this space is read-only until this server is upgraded",
+			crdtVersionDetails(err, details))
+	}
+	return writeError(c, http.StatusConflict, "sdk.crdt_version_newer",
+		"the account's data was written by a newer version — this server is read-only until it is upgraded",
+		crdtVersionDetails(err, details))
+}
+
+// crdtVersionDetails adds the stored/supported CRDT versions (and space scope when applicable)
+// carried by a space.CRDTVersionNewerError to an error's details.
 func crdtVersionDetails(err error, details map[string]any) map[string]any {
 	var newer *space.CRDTVersionNewerError
 	if !errors.As(err, &newer) {
 		return details
 	}
-	out := make(map[string]any, len(details)+2)
-	for k, v := range details {
-		out[k] = v
+	out := make(map[string]any, len(details)+4)
+	maps.Copy(out, details)
+	if newer.SpaceId != "" {
+		out["spaceId"] = newer.SpaceId
+		out["scope"] = "space"
+		if newer.Stored > 0 {
+			out["stored"] = newer.Stored
+		}
+	} else {
+		out["stored"] = newer.Stored
 	}
-	out["stored"] = newer.Stored
 	out["supported"] = newer.Supported
 	return out
 }
@@ -565,6 +616,9 @@ func sdkValidationError(c echo.Context, err error, details map[string]any) error
 		case handler.ReasonReservedCarrier:
 			// The server's own wording: the SDK's names the write path.
 			return writeError(c, http.StatusBadRequest, "type.reserved_carrier", reservedCarrierMessage, details)
+		case handler.ReasonTooManyCollections:
+			return writeError(c, http.StatusBadRequest, "collection.limit_exceeded",
+				"object exceeds max direct collections", details)
 		}
 	}
 	return writeError(c, http.StatusBadRequest, code, err.Error(), details)

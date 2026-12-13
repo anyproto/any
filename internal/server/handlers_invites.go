@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -183,6 +184,7 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 //	@Produce	json
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
+//	@Failure	403		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
 //	@Header		409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500		{object}	api.ErrorEnvelope
@@ -219,6 +221,7 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
 //	@Failure	409	{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller"
 //	@Failure	500	{object}	api.ErrorEnvelope
@@ -246,9 +249,9 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Produce	json
 //	@Param		body	body		api.SpaceJoinRequest	true	"Invite token + optional metadata"
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
-//	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member) or space load pending (guest)"
+//	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks; acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
+//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/join [post]
@@ -287,13 +290,19 @@ func (d *deps) spaceJoin(c echo.Context) error {
 				Status: api.SpaceStatusActive,
 			})
 		}
-		// Client conditions the SDK reports as plain errors — match the
-		// documented strings (same pragmatic pattern as join-pending).
-		if strings.Contains(err.Error(), "already tracked by this account") {
-			return writeError(c, http.StatusConflict, "space.already_member",
-				"this account already tracks the space as a member", map[string]any{"spaceId": inv.SpaceId})
+		// The account's member request stands: answer as the member join does.
+		if errors.Is(err, space.ErrJoinPending) {
+			row, lErr := d.joinRow(c.Request().Context(), inv.SpaceId)
+			if lErr != nil {
+				return sdkOpError(c, lErr, map[string]any{"spaceId": inv.SpaceId})
+			}
+			return c.JSON(http.StatusAccepted, row)
 		}
-		if strings.Contains(err.Error(), "tombstones are sticky") {
+		if errors.Is(err, space.ErrAlreadyMember) {
+			return writeError(c, http.StatusConflict, "space.already_member",
+				"this account already tracks the space outside guest mode", map[string]any{"spaceId": inv.SpaceId})
+		}
+		if errors.Is(err, space.ErrSpaceDeleted) {
 			return writeError(c, http.StatusConflict, "space.deleted",
 				"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})
 		}
@@ -310,25 +319,14 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if err == nil {
 		return c.JSON(http.StatusCreated, spaceInfoToAPI(sp.Info()))
 	}
-	// spaceimpl.ErrJoinPending is internal-only; match the documented
-	// error string, then look up the freshly-stamped joining-state index
-	// entry via List.
-	if strings.Contains(err.Error(), "join pending owner approval") {
-		infos, lErr := d.sdk.Spaces().List(c.Request().Context())
+	// A request stands, or the account turned out a member and its space
+	// loads: answer with the row.
+	if errors.Is(err, space.ErrJoinPending) {
+		row, lErr := d.joinRow(c.Request().Context(), inv.SpaceId)
 		if lErr != nil {
 			return sdkOpError(c, lErr, map[string]any{"spaceId": inv.SpaceId})
 		}
-		for _, info := range infos {
-			if info.Id == inv.SpaceId {
-				return c.JSON(http.StatusAccepted, spaceInfoToAPI(info))
-			}
-		}
-		// Entry should exist after a successful Join; fall back to a
-		// minimal SpaceInfo so callers still get the spaceId.
-		return c.JSON(http.StatusAccepted, api.SpaceInfo{
-			Id:     inv.SpaceId,
-			Status: api.SpaceStatusJoining,
-		})
+		return c.JSON(http.StatusAccepted, row)
 	}
 	if errors.Is(err, space.ErrInvalidInvite) {
 		return inviteDecodeError(c)
@@ -340,6 +338,10 @@ func (d *deps) spaceJoin(c echo.Context) error {
 		return writeError(c, http.StatusConflict, "space.deleted",
 			"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})
 	}
+	if errors.Is(err, space.ErrAlreadyMember) {
+		return writeError(c, http.StatusConflict, "space.already_member",
+			"this account is already a member of the space", map[string]any{"spaceId": inv.SpaceId})
+	}
 	// The space's ACL no longer holds the invite. A revoked and a
 	// never-minted invite are the same error, so the message names
 	// both. Matched here only: on a revoke the same sentinel means
@@ -348,10 +350,20 @@ func (d *deps) spaceJoin(c echo.Context) error {
 		return writeError(c, http.StatusGone, "invite.revoked",
 			"the invite was revoked or no longer exists", map[string]any{"spaceId": inv.SpaceId})
 	}
-	// A child space admits only members of its parent: the network
-	// refused the join request, and no row was written.
-	if errors.Is(err, space.ErrNotParentMember) {
-		return aclOpError(c, err, map[string]any{"spaceId": inv.SpaceId})
+	return aclOpError(c, err, map[string]any{"spaceId": inv.SpaceId})
+}
+
+// joinRow is the space's row for a pending join answer: a minimal joining
+// row when the list has none yet, so callers still get the spaceId.
+func (d *deps) joinRow(ctx context.Context, spaceId string) (api.SpaceInfo, error) {
+	infos, err := d.sdk.Spaces().List(ctx)
+	if err != nil {
+		return api.SpaceInfo{}, err
 	}
-	return aclOpError(c, err, nil)
+	for _, info := range infos {
+		if info.Id == spaceId {
+			return spaceInfoToAPI(info), nil
+		}
+	}
+	return api.SpaceInfo{Id: spaceId, Status: api.SpaceStatusJoining}, nil
 }

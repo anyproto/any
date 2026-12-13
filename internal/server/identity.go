@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/anyproto/any/internal/config"
@@ -70,11 +71,9 @@ func ResolveIdentity(cfg config.Config, root string) (*Identity, error) {
 	hasRoot := config.HasRootWallet(root)
 
 	if sel := cfg.Account; sel != "" {
-		for _, id := range accounts {
-			if id == sel {
-				dir := config.AccountDir(root, sel)
-				return &Identity{Account: sel, Dir: dir, WalletPath: config.WalletPath(cfg, dir)}, nil
-			}
+		if slices.Contains(accounts, sel) {
+			dir := config.AccountDir(root, sel)
+			return &Identity{Account: sel, Dir: dir, WalletPath: config.WalletPath(cfg, dir)}, nil
 		}
 		if hasRoot {
 			// The root wallet's id is unknown until opened; carry the

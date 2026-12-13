@@ -7,7 +7,8 @@
 # Fix locally with `make swagger` and commit the diff (`make build`
 # runs it too).
 #
-# tests — the unit suite. Windows runs in its own workflow (windows-any),
+# tests — the unit suite on Linux amd64 and arm64, including a real llama.cpp
+# runtime load check. Windows runs in its own workflow (windows-any),
 # off the PR path, because windows runners are billed at 2x the ubuntu rate.
 # docs — render the website, validate links and exercise the generated clients.
 name: pr-checks
@@ -54,12 +55,21 @@ jobs:
 
   # `make test` is the canonical command: the untagged suite (the `go install`
   # build), then the local-embedder packages again with -tags llamacpp.
-  # Nothing here loads llama.cpp: the
-  # local-embedder tests cover factory behaviour only and the live probe
-  # skips without ANY_LIVE_INDEX. Network-backed tests self-skip without a
-  # staging config.
+  # Fetching the host's pinned llama.cpp release and setting
+  # ANY_TEST_LLAMACPP_LIBDIR exercises TestLoadLlamaRuntime (dlopen + backend
+  # registration) on both amd64 and arm64; live-model tests stay skipped.
+  # Network-backed tests self-skip without a staging config.
   tests:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +82,13 @@ jobs:
       - uses: ./.github/actions/go-private-auth
         with:
           token: ${{ secrets.ANY_CI_TOKEN }}
+      - name: go build
+        run: go build -tags llamacpp ./...
+      - name: fetch llama.cpp
+        run: make llamacpp
       - name: shell self-tests, then go test
+        env:
+          ANY_TEST_LLAMACPP_LIBDIR: ${{ github.workspace }}/bin/llamacpp
         run: make test
 
   docs:

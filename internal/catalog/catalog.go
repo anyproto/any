@@ -654,12 +654,7 @@ func hasLayout(raw json.RawMessage) bool {
 }
 
 func inUsecase(u *api.CatalogUsecase, bundleId string) bool {
-	for i := range u.Bundles {
-		if u.Bundles[i].Id == bundleId {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(u.Bundles, func(b api.CatalogBundle) bool { return b.Id == bundleId })
 }
 
 // validateMeta checks a definition's flag bag against the grammar the

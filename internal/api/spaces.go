@@ -125,6 +125,10 @@ type SpaceInfo struct {
 	// children. Synced across the account's devices; absent when
 	// nothing is refused.
 	Refusal string `json:"refusal,omitempty" enums:"parent_not_available,parent_deleted,parent_invalid,parent_permission_denied,child_limit_reached,has_children"`
+	// UpgradeRequired marks a space containing changes written by a newer
+	// Any release; synced writes in this space answer 409 sdk.crdt_version_newer
+	// until this server is upgraded, while untouched spaces stay writable.
+	UpgradeRequired bool `json:"upgradeRequired,omitempty"`
 }
 
 // ChildSpace is a child of a parent space as the coordinator lists it

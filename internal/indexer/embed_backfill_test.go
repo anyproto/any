@@ -3,7 +3,7 @@ package indexer
 import (
 	"context"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,7 +58,7 @@ func TestStore_BackfillPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	want := []string{"O:editor_blocks:b1", "O:prop:p2", "P:prop:name"}
 	if n != len(want) || strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("backfill marked %d docs, pending = %v, want %v", n, ids, want)
@@ -121,7 +121,7 @@ func TestSpaceWorker_BackfillPending(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sort.Strings(ids)
+		slices.Sort(ids)
 		return ids
 	}
 	needed := func(st *Store) bool {
@@ -249,7 +249,7 @@ func TestSpaceWorker_BackfillPending_FailedSweepSurvivesAdvance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	if want := []string{"O:editor_blocks:a", "O:editor_blocks:b"}; strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("pending after the retried sweep = %v, want %v", ids, want)
 	}

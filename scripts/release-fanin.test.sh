@@ -72,11 +72,11 @@ results failure skipped skipped skipped skipped
 check "$(fanin_failed_stages)" "version" "version failed: the one stage, no platforms"
 
 # ----------------------------------------------------------------------------
-# the artifact tree, as download-artifact lays it out; the real four tarballs
+# the artifact tree, as download-artifact lays it out; the real five tarballs
 tmp="$(mktemp -d -t fanin.XXXXXX)"
 art="$tmp/artifacts"
 mkdir -p "$art/desktop-tarballs" "$art/android-aar" "$art/ios-xcframework"
-TARBALLS="darwin-arm64 darwin-x86_64 linux-x86_64 windows-x86_64"
+TARBALLS="darwin-arm64 darwin-x86_64 linux-arm64 linux-x86_64 windows-x86_64"
 for t in $TARBALLS; do echo "d-$t" > "$art/desktop-tarballs/any-v9.9.9-$t.tar.gz"; done
 echo a > "$art/android-aar/any.aar"
 echo i > "$art/ios-xcframework/any.xcframework.zip"
@@ -100,15 +100,15 @@ grep -q 'release-fanin.sh fail-dispatch' "$wf" || { echo "FAIL: parity: notify-f
 # --- complete release: everything ships, the manifest is the legs' lines, notes render from it
 results success success success success success
 reset_dist; fanin_collect "$art" "$tmp/dist" >/dev/null || { echo "FAIL: collect: complete tree refused"; fail=1; }
-check "$(find "$tmp/dist" -name 'any-*.tar.gz' | wc -l | tr -d ' ')" "4" "collect: every desktop tarball ships"
-check "$(grep -c '^[0-9a-f]\{64\}  any-v9.9.9-.*\.tar\.gz$' "$tmp/dist/SHA256SUMS")" "4" "collect: one sha256sum-format line per tarball"
-check "$(wc -l < "$tmp/dist/SHA256SUMS" | tr -d ' ')" "6" "collect: complete manifest lists every shipped asset"
+check "$(find "$tmp/dist" -name 'any-*.tar.gz' | wc -l | tr -d ' ')" "5" "collect: every desktop tarball ships"
+check "$(grep -c '^[0-9a-f]\{64\}  any-v9.9.9-.*\.tar\.gz$' "$tmp/dist/SHA256SUMS")" "5" "collect: one sha256sum-format line per tarball"
+check "$(wc -l < "$tmp/dist/SHA256SUMS" | tr -d ' ')" "7" "collect: complete manifest lists every shipped asset"
 check "$(grep -c "^$D_AAR  any.aar\$" "$tmp/dist/SHA256SUMS")" "1" "collect: the aar line is the leg's"
 [ ! -e "$tmp/dist/any.aar.sha256" ] || { echo "FAIL: collect: per-asset .sha256 files must not ship, the manifest does"; fail=1; }
 ( cd "$tmp/dist" && shatool -c --quiet SHA256SUMS ) || { echo "FAIL: collect: the shipped manifest does not verify against the shipped files"; fail=1; }
 notes="$(fanin_notes "$tmp/dist")" || { echo "FAIL: notes: complete release refused"; fail=1; }
 check "$(printf '%s\n' "$notes" | sed -n 1p)" "## Assets" "notes: complete release starts at the asset list"
-check "$(printf '%s\n' "$notes" | grep -c '^`any-v9.9.9-.*\.tar\.gz` sha256: `[0-9a-f]\{64\}`$')" "4" "notes: one line per tarball"
+check "$(printf '%s\n' "$notes" | grep -c '^`any-v9.9.9-.*\.tar\.gz` sha256: `[0-9a-f]\{64\}`$')" "5" "notes: one line per tarball"
 check "$(printf '%s\n' "$notes" | grep -c "^\`any-v9.9.9-linux-x86_64.tar.gz\` sha256: \`$D_LINUX\`\$")" "1" "notes: tarball line carries the leg digest"
 check "$(printf '%s\n' "$notes" | grep -c "^\`any.aar\` sha256: \`$D_AAR\`\$")" "1" "notes: aar line carries the leg digest"
 check "$(printf '%s\n' "$notes" | grep -c "^\`any.xcframework.zip\` sha256: \`$D_XCF\`\$")" "1" "notes: xcframework line carries the leg digest"

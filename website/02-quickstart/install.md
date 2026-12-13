@@ -5,7 +5,7 @@ order: 10
 ---
 # Install
 
-`any` is a single binary. It runs the server (`any run`) and is the CLI client for everything else. The checks on this page and the quickstarts after it use `curl` and `jq`.
+`any` is a single binary. It runs the server (`any run`), and each command that works on the server's data makes HTTP requests to it; some endpoints have no command, and a few commands, such as `any init`, work without HTTP. The checks on this page and the quickstarts after it use `curl` and `jq`.
 
 ## From a release tarball
 
@@ -15,7 +15,8 @@ order: 10
 |----------|----------|
 | `any-<version>-darwin-arm64.tar.gz` | macOS 13 or later, Apple Silicon |
 | `any-<version>-darwin-x86_64.tar.gz` | macOS 13 or later, Intel |
-| `any-<version>-linux-x86_64.tar.gz` | Linux |
+| `any-<version>-linux-arm64.tar.gz` | Linux, arm64 |
+| `any-<version>-linux-x86_64.tar.gz` | Linux, x86_64 |
 | `any-<version>-windows-x86_64.tar.gz` | Windows |
 
 Each tarball contains:
@@ -37,7 +38,7 @@ export PATH="$HOME/.local/bin:$PATH"      # put this in your shell profile too
 any version
 ```
 
-On macOS substitute your tarball's name; on Windows add the extracted directory to `PATH`.
+On Linux arm64 or macOS substitute your tarball's name; on Windows add the extracted directory to `PATH`.
 
 ## From source
 

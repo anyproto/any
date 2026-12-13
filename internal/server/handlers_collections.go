@@ -108,7 +108,9 @@ func collectionLookupError(c echo.Context, err error, spaceId, id string) (error
 //	@Param		body	body		api.CollectionsCreateRequest	true	"Collection params"
 //	@Success	201		{object}	api.CollectionsCreateResponse
 //	@Failure	400		{object}	api.ErrorEnvelope
+//	@Failure	404		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope
+//	@Failure	410		{object}	api.ErrorEnvelope
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/collections [post]
 func (d *deps) collectionCreate(c echo.Context) error {
@@ -123,6 +125,9 @@ func (d *deps) collectionCreate(c echo.Context) error {
 	if req.XKey == "" {
 		return writeError(c, http.StatusBadRequest, "type.xkey_required",
 			"xKey is required: a collection needs a stable programmatic handle (derive a slug from the name)", nil)
+	}
+	if req.ParentId != "" && isSerializedNil(req.ParentId) {
+		return serializedNilIdError(c, "parentId", req.ParentId)
 	}
 	sp, errResp, done := d.resolveSpace(c)
 	if done {
@@ -141,10 +146,22 @@ func (d *deps) collectionCreate(c echo.Context) error {
 		Description: req.Description,
 		IconCID:     req.IconCID,
 		XKey:        req.XKey,
+		ParentId:    req.ParentId,
 		Hidden:      req.Hidden,
 		Meta:        req.Meta,
 	})
 	if err != nil {
+		if req.ParentId != "" {
+			if resp, done := collectionLookupError(c, err, sp.Id(), req.ParentId); done {
+				return resp
+			}
+			if errors.Is(err, space.ErrTypeRegistered) {
+				return writeError(c, http.StatusBadRequest, "collection.registered",
+					"built-in and registered collections cannot be a parent collection",
+					map[string]any{"spaceId": sp.Id(), "collectionId": req.ParentId})
+			}
+			return sdkOpError(c, err, map[string]any{"spaceId": sp.Id(), "collectionId": req.ParentId})
+		}
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
 	}
 	return c.JSON(http.StatusCreated, api.CollectionsCreateResponse{CollectionId: id})
@@ -163,6 +180,7 @@ func (d *deps) collectionCreate(c echo.Context) error {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	410	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/collections/{collectionId} [patch]
@@ -179,10 +197,14 @@ func (d *deps) collectionPatch(c echo.Context) error {
 	if !ok {
 		return nil
 	}
+	if req.ParentId != nil && *req.ParentId != "" && isSerializedNil(*req.ParentId) {
+		return serializedNilIdError(c, "parentId", *req.ParentId)
+	}
 	patch := space.CollectionPatch{
 		Name:        req.Name,
 		Description: req.Description,
 		IconCID:     req.IconCID,
+		ParentId:    req.ParentId,
 		Hidden:      req.Hidden,
 	}
 	if len(req.Meta) > 0 {
@@ -199,22 +221,31 @@ func (d *deps) collectionPatch(c echo.Context) error {
 			patch.Meta[k] = v
 		}
 	}
-	if patch.Name == nil && patch.Description == nil && patch.IconCID == nil && patch.Hidden == nil && len(patch.Meta) == 0 {
+	if patch.Name == nil && patch.Description == nil && patch.IconCID == nil && patch.ParentId == nil && patch.Hidden == nil && len(patch.Meta) == 0 {
 		return writeError(c, http.StatusBadRequest, "request.missing_field",
-			"at least one of name, description, iconCid, hidden, meta is required", nil)
+			"at least one of name, description, iconCid, parentId, hidden, meta is required", nil)
 	}
 	if errResp, done := requireCollection(c, sp, id); done {
 		return errResp
 	}
 	if err := sp.Collections().Patch(c.Request().Context(), id, patch); err != nil {
-		if resp, done := collectionLookupError(c, err, sp.Id(), id); done {
+		lookupId := id
+		if patch.ParentId != nil && *patch.ParentId != "" {
+			lookupId = *patch.ParentId
+		}
+		if resp, done := collectionLookupError(c, err, sp.Id(), lookupId); done {
 			return resp
 		}
 		if errors.Is(err, space.ErrTypeRegistered) {
+			if info, gerr := sp.Collections().Get(c.Request().Context(), id); gerr == nil && info.BuiltIn {
+				return writeError(c, http.StatusBadRequest, "collection.registered",
+					"collection is a registered built-in; its metadata is statically declared", map[string]any{"collectionId": id})
+			}
 			return writeError(c, http.StatusBadRequest, "collection.registered",
-				"collection is a registered built-in; its metadata is statically declared", map[string]any{"collectionId": id})
+				"built-in and registered collections cannot be a parent collection",
+				map[string]any{"spaceId": sp.Id(), "collectionId": lookupId})
 		}
-		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id(), "collectionId": id})
+		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id(), "collectionId": lookupId})
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -360,6 +391,7 @@ func collectionInfoToAPI(col space.CollectionInfo) api.CollectionInfo {
 		Description: col.Description,
 		IconCID:     col.IconCID,
 		XKey:        xkey,
+		ParentId:    col.ParentId,
 		BuiltIn:     col.BuiltIn,
 		Hidden:      col.Hidden,
 		Meta:        col.Meta,

@@ -23,7 +23,8 @@ func (c *Client) ChatSend(ctx context.Context, spaceId, objectId string, req api
 	return &out, nil
 }
 
-// ChatEdit replaces the text of an existing message. Server-side
+// ChatEdit replaces the text of an existing message and, when
+// req.Attachments is set, its whole attachments map. Server-side
 // returns 403 if the caller is not the original author. Returns the
 // modify result (versionId of the edit change).
 func (c *Client) ChatEdit(ctx context.Context, spaceId, objectId, msgId string, req api.ChatEditRequest) (*api.ModifyResult, error) {

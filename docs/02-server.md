@@ -418,8 +418,12 @@ when unauthorized): `supported` is what this server's SDK writes,
 stored one is ahead. `newer` flips at runtime when another device on a
 newer release raises the mark: the server keeps serving reads and
 refuses every synced write with `409 sdk.crdt_version_newer` until it
-is upgraded — the signal for a client's "upgrade required" state. A
-release built without the check does not refuse.
+is upgraded — the signal for a client's account-wide "upgrade required"
+state. When a collaborator on a newer release writes into one shared or
+1-1 space without this account's own `crdtVersion` moving, only that
+space becomes read-only (`SpaceInfo.upgradeRequired: true`, and writes
+in that space answer `409 sdk.crdt_version_newer` with `details.scope:
+"space"` and `details.spaceId`), while untouched spaces stay writable.
 
 ## One server = one account
 

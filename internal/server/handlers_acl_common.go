@@ -124,6 +124,10 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusNotFound, "members.not_found",
 			"the space's ACL holds no account of this identity", details)
 	}
+	if errors.Is(err, space.ErrAclRecordNotFound) {
+		return writeError(c, http.StatusNotFound, "acl.record_not_found",
+			"the space's ACL holds no such record", details)
+	}
 	// Before the text matches below: the parent's refusal is worded
 	// "permission denied" too.
 	if resp, done := childSpaceError(c, err, details); done {
@@ -136,17 +140,18 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusForbidden, "acl.forbidden",
 			"the coordinator refuses this operation for this account", details)
 	}
-	// The device's own check of the account's permissions in the ACL.
-	if errors.Is(err, space.ErrInsufficientPermissions) {
-		return writeError(c, http.StatusForbidden, "acl.forbidden",
-			"the space's ACL does not allow this operation for this account", details)
-	}
 	// The coordinator refuses ACL records for a space it holds as
 	// deleted or in pending deletion, which an account deletion makes
 	// of every space the account owns.
 	if errors.Is(err, space.ErrCoordinatorSpaceDeleted) {
 		return writeError(c, http.StatusConflict, "acl.space_deleted",
 			"the network refuses ACL changes for this space: it is deleted there, or its owner's account deletion is pending", details)
+	}
+	// Before sdkOpError, which reads the same sentinel on a content
+	// write as space.read_only.
+	if errors.Is(err, space.ErrInsufficientPermissions) {
+		return writeError(c, http.StatusForbidden, "acl.forbidden",
+			"the space's ACL refuses this operation for this account's role", details)
 	}
 	msg := err.Error()
 	switch {
@@ -158,8 +163,6 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	// of another account.
 	case strings.Contains(msg, "insufficient permissions"):
 		return writeError(c, http.StatusForbidden, "acl.forbidden", msg, details)
-	case strings.Contains(msg, "no record"):
-		return writeError(c, http.StatusNotFound, "acl.record_not_found", msg, details)
 	}
 	return sdkOpError(c, err, details)
 }

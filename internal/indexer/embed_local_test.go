@@ -220,8 +220,9 @@ func norm(vec []float32) float64 {
 
 // TestLoadLlamaRuntime loads a llama.cpp release from its lib dir, the
 // way the embedder child does, and requires a backend to register. Set
-// ANY_TEST_LLAMACPP_LIBDIR to run it: the Windows CI job does, since a
-// DLL that cannot resolve its imports fails only at load time.
+// ANY_TEST_LLAMACPP_LIBDIR to run it: the Linux PR checks and Windows CI
+// jobs do, since a shared lib that cannot resolve its imports fails only
+// at load time.
 func TestLoadLlamaRuntime(t *testing.T) {
 	dir := os.Getenv("ANY_TEST_LLAMACPP_LIBDIR")
 	if dir == "" {

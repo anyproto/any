@@ -2,12 +2,15 @@ package embedded
 
 import (
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,6 +231,71 @@ func TestMemoryLimitApplied(t *testing.T) {
 	}
 }
 
+// TestStopAndTrimReturnMemory confirms a graceful Stop returns a booted
+// engine's heap to the OS before it returns, a hard stop once its
+// teardown ends, and Trim at once, running or not.
+func TestStopAndTrimReturnMemory(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	var calls atomic.Int32
+	orig := freeOSMemory
+	freeOSMemory = func() { calls.Add(1) }
+	t.Cleanup(func() { freeOSMemory = orig })
+	want := func(n int32, after string) {
+		t.Helper()
+		if got := calls.Load(); got != n {
+			t.Fatalf("freed %d times after %s, want %d", got, after, n)
+		}
+	}
+
+	addr, err := start(t.TempDir(), nodeconfFixture(t))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	Trim()
+	want(1, "Trim while running")
+	bootAccount(t, addr)
+	want(1, "an account boot")
+	Stop(true)
+	want(2, "a graceful Stop")
+
+	addr, err = start(t.TempDir(), nodeconfFixture(t))
+	if err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	bootAccount(t, addr)
+	handleMu.Lock()
+	done := handle.done
+	handleMu.Unlock()
+	StopNow()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("hard stop teardown did not end")
+	}
+	want(3, "a hard stop")
+
+	Trim()
+	want(4, "Trim while stopped")
+}
+
+// bootAccount creates an account on the server at addr, which boots its
+// engine.
+func bootAccount(t *testing.T, addr string) {
+	t.Helper()
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Post("http://"+addr+"/v1/auth", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatalf("POST /v1/auth: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("POST /v1/auth: %d %s", resp.StatusCode, body)
+	}
+}
+
 // TestAssembleConfigMode pins the ownership-mode bridge: "" and
 // "standalone" both land on standalone, "managed" lands on managed, an
 // unknown mode or a managed boot without a control token is refused
@@ -333,4 +401,74 @@ func TestAssembleConfigPush(t *testing.T) {
 			t.Fatal("Push.Active() = true without peer id, want false")
 		}
 	})
+}
+
+// TestDumpGoroutines confirms the dump replaces an earlier file with
+// every goroutine's stack, the caller's included, leaves no temp file,
+// and that an unwritable path is an error.
+func TestDumpGoroutines(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "goroutines.txt")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DumpGoroutines(path); err != nil {
+		t.Fatalf("DumpGoroutines: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "TestDumpGoroutines") {
+		t.Fatalf("dump lacks the calling goroutine:\n%.500s", raw)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("dir holds %d entries after the dump, want only the dump", len(entries))
+	}
+	if err := DumpGoroutines(filepath.Join(t.TempDir(), "missing", "g.txt")); err == nil {
+		t.Fatal("DumpGoroutines into a missing dir: want an error")
+	}
+}
+
+// TestStartWaitsForGracefulStop confirms a Start on another thread waits
+// for a graceful Stop's teardown instead of booting a second engine.
+func TestStartWaitsForGracefulStop(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	done := make(chan struct{})
+	handleMu.Lock()
+	handle = &serverHandle{cancel: func() {}, done: done, addr: "127.0.0.1:1"}
+	handleMu.Unlock()
+	stopped := make(chan struct{})
+	go func() { Stop(true); close(stopped) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		handleMu.Lock()
+		taken := handle == nil && stopping != nil
+		handleMu.Unlock()
+		if taken {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Stop did not take the handle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	started := make(chan error, 1)
+	go func() {
+		_, err := start(t.TempDir(), nodeconfFixture(t))
+		started <- err
+	}()
+	select {
+	case err := <-started:
+		t.Fatalf("Start returned during the graceful drain: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(done)
+	<-stopped
+	if err := <-started; err != nil {
+		t.Fatalf("Start after the drain: %v", err)
+	}
 }

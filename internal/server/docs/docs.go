@@ -290,7 +290,7 @@ const docTemplate = `{
                         "type": "integer"
                     },
                     "usageBytes": {
-                        "description": "UsageBytes is the bytes of durable files the account uploaded,\nacross its spaces.",
+                        "description": "UsageBytes is the bytes of durable files charged to this account's\npool (all durable files in spaces it owns, plus its own uploads in\n1-1 spaces).",
                         "type": "integer"
                     }
                 },
@@ -494,6 +494,10 @@ const docTemplate = `{
                             "standalone",
                             "managed"
                         ],
+                        "type": "string"
+                    },
+                    "revision": {
+                        "description": "Revision is opaque. It moves when Authorized, AccountId or Login\nchanges and with the server's own changes to Accounts;\nGET /v1/auth?wait=\u003crevision\u003e answers once it has moved.",
                         "type": "string"
                     }
                 },
@@ -1013,8 +1017,17 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.ChatEditAttachments": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/api.ChatAttachment"
+                },
+                "type": "object"
+            },
             "api.ChatEditRequest": {
                 "properties": {
+                    "attachments": {
+                        "$ref": "#/components/schemas/api.ChatEditAttachments"
+                    },
                     "text": {
                         "type": "string"
                     }
@@ -1159,6 +1172,9 @@ const docTemplate = `{
                     "name": {
                         "type": "string"
                     },
+                    "parentId": {
+                        "type": "string"
+                    },
                     "xKey": {
                         "type": "string"
                     }
@@ -1182,6 +1198,9 @@ const docTemplate = `{
                     },
                     "name": {
                         "type": "string"
+                    },
+                    "parentId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -1202,6 +1221,9 @@ const docTemplate = `{
                         "type": "object"
                     },
                     "name": {
+                        "type": "string"
+                    },
+                    "parentId": {
                         "type": "string"
                     },
                     "xKey": {
@@ -3001,6 +3023,12 @@ const docTemplate = `{
                     "objectId": {
                         "type": "string"
                     },
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedCount": {
+                        "type": "integer"
+                    },
                     "pending": {
                         "items": {
                             "type": "string"
@@ -3017,6 +3045,13 @@ const docTemplate = `{
                     },
                     "treeLen": {
                         "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded in _meta.uv when a higher-version change was\nencountered (not an object count). ParkedCount and OldestParkedAt\nsummarize schema-gated changes waiting in _detached for this object.",
+                        "type": "object"
                     }
                 },
                 "type": "object"
@@ -3596,6 +3631,9 @@ const docTemplate = `{
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "storeEpoch": {
+                        "type": "string"
+                    },
                     "total": {
                         "type": "integer"
                     }
@@ -3963,6 +4001,9 @@ const docTemplate = `{
             },
             "api.SpaceDebugResponse": {
                 "properties": {
+                    "health": {
+                        "$ref": "#/components/schemas/api.SpaceHealthInfo"
+                    },
                     "peers": {
                         "items": {
                             "$ref": "#/components/schemas/api.PeerSyncStats"
@@ -3972,6 +4013,30 @@ const docTemplate = `{
                     },
                     "spaceId": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.SpaceHealthInfo": {
+                "properties": {
+                    "oldestParkedAt": {
+                        "type": "string"
+                    },
+                    "parkedChanges": {
+                        "type": "integer"
+                    },
+                    "parkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarkedObjects": {
+                        "type": "integer"
+                    },
+                    "upgradeMarks": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "UpgradeMarks maps \"*\" (wire protocol) or a dataset name to the lowest\nlocal version recorded across marked objects when a higher-version\nchange was encountered (not an object count).",
+                        "type": "object"
                     }
                 },
                 "type": "object"
@@ -4048,6 +4113,10 @@ const docTemplate = `{
                     },
                     "type": {
                         "type": "string"
+                    },
+                    "upgradeRequired": {
+                        "description": "UpgradeRequired marks a space containing changes written by a newer\nAny release; synced writes in this space answer 409 sdk.crdt_version_newer\nuntil this server is upgraded, while untouched spaces stay writable.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -5145,6 +5214,17 @@ const docTemplate = `{
                 ]
             },
             "get": {
+                "description": "With ` + "`" + `wait` + "`" + `, answers once the reply's revision differs from it, or after 25 s with the same state.",
+                "parameters": [
+                    {
+                        "description": "a revision from an earlier reply",
+                        "in": "query",
+                        "name": "wait",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -8412,7 +8492,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "Join pending owner approval (member) or space load pending (guest)"
+                        "description": "Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
                     },
                     "400": {
                         "content": {
@@ -8432,7 +8512,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); space.already_member — guest token for a space this account already tracks; acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
+                        "description": "space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
                     },
                     "410": {
                         "content": {
@@ -8895,6 +8975,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
                     "409": {
                         "content": {
                             "application/json": {
@@ -9126,6 +9216,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
                     },
                     "500": {
                         "content": {
@@ -10232,6 +10332,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
                     "409": {
                         "content": {
                             "application/json": {
@@ -10241,6 +10351,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Conflict"
+                    },
+                    "410": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Gone"
                     },
                     "500": {
                         "content": {
@@ -10493,6 +10613,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
                     },
                     "410": {
                         "content": {
@@ -11904,6 +12034,16 @@ const docTemplate = `{
                     "204": {
                         "description": "No Content"
                     },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
                     "404": {
                         "content": {
                             "application/json": {
@@ -11963,6 +12103,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Created"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
                     },
                     "409": {
                         "content": {
@@ -12685,6 +12835,26 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -13051,6 +13221,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
                     },
                     "404": {
                         "content": {
@@ -13490,13 +13670,13 @@ const docTemplate = `{
                                     {
                                         "$ref": "#/components/schemas/api.ChatEditRequest",
                                         "summary": "body",
-                                        "description": "New text"
+                                        "description": "New text and, optionally, the new attachments"
                                     }
                                 ]
                             }
                         }
                     },
-                    "description": "New text",
+                    "description": "New text and, optionally, the new attachments",
                     "required": true
                 },
                 "responses": {
@@ -15637,6 +15817,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
                     },
                     "409": {
                         "content": {

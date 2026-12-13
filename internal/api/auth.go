@@ -34,7 +34,8 @@ type AuthCapabilities struct {
 // space registry has synced once from a sync node or a direct peer:
 // until then Authorized is false and every guarded route answers 503
 // auth.login_pending, DELETE /v1/account/deletion excepted. The wait
-// survives a restart and ends on its own; poll GET /v1/auth.
+// survives a restart and ends on its own; follow it with
+// GET /v1/auth?wait=<revision>.
 type LoginState struct {
 	// AccountId is the account being logged in.
 	AccountId string `json:"accountId"`
@@ -57,6 +58,10 @@ type LoginState struct {
 
 // AuthStatusResponse is the GET /v1/auth reply.
 type AuthStatusResponse struct {
+	// Revision is opaque. It moves when Authorized, AccountId or Login
+	// changes and with the server's own changes to Accounts;
+	// GET /v1/auth?wait=<revision> answers once it has moved.
+	Revision string `json:"revision"`
 	// Authorized is true once an account is open for requests. A login
 	// that still waits for its first sync reads false, with Login set.
 	Authorized bool   `json:"authorized"`

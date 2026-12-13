@@ -7,15 +7,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/anyproto/any-sync/util/crypto"
+
 	"github.com/anyproto/any/internal/api"
 )
 
 // TestE2E_MultipeerInviteRefusals: a join with an invite the owner
-// revoked is 410 invite.revoked and posts no request. A space holds one
-// request-to-join invite, so an admin's mint is 409 invite.duplicate
-// while the owner's exists. The admin revokes it and mints its own: the
-// ACL lets an admin do both, and only the owner's mint asks the
-// coordinator to make the space shareable.
+// revoked is 410 invite.revoked and posts no request. A guest token
+// over a pending member request answers with the joining row, and any
+// token from an active member is 409 space.already_member. A space
+// holds one request-to-join invite, so an admin's mint is 409
+// invite.duplicate while the owner's exists. The admin revokes it and
+// mints its own: the ACL lets an admin do both, and only the owner's
+// mint asks the coordinator to make the space shareable.
 func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -84,20 +91,61 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("owner saw a join request from a revoked invite")
 	}
 
-	joinSpace(t, owner, joiner, sp.Id, api.SpacePermissionAdmin)
+	// A guest token over a pending member request answers with the
+	// joining row; once the account is a member it is refused.
+	req := awaitJoinRequest(t, owner, joiner, sp.Id)
+	guestKey, _, err := crypto.GenerateRandomEd25519KeyPair()
+	if err != nil {
+		t.Fatalf("guest key: %v", err)
+	}
+	guestToken, err := space.EncodeInvite(space.Invite{SpaceId: sp.Id, InviteKey: guestKey, Kind: space.InviteKindGuest})
+	if err != nil {
+		t.Fatalf("guest token: %v", err)
+	}
+	guestBody, _ := json.Marshal(api.SpaceJoinRequest{InviteToken: guestToken})
+	var pending api.SpaceInfo
+	mustJSON(t, http.MethodPost, joiner.base+"/v1/spaces/join", string(guestBody), http.StatusAccepted, &pending)
+	if pending.Id != sp.Id || pending.Status != api.SpaceStatusJoining {
+		t.Fatalf("guest token over a pending request: %+v, want %s joining", pending, sp.Id)
+	}
+	acceptJoin(t, owner, joiner, sp.Id, req, api.SpacePermissionAdmin)
+	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/join",
+		string(guestBody), http.StatusConflict); code != "space.already_member" {
+		t.Fatalf("guest token from a member: code = %q, want space.already_member", code)
+	}
+
+	mustJSON(t, http.MethodGet, owner.base+"/v1/spaces/"+sp.Id+"/invites",
+		"", http.StatusOK, &invs)
+	if len(invs.Invites) != 1 || invs.Invites[0].InviteToken == "" {
+		t.Fatalf("invites = %+v, want one with a token", invs.Invites)
+	}
+	body, _ = json.Marshal(api.SpaceJoinRequest{InviteToken: invs.Invites[0].InviteToken})
+	resp, raw := doRequest(t, http.MethodPost, joiner.base+"/v1/spaces/join", string(body))
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("join by an active member: %d %s, want 409", resp.StatusCode, raw)
+	}
+	env = api.ErrorEnvelope{}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("decode error envelope: %v (%s)", err, raw)
+	}
+	if env.Error.Code != "space.already_member" || env.Error.Details["spaceId"] != sp.Id {
+		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
+	}
 
 	// The join left the owner's invite in place.
-	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
-		"", http.StatusConflict); code != "invite.duplicate" {
-		t.Fatalf("admin invite create beside the owner's invite: code = %q, want invite.duplicate", code)
-	}
+	require.Equal(t, "invite.duplicate", mustErrorCode(t, http.MethodPost,
+		joiner.base+"/v1/spaces/"+sp.Id+"/invites", "", http.StatusConflict),
+		"admin invite create beside the owner's invite")
 
 	mustStatus(t, http.MethodDelete, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
 		"", http.StatusNoContent)
+	require.Equal(t, "space.already_member", mustErrorCode(t, http.MethodPost,
+		joiner.base+"/v1/spaces/join", string(body), http.StatusConflict),
+		"join by an active member with a revoked invite")
+
 	var byAdmin api.InviteCreateResponse
 	mustJSON(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
 		"", http.StatusCreated, &byAdmin)
-	if byAdmin.SpaceId != sp.Id || byAdmin.InviteToken == "" {
-		t.Fatalf("admin invite create after the revoke: %+v, want a token for %s", byAdmin, sp.Id)
-	}
+	require.Equal(t, sp.Id, byAdmin.SpaceId, "admin invite create after the revoke")
+	require.NotEmpty(t, byAdmin.InviteToken, "admin invite create after the revoke")
 }

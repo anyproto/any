@@ -17,7 +17,7 @@
 //	  },
 //	  "text":             "<markdown>",                      // ≤ MaxTextBytes
 //	  "mentions":         ["<accountId>", ...],              // server-derived
-//	  "attachments":      {                                  // optional, create-only
+//	  "attachments":      {                                  // optional, author-editable
 //	    "<id>": { "type": "<link|image|…>", "link": "<url>" }
 //	  },
 //	  "reactions":        { "<emoji>": { "<accountId>": <changeTimestamp> } }
@@ -25,10 +25,9 @@
 //
 // `attachments` is a UI-side affordance — a map keyed by short opaque
 // ids (≤ MaxAttachmentIdBytes, [A-Za-z0-9_-]+) carrying {type, link}.
-// Create-only — the handler rejects $set on the attachments path
-// post-create — so once a message lands, its attachments are
-// immutable (matches reactions' append-only stance, simpler to reason
-// about across peers).
+// The author replaces the whole map ($set) or removes it ($unset); a
+// single entry is never patched in place. Mutable, so no handler
+// verdict may read it from Before.
 //
 // `agent` marks the message as authored by an agent acting on the
 // signer's behalf (vs the signer typing it directly). It is NOT
@@ -40,8 +39,7 @@
 // `any://<spaceId>/<objectId>[#turn_<n>]` — opaque to the server) and
 // `done` (required liveness bool: false while the producing run is
 // still going, true on terminal messages; clients key their typing
-// indicator on it). Create-only and immutable as a group, like
-// attachments.
+// indicator on it). Create-only and immutable as a group.
 //
 // Chronological order is `_ver.id` — the SDK's creation-version
 // marker, set once when the record is created (newRecord) and never
@@ -188,15 +186,18 @@ const (
 // sub-field (how the run behind a done:true bubble ended when not
 // normally — `interrupted`, `error`; opaque to the server). v5: the
 // create-only `control` group ({kind, hard?}) — a signal to the agent
-// (`break`), a message that needs no text.
-const dataVersion = "chat_messages-v5"
+// (`break`), a message that needs no text. v6: the author may replace
+// `attachments` after create, and empty `text` beside them. The SDK
+// carries the label without comparing it, so it holds no peer back.
+const dataVersion = "chat_messages-v6"
 
 // handlerVersion is this handler's LOCAL logic version — bumped when a
 // change to the handler makes rows already materialized on disk wrong,
 // so the SDK rebuilds them from the DAG (the SDK's docs/08-versioning.md).
-// It never leaves the device; the wire DataVersion above is what gates
-// peers. v2: the derived createdAt / modifiedAt stamps and the reaction
-// leaves are datetime instants, not epoch numbers.
+// It never leaves the device. The module registers on every
+// controller, so a bump rebuilds every object of every space. v2: the
+// derived createdAt / modifiedAt stamps and the reaction leaves are
+// datetime instants, not epoch numbers.
 const handlerVersion = 2
 
 // Validation limits. Conservative; revisit if real usage hits them.

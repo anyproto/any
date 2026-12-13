@@ -858,3 +858,165 @@ func (d extDate) seconds() int64 {
 	}
 	return int64(d.millis) / 1000
 }
+
+func TestServer_Chat_EditAttachments(t *testing.T) {
+	d, teardown := newTestDeps(t)
+	defer teardown()
+	e := buildEcho(d)
+
+	spaceId, objectId := setupChatFixture(t, e)
+	base := "/v1/spaces/" + spaceId + "/objects/" + objectId
+
+	send := func(body string) string {
+		t.Helper()
+		rec := doJSON(t, e, http.MethodPost, base+"/chat/messages", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
+		}
+		return decodeModifyResult(t, rec.Body.Bytes()).RecordIds[0]
+	}
+	patch := func(id, body string, want int) api.ErrorEnvelope {
+		t.Helper()
+		rec := doJSON(t, e, http.MethodPatch, base+"/chat/messages/"+id, body)
+		if rec.Code != want {
+			t.Fatalf("PATCH %s: %d %s, want %d", body, rec.Code, rec.Body.String(), want)
+		}
+		var env api.ErrorEnvelope
+		if want != http.StatusOK {
+			_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		}
+		return env
+	}
+
+	id := send(`{"text":"hi","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+
+	t.Run("absent leaves attachments", func(t *testing.T) {
+		patch(id, `{"text":"hi edited"}`, http.StatusOK)
+		msg := getChatMsg(t, e, base, id)
+		if msg.Text != "hi edited" || len(msg.Attachments) != 1 || msg.Attachments["a1"].Link != "https://example.com/a" {
+			t.Errorf("got %+v", msg)
+		}
+	})
+
+	t.Run("replace", func(t *testing.T) {
+		patch(id, `{"text":"hi edited","attachments":{"b1":{"type":"image","link":"https://example.com/b.png"},"b2":{"type":"link","link":"any://x/y"}}}`, http.StatusOK)
+		msg := getChatMsg(t, e, base, id)
+		if len(msg.Attachments) != 2 {
+			t.Fatalf("attachments = %+v, want b1, b2", msg.Attachments)
+		}
+		if _, ok := msg.Attachments["a1"]; ok {
+			t.Errorf("a1 survived a replace: %+v", msg.Attachments)
+		}
+		if a := msg.Attachments["b1"]; a.Type != "image" || a.Link != "https://example.com/b.png" {
+			t.Errorf("b1 = %+v", a)
+		}
+	})
+
+	t.Run("attachments only, empty text", func(t *testing.T) {
+		patch(id, `{"text":""}`, http.StatusOK)
+		msg := getChatMsg(t, e, base, id)
+		if msg.Text != "" || len(msg.Attachments) != 2 {
+			t.Errorf("got %+v", msg)
+		}
+		// The kept attachments are re-written in the same change, so a
+		// concurrent edit removing them can't win one path but not both.
+		body, _ := json.Marshal(map[string]any{"objectId": objectId, "dataset": "chat_messages", "filter": map[string]any{"id": id}})
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces/"+spaceId+"/query", string(body))
+		var qr struct {
+			Records []struct {
+				Ver map[string]any `json:"_ver"`
+			} `json:"records"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &qr); err != nil || len(qr.Records) != 1 {
+			t.Fatalf("query: %d %s", rec.Code, rec.Body.String())
+		}
+		if v := qr.Records[0].Ver; v["text"] == nil || v["attachments"] != v["text"] {
+			t.Errorf("_ver.attachments = %v, _ver.text = %v; want the same change", v["attachments"], v["text"])
+		}
+		patch(id, `{"text":"","attachments":{"c1":{"type":"link","link":"https://example.com/c"}}}`, http.StatusOK)
+		if msg := getChatMsg(t, e, base, id); len(msg.Attachments) != 1 || msg.Attachments["c1"].Type != "link" {
+			t.Errorf("got %+v", msg)
+		}
+	})
+
+	t.Run("empty text and no attachments", func(t *testing.T) {
+		env := patch(id, `{"text":"","attachments":{}}`, http.StatusBadRequest)
+		if env.Error.Code != api.ErrChatTextRequired {
+			t.Errorf("code = %q, want %q", env.Error.Code, api.ErrChatTextRequired)
+		}
+		plain := send(`{"text":"plain"}`)
+		env = patch(plain, `{"text":""}`, http.StatusBadRequest)
+		if env.Error.Code != api.ErrChatTextRequired {
+			t.Errorf("code = %q, want %q", env.Error.Code, api.ErrChatTextRequired)
+		}
+	})
+
+	t.Run("remove all with text", func(t *testing.T) {
+		patch(id, `{"text":"caption back","attachments":{}}`, http.StatusOK)
+		msg := getChatMsg(t, e, base, id)
+		if msg.Text != "caption back" || len(msg.Attachments) != 0 {
+			t.Errorf("got %+v", msg)
+		}
+	})
+
+	t.Run("invalid attachments", func(t *testing.T) {
+		env := patch(id, `{"text":"x","attachments":{"bad id":{"type":"link","link":"https://e"}}}`, http.StatusBadRequest)
+		if env.Error.Code != api.ErrChatAttachmentsInvalid {
+			t.Errorf("code = %q, want %q", env.Error.Code, api.ErrChatAttachmentsInvalid)
+		}
+		patch(id, `{"text":"x","attachments":{"a1":{"type":"link","link":"https://e","order":1}}}`, http.StatusBadRequest)
+		for _, body := range []string{`{"text":"x","attachments":[]}`, `{"text":"x","attachments":{"a1":{"type":5,"link":"https://e"}}}`} {
+			env := patch(id, body, http.StatusBadRequest)
+			if !strings.Contains(env.Error.Message, "attachments") || strings.Contains(env.Error.Message, "must be a JSON object") {
+				t.Errorf("%s: message %q doesn't name the attachments field", body, env.Error.Message)
+			}
+		}
+	})
+
+	t.Run("null attachments refused", func(t *testing.T) {
+		withAtt := send(`{"text":"cap","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		patch(withAtt, `{"text":"x","attachments":null}`, http.StatusBadRequest)
+		if msg := getChatMsg(t, e, base, withAtt); msg.Text != "cap" || len(msg.Attachments) != 1 {
+			t.Errorf("refused edit landed: %+v", msg)
+		}
+	})
+
+	t.Run("raw modify can't empty a message", func(t *testing.T) {
+		plain := send(`{"text":"plain"}`)
+		withAtt := send(`{"text":"","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		modify := func(id, ops string) {
+			t.Helper()
+			body := `{"objectId":"` + objectId + `","dataset":"chat_messages","records":[{"id":"` + id + `","ops":` + ops + `}]}`
+			doJSON(t, e, http.MethodPost, "/v1/spaces/"+spaceId+"/modify", body)
+		}
+		modify(plain, `[{"type":"$set","path":"text","value":"plain 2"}]`)
+		if msg := getChatMsg(t, e, base, plain); msg.Text != "plain 2" {
+			t.Fatalf("control edit through /modify didn't land: %+v", msg)
+		}
+		modify(plain, `[{"type":"$set","path":"text","value":""}]`)
+		modify(withAtt, `[{"type":"$unset","path":"attachments"}]`)
+		// A third op that fails on its own must not let the empty text land.
+		modify(plain, `[{"type":"$set","path":"text","value":""},`+
+			`{"type":"$set","path":"attachments","value":{"a1":{"type":"link","link":"https://example.com/a"}}},`+
+			`{"type":"$set","path":"text","value":"`+strings.Repeat("x", 33*1024)+`"}]`)
+		if msg := getChatMsg(t, e, base, plain); msg.Text != "plain 2" {
+			t.Errorf("plain message emptied: %+v", msg)
+		}
+		if msg := getChatMsg(t, e, base, withAtt); len(msg.Attachments) != 1 {
+			t.Errorf("attachment-only message emptied: %+v", msg)
+		}
+	})
+
+	t.Run("text required", func(t *testing.T) {
+		withAtt := send(`{"text":"cap","attachments":{"a1":{"type":"link","link":"https://example.com/a"}}}`)
+		for _, body := range []string{`{"attachments":{"b1":{"type":"link","link":"https://example.com/b"}}}`, `{}`, ``} {
+			env := patch(withAtt, body, http.StatusBadRequest)
+			if env.Error.Code != api.ErrChatTextRequired {
+				t.Errorf("%q: code = %q, want %q", body, env.Error.Code, api.ErrChatTextRequired)
+			}
+		}
+		if msg := getChatMsg(t, e, base, withAtt); msg.Text != "cap" || msg.Attachments["a1"].Link == "" {
+			t.Errorf("caption or attachment lost: %+v", msg)
+		}
+	})
+}

@@ -2,7 +2,7 @@ package index
 
 import (
 	"context"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/anyproto/any-sync-sdk/space"
@@ -96,7 +96,7 @@ func (c *ModuleChunker) resolve(sp space.Space) *moduleCatalog {
 		cat.owners[ds.Name] = ds.Owners
 		cat.names = append(cat.names, ds.Name)
 	}
-	sort.Strings(cat.names)
+	slices.Sort(cat.names)
 	c.trackRetired(sp.Id(), cat.names)
 	return cat
 }

@@ -63,6 +63,7 @@ type NewMessagePayload struct {
 	SpaceName      string        `json:"spaceName"`
 	ChatName       string        `json:"chatName"`
 	SenderName     string        `json:"senderName"`
+	AgentName      string        `json:"agentName,omitempty"`
 	Text           string        `json:"text"`
 	HasAttachments bool          `json:"hasAttachments"`
 	Attachments    []*Attachment `json:"attachments"`
@@ -276,17 +277,15 @@ func heartSpaceKinds(spaceType string) (uxType, kind int) {
 // chatPayload builds the heart-wire Payload JSON for one message
 // record. Enrichment is all local and best-effort: spaceName from the
 // space's Info snapshot, chatName from the chat object's `any.name`
-// (empty when unset), senderName from the agent's `name` on an agent
-// message, otherwise the account profile (empty when no profile was
-// ever written).
+// (empty when unset), senderName from the account profile (empty when
+// no profile was ever written), and agentName from the message's
+// `agent.name` (omitted on plain messages).
 func (s *Service) chatPayload(ctx context.Context, sp space.Space, objectId, msgId string, rec *anyenc.Value) ([]byte, error) {
-	// An agent message shows the agent's name, not the signer's.
-	senderName := string(rec.GetStringBytes(chat.FieldAgent, chat.FieldAgentName))
-	if senderName == "" {
-		if meta, present, err := s.sdk.Account().Metadata(ctx); err == nil && present {
-			senderName = meta.Name
-		}
+	senderName := ""
+	if meta, present, err := s.sdk.Account().Metadata(ctx); err == nil && present {
+		senderName = meta.Name
 	}
+	agentName := string(rec.GetStringBytes(chat.FieldAgent, chat.FieldAgentName))
 	chatName := ""
 	if props, err := sp.Properties().Get(ctx, objectId); err == nil && props != nil {
 		chatName = string(props.GetStringBytes("any", "name"))
@@ -311,6 +310,7 @@ func (s *Service) chatPayload(ctx context.Context, sp space.Space, objectId, msg
 			SpaceName:      info.Name,
 			ChatName:       chatName,
 			SenderName:     senderName,
+			AgentName:      agentName,
 			Text:           truncateRunes(string(rec.GetStringBytes(chat.FieldText)), maxPushTextRunes),
 			HasAttachments: len(atts) > 0,
 			Attachments:    atts,

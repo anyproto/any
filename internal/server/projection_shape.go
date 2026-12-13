@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/valyala/fastjson"
 
@@ -48,12 +49,7 @@ func (s recordShaper) stripped(path []string) bool {
 	if len(path) == 0 {
 		return false
 	}
-	for _, key := range s.strip {
-		if key == path[0] {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.strip, path[0])
 }
 
 // op renders one change op, or reports ok=false to drop it.
@@ -210,10 +206,8 @@ func (s recordShaper) multiFieldKey(key []byte) (int, *projNode, bool) {
 		if i := bytes.IndexByte(top, '.'); i >= 0 {
 			top = top[:i]
 		}
-		for _, k := range s.strip {
-			if string(top) == k {
-				return projOpDrop, nil, false
-			}
+		if slices.Contains(s.strip, string(top)) {
+			return projOpDrop, nil, false
 		}
 	}
 	if s.proj == nil {

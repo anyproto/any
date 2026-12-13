@@ -45,7 +45,7 @@ The SDK returns from `Open` after local wiring only. Eager space loading and off
 
 The search indexer has a background bootstrap of its own that `bootstrapping` does not cover: it discovers spaces, opens each one and checks its persisted cursor without holding sign-in. Until a space's worker is up, searches read its index as it stood at shutdown ([Indexing](../search/indexing.html)).
 
-`crdtVersion` (absent when unauthorized) compares the data-model version this server writes with the one the account records. `newer: true` means another device on a newer release raised it: the server keeps serving reads and refuses every synced write with `409 sdk.crdt_version_newer` until it is upgraded.
+`crdtVersion` (absent when unauthorized) compares the data-model version this server writes with the one the account records. `newer: true` means another device on a newer release raised it: the server keeps serving reads and refuses every synced write with `409 sdk.crdt_version_newer` until it is upgraded. When a collaborator on a newer release writes into one shared or 1-1 space without this account's own `crdtVersion` moving, only that space turns read-only (`SpaceInfo.upgradeRequired: true`, `409 sdk.crdt_version_newer` with `details.scope: "space"` and `details.spaceId`) while other spaces remain writable.
 
 > **Note.** Once the account is open, the server upserts this device's row in the account's [devices registry](../auth/devices.html) (OS and version each boot, hostname as the name on first registration). For a login that happens after the account's first sync, not before.
 

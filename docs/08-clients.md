@@ -660,9 +660,11 @@ backed up in the space); a persistent queue uploads in the background.
 Treat the 201 as done and don't block the UI on `durable`. For a
 "not backed up" badge, hold `GET …/files/stats` and refresh it on
 `GET …/files/subscribe` events (state `inflight`/`limited` →
-`durable`). `limited` means the network refused for quota — offer a
-retry (`POST …/files/:fileId/retry`) after the user frees space;
-`GET /v1/account/limits` reads the account's storage pool.
+`durable`). `limited` means the network refused for quota on the charged
+storage pool — the space owner's pool on non-1-1 spaces, or each
+uploader's own pool on 1-1 spaces — offer a retry
+(`POST …/files/:fileId/retry`) once the charged pool has room again
+(`GET /v1/account/limits` reads this account's pool).
 
 **Receiving a file another member sent.** There is no push
 notification channel to build — the file IS space data. Subscribe to
@@ -791,8 +793,8 @@ The receiver loop is three rules:
 3. **On push**: look up the message's `keyId` → cache miss ⇒ show a
    generic "New message" and move on; hit ⇒ AES-256-GCM decrypt
    (12-byte nonce prefixed to the ciphertext, no AAD) and render from
-   the payload JSON (`spaceId` / `chatId` / `senderName` / `text` are
-   all in the plaintext).
+   the payload JSON (`spaceId` / `chatId` / `senderName` / `agentName` /
+   `text` are all in the plaintext).
 
 Full contract — payload shape, key derivations, heart compatibility,
 the security bound on a leaked `encKey` — in `20-push.md`
@@ -999,8 +1001,8 @@ auth UI may offer. These rules are normative for every client:
    routes but `DELETE /v1/account/deletion` answer
    `503 auth.login_pending`. Show a "waiting for sync"
    screen driven by `login.sync` and the peer counts — `offline` means
-   nothing to sync from is connected — poll `GET /v1/auth` until
-   `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
+   nothing to sync from is connected — follow `GET /v1/auth?wait=<revision>`
+   (`03-api.md` § Auth) until `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
    while `login` is reported, discards the login and what it made on
    the device, so forget the account after it. Start nothing that works
    on the account before then. The wait can outlast the app: a login

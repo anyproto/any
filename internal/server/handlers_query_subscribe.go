@@ -97,7 +97,10 @@ type subscribeResult struct {
 // encodeSnapshot renders the snapshot frame's payload: the materialised
 // window, plus Total and HasNext when asked. A var so tests can slow it.
 var encodeSnapshot = func(res *space.QueryResult, includeTotal bool, shaper recordShaper) ([]byte, error) {
-	payload := api.QuerySubscribeSnapshot{Records: shapeRecords(res.Initial, shaper)}
+	payload := api.QuerySubscribeSnapshot{
+		Records:    shapeRecords(res.Initial, shaper),
+		StoreEpoch: res.StoreEpoch,
+	}
 	if includeTotal {
 		t := res.Total
 		payload.Total = &t
@@ -376,10 +379,12 @@ func writeQuerySubscribeBatch(w http.ResponseWriter, events []space.Subscription
 	defer putFastjsonArena(fa)
 	for i, ev := range events {
 		payload[i] = api.QuerySubscribeEvent{
-			VersionId: string(ev.VersionId),
-			Added:     subRecordsToAPI(ev.Added, fa, shaper),
-			Updated:   subRecordsToAPI(ev.Updated, fa, shaper),
-			Removed:   removedRecordsToAPI(ev.Removed),
+			VersionId:  string(ev.VersionId),
+			ApplySeq:   ev.ApplySeq,
+			StoreEpoch: ev.StoreEpoch,
+			Added:      subRecordsToAPI(ev.Added, fa, shaper),
+			Updated:    subRecordsToAPI(ev.Updated, fa, shaper),
+			Removed:    removedRecordsToAPI(ev.Removed),
 		}
 	}
 	return writeSSEEvent(w, "changes", "", payload)

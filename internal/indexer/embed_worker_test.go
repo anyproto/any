@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/anyproto/any-sync/app/logger"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -66,6 +69,10 @@ func runEmbedHelper(mode string) int {
 			gpu = v
 		}
 		threads, _ := strconv.Atoi(os.Getenv("ANY_EVAL_LOCAL_THREADS"))
+		// ANY_EMBED_WORKER_ORPHAN_GRACE shortens the wait after stdin ends.
+		if d, err := time.ParseDuration(os.Getenv("ANY_EMBED_WORKER_ORPHAN_GRACE")); err == nil {
+			workerOrphanGrace = d
+		}
 		cfg := EmbedWorkerConfig{
 			ModelPath: os.Getenv("ANY_EVAL_LOCAL_MODEL"),
 			LibDir:    os.Getenv("ANY_EVAL_LOCAL_LIBDIR"),
@@ -97,7 +104,7 @@ func runEmbedHelper(mode string) int {
 	// ANY_EMBED_WORKER_ROUTES="<ane>,<llama>,<miss>" rides every document
 	// frame, as the real child's count of its texts per runtime.
 	var routes *workerRoutes
-	if parts := strings.Split(os.Getenv("ANY_EMBED_WORKER_ROUTES"), ","); len(parts) == 3 {
+	if parts := strings.Split(os.Getenv("ANY_EMBED_WORKER_ROUTES"), ","); len(parts) >= 3 {
 		ane, _ := strconv.Atoi(parts[0])
 		llm, _ := strconv.Atoi(parts[1])
 		routes = &workerRoutes{ANE: ane, Llama: llm, Miss: parts[2]}
@@ -109,13 +116,42 @@ func runEmbedHelper(mode string) int {
 		aneStderrLog(aneOffStatus + "llama.cpp embeds everything: no neural engine")
 	case "ready": // the first function loads after the delay
 		aneStderrLog("starting")
+		aneStderrLog("s128 loading")
 		go func() {
 			time.Sleep(delay)
 			aneStderrLog("s128 ready (plan 1ms, load 1ms, 10 operations on the neural engine, 0 on the cpu)")
 		}()
+	case "loaded": // the first function is loaded and nothing else is under way
+		aneStderrLog("starting")
+		aneStderrLog("s128 loading")
+		aneStderrLog("s128 ready (open 1ms, first predict 1ms, validate 1ms; asked for 2ms ago)")
+	case "loading": // inside the first function's load
+		aneStderrLog("starting")
+		aneStderrLog("s128 loading")
+	case "earliercached": // an earlier release's child, its first function loaded from a cached compile
+		aneStderrLog("starting")
+		aneStderrLog("s128 ready (plan 2.1s, load 1.2s, 6000 operations on the neural engine, 14 on the cpu)")
+	case "earliercompiled": // an earlier release's child inside its first load, after a compile
+		aneStderrLog("starting")
+		aneStderrLog("package compiled in 40s")
+	case "offloading": // the path is off with a load still open
+		aneStderrLog("starting")
+		aneStderrLog("s128 loading")
+		aneStderrLog(aneOffStatus + "llama.cpp embeds everything: no function can be used")
+	case "failedlarger": // a larger function is not used; the first one loads after the delay
+		aneStderrLog("starting")
+		aneStderrLog("s512 not used: coreml: load s512: test error 1")
+		go func() {
+			time.Sleep(delay)
+			aneStderrLog("s128 ready (open 1ms, first predict 1ms, validate 1ms; asked for 2ms ago)")
+		}()
+	case "offthenfail": // the path goes off, then a prediction in flight fails
+		aneStderrLog("starting")
+		aneStderrLog(aneOffStatus + "llama.cpp embeds everything: no function can be used")
+		aneStderrLog("s128 failed: late")
 	case "failed": // the first function does not load
 		aneStderrLog("starting")
-		aneStderrLog("s128 not used: core ml plans it off the neural engine")
+		aneStderrLog("s128 not used: coreml: load s128: test error 1")
 	default: // a child that began using Core ML
 		aneStderrLog("starting")
 	}
@@ -168,22 +204,45 @@ func runEmbedHelper(mode string) int {
 		// Deterministic vectors: v[j] = len(text)*10 + j, except the last
 		// component, which carries the frame's text count so a test can
 		// see how the parent split a batch.
-		vecs := make([][]float32, len(req.Texts))
+		// ANY_EMBED_WORKER_DEFER=<prefix>: a bulk frame has no vector for
+		// a text that starts with it, like a text whose function loads.
+		deferPrefix := os.Getenv("ANY_EMBED_WORKER_DEFER")
+		var deferred []int
+		vecs := make([][]float32, 0, len(req.Texts))
 		for i, txt := range req.Texts {
+			if req.Bulk && deferPrefix != "" && strings.HasPrefix(txt, deferPrefix) {
+				deferred = append(deferred, i)
+				continue
+			}
 			v := make([]float32, helperDim)
 			for j := range v {
 				v[j] = float32(len(txt)*10 + j)
 			}
 			v[helperDim-1] = float32(len(req.Texts))
-			vecs[i] = v
+			vecs = append(vecs, v)
 		}
 		bin, dim, err := encodeVectors(vecs)
 		if err != nil {
 			return 1
 		}
 		resp := workerResp{Op: workerOpVectors, N: len(vecs), Dim: dim}
+		// ANY_EMBED_WORKER_MISS=<reason>: llama.cpp embedded every vector
+		// of a document frame, for that reason.
+		if miss := os.Getenv("ANY_EMBED_WORKER_MISS"); miss != "" && len(vecs) > 0 {
+			routes = &workerRoutes{Llama: len(vecs), Miss: miss, Misses: map[string]int{miss: len(vecs)}}
+		} else if miss != "" {
+			routes = nil
+		}
 		if req.Role != workerRoleQuery {
 			resp.Routes = routes
+			if len(deferred) > 0 {
+				rt := workerRoutes{}
+				if routes != nil {
+					rt = *routes
+				}
+				rt.Deferred = deferred
+				resp.Routes = &rt
+			}
 		}
 		if err := writeFrame(out, resp, bin); err != nil {
 			return 1
@@ -277,8 +336,72 @@ func newTestWorker(t *testing.T, h *helperSpawner, gpuLayers int) *workerEmbedde
 	w.lg = logger.NewNamed("indexer.test")
 	w.startTimeout = 30 * time.Second
 	w.newCmd = h.cmd
-	t.Cleanup(func() { _ = w.Close() })
+	t.Cleanup(func() {
+		// Errorf, not Fatalf: the other cleanups still run.
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			_ = w.Close()
+		}()
+		select {
+		case <-closed:
+		case <-time.After(childWaitBound):
+			t.Errorf("the worker's Close did not return in %s\n%s", childWaitBound, goroutineStacks())
+		}
+	})
 	return w
+}
+
+// childWaitBound bounds a test's wait on an embedder child, or on a
+// worker call that waits for one: a hang fails the test and names what
+// it waited for, long before the test binary's timeout.
+const childWaitBound = 30 * time.Second
+
+// recvWithin receives from ch, or fails the test with every goroutine's
+// stack once childWaitBound has passed.
+func recvWithin[T any](t testing.TB, what string, ch <-chan T) T {
+	t.Helper()
+	timer := time.NewTimer(childWaitBound)
+	defer timer.Stop()
+	select {
+	case v := <-ch:
+		return v
+	case <-timer.C:
+		t.Log(goroutineStacks())
+		t.Fatalf("no %s in %s", what, childWaitBound)
+	}
+	var zero T
+	return zero
+}
+
+// doneWithin runs fn on a goroutine of its own and waits for it as
+// recvWithin does.
+func doneWithin(t testing.TB, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	recvWithin(t, what, done)
+}
+
+// closeWithin closes w within childWaitBound.
+func closeWithin(t testing.TB, w *workerEmbedder) {
+	t.Helper()
+	var err error
+	doneWithin(t, "return from the worker's Close", func() { err = w.Close() })
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// goroutineStacks is every goroutine's stack, for a test that gave up
+// waiting.
+func goroutineStacks() string {
+	var b strings.Builder
+	_ = pprof.Lookup("goroutine").WriteTo(&b, 2)
+	return b.String()
 }
 
 // clearBackoff skips the restart wait a failure imposes, so a test can
@@ -462,7 +585,7 @@ func TestWorkerEmbedder_QueryJumpsDocQueue(t *testing.T) {
 	default:
 	}
 	for i := 0; i < 2; i++ {
-		b := <-docsDone
+		b := recvWithin(t, "end of a batch", docsDone)
 		if b.err != nil {
 			t.Fatal(b.err)
 		}
@@ -489,13 +612,17 @@ func TestChildSlot_QueryPreemptsQueuedDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	order := make(chan string, 2)
+	var released sync.WaitGroup
+	released.Add(2)
 	go func() {
+		defer released.Done()
 		_ = s.acquire(ctx, false)
 		order <- "doc"
 		s.release(false)
 	}()
 	time.Sleep(50 * time.Millisecond) // let the doc waiter park
 	go func() {
+		defer released.Done()
 		_ = s.acquire(ctx, true)
 		order <- "query"
 		s.release(true)
@@ -512,6 +639,7 @@ func TestChildSlot_QueryPreemptsQueuedDocs(t *testing.T) {
 	if second := <-order; second != "doc" {
 		t.Fatalf("second served %q, want doc", second)
 	}
+	released.Wait() // each waiter reports its turn before it releases
 	if !s.tryAcquire() {
 		t.Fatal("slot not free after both released")
 	}
@@ -550,7 +678,7 @@ func TestWorkerEmbedder_DocsProgressUnderQueryStream(t *testing.T) {
 	defer cancel()
 	vecs, err := w.EmbedDocs(ctx, texts)
 	close(stop)
-	qwg.Wait()
+	doneWithin(t, "end of the query callers", qwg.Wait)
 	if err != nil {
 		t.Fatalf("doc batch starved by queries: %v", err)
 	}
@@ -643,6 +771,66 @@ func TestWorkerEmbedder_CrashWithGPUOffKeepsSpec(t *testing.T) {
 	}
 }
 
+func TestWorkerEmbedder_StartFailureDemotesToCPU(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	h := &helperSpawner{modes: []string{"exit", "ok"}}
+	w := newTestWorker(t, h, -1)
+	w.lg = logger.CtxLogger{Logger: zap.New(core)}
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.True(t, gpuDisabled(w))
+	require.Len(t, logs.All(), 1)
+	assert.Contains(t, logs.All()[0].ContextMap()["childStderr"], "cannot load model")
+
+	clearBackoff(w)
+	_, err = w.EmbedDocs(context.Background(), []string{"again"})
+	require.NoError(t, err)
+	require.Equal(t, 2, h.spawns())
+	assert.Equal(t, -1, h.spec(0).gpuLayers)
+	assert.Equal(t, 0, h.spec(1).gpuLayers)
+}
+
+func TestWorkerEmbedder_StartFailureWithGPUOffKeepsSpec(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	h := &helperSpawner{modes: []string{"exit", "ok"}}
+	w := newTestWorker(t, h, 0)
+	w.lg = logger.CtxLogger{Logger: zap.New(core)}
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.False(t, gpuDisabled(w))
+	assert.Empty(t, logs.All())
+}
+
+func TestWorkerEmbedder_StartTimeoutDemotesToCPU(t *testing.T) {
+	h := &helperSpawner{modes: []string{"slowstart", "ok"}, env: delayEnv(time.Second)}
+	w := newTestWorker(t, h, -1)
+	w.startTimeout = 100 * time.Millisecond
+
+	_, err := w.EmbedDocs(context.Background(), []string{"x"})
+	require.ErrorIs(t, err, ErrEmbedderUnavailable)
+	assert.True(t, gpuDisabled(w))
+
+	clearBackoff(w)
+	w.startTimeout = 5 * time.Second
+	_, err = w.EmbedDocs(context.Background(), []string{"again"})
+	require.NoError(t, err)
+	require.Equal(t, 2, h.spawns())
+	assert.Equal(t, 0, h.spec(1).gpuLayers)
+}
+
+func TestWorkerEmbedder_CloseDuringSpawnWithGPUDoesNotDemote(t *testing.T) {
+	h := &helperSpawner{modes: []string{"slowstart"}, env: delayEnv(5 * time.Second)}
+	w := newTestWorker(t, h, -1)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := w.EmbedDocs(ctx, []string{"x"})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	closeWithin(t, w)
+	assert.False(t, gpuDisabled(w))
+}
+
 // An abort inside llama.cpp prints its message and a native backtrace,
 // and the Go runtime adds a dump that ends in registers. The death report
 // quotes the message and what was printed above it.
@@ -671,6 +859,28 @@ func TestWorkerEmbedder_DeathReportKeepsTheCause(t *testing.T) {
 		if strings.Contains(quoted+" ", not) {
 			t.Errorf("death report quotes %q: %s", not, quoted)
 		}
+	}
+}
+
+// The exit wake comes after errDone is closed: a request it wakes finds
+// the child gone, not a stream to write to.
+func TestEmbedChild_ExitWakesAfterErrDone(t *testing.T) {
+	c := &embedChild{stderr: &lineTail{max: workerStderrTail}, errDone: make(chan struct{}), settled: make(chan struct{})}
+	wakes, closed := 0, false
+	c.onStatus = func(exited, _ bool) {
+		if !exited {
+			return
+		}
+		wakes++
+		select {
+		case <-c.errDone:
+			closed = true
+		default:
+		}
+	}
+	c.pumpStderr(strings.NewReader(aneLogPrefix+"starting\n"+aneLogPrefix+"s128 loading\n"), logger.NewNamed("indexer.test"))
+	if wakes != 1 || !closed {
+		t.Fatalf("%d exit wakes, errDone closed at the wake %v; want one, after errDone", wakes, closed)
 	}
 }
 
@@ -930,7 +1140,7 @@ func TestWorkerEmbedder_SetThreadsWhileBusy(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > frame/2 {
 		t.Fatalf("SetThreads waited %s for the frame in flight", elapsed)
 	}
-	if err := <-errCh; err != nil {
+	if err := recvWithin(t, "end of the frame in flight", errCh); err != nil {
 		t.Fatalf("the frame in flight failed: %v", err)
 	}
 	if h.spawns() != 1 {
@@ -953,9 +1163,7 @@ func TestWorkerEmbedder_CloseReapsChild(t *testing.T) {
 	if _, err := w.EmbedDocs(context.Background(), []string{"x"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	if st := h.cmdAt(0).ProcessState; st == nil || !st.Exited() {
 		t.Fatalf("child not reaped on Close: %v", st)
 	}
@@ -998,9 +1206,7 @@ func TestWorkerEmbedder_IdleRetiresChild(t *testing.T) {
 	if h.spawns() != 2 {
 		t.Fatalf("spawned %d children, want a respawn after retirement", h.spawns())
 	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	time.Sleep(3 * w.idleTimeout) // a countdown armed before Close must not act after it
 	if h.spawns() != 2 {
 		t.Fatalf("spawned %d children after Close", h.spawns())
@@ -1077,10 +1283,16 @@ func TestWorkerEmbedder_RequestRacingIdleRetirement(t *testing.T) {
 				runtime.Gosched()
 			}
 		}
-		if _, err := w.EmbedQuery(context.Background(), "q"); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), childWaitBound)
+		_, err := w.EmbedQuery(ctx, "q")
+		if ctx.Err() != nil {
+			t.Log(goroutineStacks())
+		}
+		cancel()
+		if err != nil {
 			t.Fatalf("round %d: request racing the retirement failed: %v", i, err)
 		}
-		<-done
+		recvWithin(t, "end of the idle retirement", done)
 	}
 	if n := h.spawns(); n < 1+rounds/2 {
 		t.Fatalf("spawned %d children, want a fresh one after every retirement", n)
@@ -1104,9 +1316,7 @@ func TestWorkerEmbedder_CloseDuringIdleRetirement(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	start := time.Now()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	if elapsed := time.Since(start); elapsed > workerStopGrace/2 {
 		t.Fatalf("Close waited %s for the retirement's grace", elapsed)
 	}
@@ -1147,9 +1357,7 @@ func TestWorkerEmbedder_CloseInterruptsRequest(t *testing.T) {
 	// Let the request reach the child before closing.
 	waitLive(t, w)
 	start := time.Now()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	if elapsed := time.Since(start); elapsed > 30*time.Second {
 		t.Fatalf("Close waited %s for the in-flight request", elapsed)
 	}
@@ -1181,16 +1389,14 @@ func TestWorkerEmbedder_CloseWithDetachedRoundTrip(t *testing.T) {
 	waitReady(t, w)
 	time.Sleep(50 * time.Millisecond) // the frame is on the wire
 	cancel()
-	if err := <-errCh; !errors.Is(err, context.Canceled) {
+	if err := recvWithin(t, "return of the cancelled frame", errCh); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	if st := h.cmdAt(0).ProcessState; st != nil {
 		t.Fatal("an abandoned frame must not reap the child")
 	}
 	start := time.Now()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	if elapsed := time.Since(start); elapsed > 30*time.Second {
 		t.Fatalf("Close waited %s for the detached frame", elapsed)
 	}
@@ -1225,9 +1431,7 @@ func TestWorkerEmbedder_CloseReleasesQueuedCallers(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond) // both parked on the slot
 	start := time.Now()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	for i := 0; i < 3; i++ {
 		select {
 		case err := <-errs:
@@ -1254,9 +1458,7 @@ func TestWorkerEmbedder_CloseDuringSpawn(t *testing.T) {
 		t.Fatalf("err = %v, want DeadlineExceeded", err)
 	}
 	start := time.Now()
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeWithin(t, w)
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("Close waited %s for the spawn", elapsed)
 	}
@@ -1316,6 +1518,20 @@ func TestEmbedderCmdArgs(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestEmbedderCmdEnv(t *testing.T) {
+	t.Setenv("GGML_VK_VISIBLE_DEVICES", "0")
+
+	gpuCmd, err := embedderCmd(localSpec{modelPath: "/m.gguf", nCtx: 2048, batchDocs: 1, gpuLayers: -1})
+	require.NoError(t, err)
+	assert.Nil(t, gpuCmd.Env)
+
+	cpuCmd, err := embedderCmd(localSpec{modelPath: "/m.gguf", nCtx: 2048, batchDocs: 1, gpuLayers: 0})
+	require.NoError(t, err)
+	env := cpuCmd.Environ()
+	assert.Contains(t, env, "GGML_VK_VISIBLE_DEVICES=")
+	assert.NotContains(t, env, "GGML_VK_VISIBLE_DEVICES=0")
 }
 
 // Metal logs dozens of "<capability> = true" lines under the same

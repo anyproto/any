@@ -214,8 +214,9 @@ components:
           type: integer
         usageBytes:
           description: |-
-            UsageBytes is the bytes of durable files the account uploaded,
-            across its spaces.
+            UsageBytes is the bytes of durable files charged to this account's
+            pool (all durable files in spaces it owns, plus its own uploads in
+            1-1 spaces).
           type: integer
       type: object
     api.AddDatasetFieldResponse:
@@ -411,6 +412,12 @@ components:
           enum:
           - standalone
           - managed
+          type: string
+        revision:
+          description: |-
+            Revision is opaque. It moves when Authorized, AccountId or Login
+            changes and with the server's own changes to Accounts;
+            GET /v1/auth?wait=<revision> answers once it has moved.
           type: string
       type: object
     api.BacklinksAllResponse:
@@ -933,8 +940,14 @@ components:
         type:
           type: string
       type: object
+    api.ChatEditAttachments:
+      additionalProperties:
+        $ref: '#/components/schemas/api.ChatAttachment'
+      type: object
     api.ChatEditRequest:
       properties:
+        attachments:
+          $ref: '#/components/schemas/api.ChatEditAttachments'
         text:
           type: string
       type: object
@@ -1042,6 +1055,8 @@ components:
           type: object
         name:
           type: string
+        parentId:
+          type: string
         xKey:
           type: string
       type: object
@@ -1058,6 +1073,8 @@ components:
           type: object
         name:
           type: string
+        parentId:
+          type: string
       type: object
     api.CollectionsCreateRequest:
       properties:
@@ -1071,6 +1088,8 @@ components:
           additionalProperties: {}
           type: object
         name:
+          type: string
+        parentId:
           type: string
         xKey:
           type: string
@@ -2528,6 +2547,10 @@ components:
           type: integer
         objectId:
           type: string
+        oldestParkedAt:
+          type: string
+        parkedCount:
+          type: integer
         pending:
           items:
             type: string
@@ -2544,6 +2567,15 @@ components:
           type: string
         treeLen:
           type: integer
+        upgradeMarks:
+          additionalProperties:
+            type: integer
+          description: |-
+            UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+            local version recorded in _meta.uv when a higher-version change was
+            encountered (not an object count). ParkedCount and OldestParkedAt
+            summarize schema-gated changes waiting in _detached for this object.
+          type: object
       type: object
     api.ObjectGetResponse:
       properties:
@@ -2979,6 +3011,8 @@ components:
             type: object
           type: array
           uniqueItems: false
+        storeEpoch:
+          type: string
         total:
           type: integer
       type: object
@@ -3318,6 +3352,8 @@ components:
       type: object
     api.SpaceDebugResponse:
       properties:
+        health:
+          $ref: '#/components/schemas/api.SpaceHealthInfo'
         peers:
           items:
             $ref: '#/components/schemas/api.PeerSyncStats'
@@ -3325,6 +3361,25 @@ components:
           uniqueItems: false
         spaceId:
           type: string
+      type: object
+    api.SpaceHealthInfo:
+      properties:
+        oldestParkedAt:
+          type: string
+        parkedChanges:
+          type: integer
+        parkedObjects:
+          type: integer
+        upgradeMarkedObjects:
+          type: integer
+        upgradeMarks:
+          additionalProperties:
+            type: integer
+          description: |-
+            UpgradeMarks maps "*" (wire protocol) or a dataset name to the lowest
+            local version recorded across marked objects when a higher-version
+            change was encountered (not an object count).
+          type: object
       type: object
     api.SpaceInfo:
       properties:
@@ -3392,6 +3447,12 @@ components:
           type: string
         type:
           type: string
+        upgradeRequired:
+          description: |-
+            UpgradeRequired marks a space containing changes written by a newer
+            Any release; synced writes in this space answer 409 sdk.crdt_version_newer
+            until this server is upgraded, while untouched spaces stay writable.
+          type: boolean
       type: object
     api.SpaceJoinRequest:
       properties:
@@ -4227,6 +4288,14 @@ paths:
       tags:
       - auth
     get:
+      description: With `wait`, answers once the reply's revision differs from it,
+        or after 25 s with the same state.
+      parameters:
+      - description: a revision from an earlier reply
+        in: query
+        name: wait
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -6359,6 +6428,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Not Found
         "409":
           content:
             application/json:
@@ -6531,6 +6606,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Not Found
         "500":
           content:
             application/json:
@@ -7222,12 +7303,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Conflict
+        "410":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Gone
         "500":
           content:
             application/json:
@@ -7382,6 +7475,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Conflict
         "410":
           content:
             application/json:
@@ -8245,6 +8344,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -8292,6 +8397,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.InviteCreateResponse'
           description: Created
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
         "409":
           content:
             application/json:
@@ -8760,6 +8871,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Conflict
         "500":
           content:
             application/json:
@@ -8853,6 +8976,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -9126,9 +9255,9 @@ paths:
               oneOf:
               - type: object
               - $ref: '#/components/schemas/api.ChatEditRequest'
-                description: New text
+                description: New text and, optionally, the new attachments
                 summary: body
-        description: New text
+        description: New text and, optionally, the new attachments
         required: true
       responses:
         "200":
@@ -10573,6 +10702,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Not Found
         "409":
           content:
             application/json:
@@ -12302,8 +12437,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.SpaceInfo'
-          description: Join pending owner approval (member) or space load pending
-            (guest)
+          description: Join pending owner approval (member token, or a guest token
+            while a member request is pending) or space load pending (guest)
         "400":
           content:
             application/json:
@@ -12316,11 +12451,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: space.deleted — the space was deleted on this account (any
-            token); space.already_member — guest token for a space this account already
-            tracks; acl.not_parent_member — a child space, and this account is not
-            a member of its parent; space.parent_not_available — a child space, and
-            its parent's ACL is not on the network yet; space.parent_deleted — a child
-            space, and its parent is deleted or in deletion
+            token); acl.space_deleted — the network holds the space as deleted (member
+            token); space.already_member — the account is an active member (member
+            token) or tracks the space outside guest mode (guest token); acl.not_parent_member
+            — a child space, and this account is not a member of its parent; space.parent_not_available
+            — a child space, and its parent's ACL is not on the network yet; space.parent_deleted
+            — a child space, and its parent is deleted or in deletion
         "410":
           content:
             application/json:

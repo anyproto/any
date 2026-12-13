@@ -91,7 +91,7 @@ clean:
 	rm -rf $(OUT) dist
 
 # Build one any payload (host platform by default) into dist/.
-# Override with PLATFORM=darwin-arm64|darwin-x64|linux-x86_64|windows-x86_64.
+# Override with PLATFORM=darwin-arm64|darwin-x64|linux-arm64|linux-x86_64|windows-x86_64.
 any:
 	scripts/build-any.sh $${PLATFORM:-host} dist
 

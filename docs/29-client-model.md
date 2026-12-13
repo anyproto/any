@@ -258,7 +258,7 @@ collection sets its own through `PATCH …/collections/:collectionId`.
       → 201 {"typeId": "…"}
 
     POST /v1/spaces/:spaceId/collections
-      {name?, description?, iconCid?, xKey, hidden?, meta?}
+      {name?, description?, iconCid?, xKey, parentId?, hidden?, meta?}
       → 201 {"collectionId": "…"}
 
 Both require a non-empty `xKey` (slug the name, with a `_2`, `_3`, …

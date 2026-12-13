@@ -1,10 +1,18 @@
 package api
 
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+)
+
 // ChatAttachment is one entry in a message's attachments map. `Type`
 // is an open enum — known values are "link" and "image"; clients fall
 // back to rendering `Link` as a plain anchor for unknown types. `Link`
 // is the URL (any:// for in-space references, https:// or similar for
-// out-of-space resources). Attachments are immutable post-create.
+// out-of-space resources). The author replaces the whole set on edit.
 type ChatAttachment struct {
 	Type string `json:"type"`
 	Link string `json:"link"`
@@ -70,7 +78,8 @@ type ChatAgentMeta struct {
 // acting on behalf of the signer (vs typed by the signer directly).
 //
 // `attachments` is a map keyed by short opaque ids (≤ 64 chars,
-// [A-Za-z0-9_-]+) carrying {type, link, order?}. Create-only.
+// [A-Za-z0-9_-]+) carrying {type, link}. The author can replace the
+// whole map later through ChatEditRequest.
 //
 // `context` is the sender's view at send time (ChatMessageContext).
 // Optional, create-only.
@@ -86,12 +95,41 @@ type ChatSendRequest struct {
 	Control          *ChatMessageControl       `json:"control,omitempty"`
 }
 
-// ChatEditRequest is the body of PATCH .../messages/:msgId. Only
-// `text` is editable post-creation — replyToMessageId is intentionally
-// stable so thread structure doesn't shift. Edit by non-author returns
-// 403 chat.not_author.
+// ChatEditRequest is the body of PATCH .../messages/:msgId: the full new
+// text (required, may be "") and optionally the full new attachments
+// map. Contract: docs/03-api.md § Edit / delete.
 type ChatEditRequest struct {
-	Text string `json:"text"`
+	Text        *string             `json:"text"`
+	Attachments ChatEditAttachments `json:"attachments,omitzero"`
+}
+
+// ChatEditAttachments is nil when the key is absent (keep) and empty
+// for `{}` (remove all). JSON null is refused rather than read as either.
+type ChatEditAttachments map[string]ChatAttachment
+
+func (m *ChatEditAttachments) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return &json.UnmarshalTypeError{
+			Value: "null; send {} to remove every attachment",
+			Type:  reflect.TypeFor[ChatEditAttachments](),
+			Field: "attachments",
+		}
+	}
+	// Strict like the body binder: an unknown entry field is an error.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var v map[string]ChatAttachment
+	if err := dec.Decode(&v); err != nil {
+		// The inner decoder doesn't know the field; name it so the bind
+		// error points at `attachments`, not at the whole body.
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			te.Field = strings.TrimSuffix("attachments."+te.Field, ".")
+		}
+		return err
+	}
+	*m = v
+	return nil
 }
 
 // Error code namespace for chat endpoints.

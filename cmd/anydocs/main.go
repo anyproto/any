@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -17,7 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -185,20 +186,19 @@ func run(src, out string) error {
 		return fmt.Errorf("missing %s/index.md", src)
 	}
 
-	sort.SliceStable(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
+	slices.SortStableFunc(sections, func(a, b *section) int { return cmp.Compare(a.Order, b.Order) })
 	home.Body = template.HTML(numberSectionCards(string(home.Body), sections))
 	var all []*page
 	all = append(all, home)
 	for _, s := range sections {
-		sort.SliceStable(s.Pages, func(i, j int) bool {
-			a, b := s.Pages[i], s.Pages[j]
+		slices.SortStableFunc(s.Pages, func(a, b *page) int {
 			if a.IsIndex != b.IsIndex {
-				return a.IsIndex
+				if a.IsIndex {
+					return -1
+				}
+				return 1
 			}
-			if a.Order != b.Order {
-				return a.Order < b.Order
-			}
-			return a.Src < b.Src
+			return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.Src, b.Src))
 		})
 		all = append(all, s.Pages...)
 	}
@@ -363,7 +363,7 @@ func searchParts(parts []part) []part {
 		order[i] = i
 		lengths[i] = utf8.RuneCountInString(p.Text)
 	}
-	sort.SliceStable(order, func(i, j int) bool { return lengths[order[i]] < lengths[order[j]] })
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(lengths[a], lengths[b]) })
 	remaining := searchTextLimit
 	for i, index := range order {
 		budget := min(lengths[index], remaining/(len(order)-i))

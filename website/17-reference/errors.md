@@ -31,7 +31,7 @@ Every error response from the any server — whatever the status code — has th
 |---|---|
 | 400 | validation error on body, path params or query string |
 | 401 | `auth.required` — the server has no account booted yet; `access.signature_rejected` — the invite service refused this account's signature |
-| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest and reader writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
+| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
 | 404 | target not found (space, object, type, collection, record, version, route) |
 | 405 | the surface is not available on the tech space (`space.unsupported`) |
 | 409 | conflict — duplicate, precondition failed, not converged yet, feature disabled |
@@ -68,7 +68,7 @@ Panics are converted to `500 internal` with a generic message.
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
 | `auth.required` | 401 | server unauthorized — `POST /v1/auth` first |
-| `auth.login_pending` | 503 | a login waits for the account's first sync — poll `GET /v1/auth` |
+| `auth.login_pending` | 503 | a login waits for the account's first sync — follow `GET /v1/auth?wait=<revision>` |
 | `auth.already_authorized` | 409 | `{}` while an account runs (a fresh account is never minted in place), or `DELETE /v1/auth/login` on an open account |
 | `auth.login_not_discardable` | 409 | `DELETE /v1/auth/login`: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; `login.json` unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed |
 | `auth.not_managed` | 403 | standalone server: a different account on `POST`, or `DELETE` — switching means a restart |
@@ -113,8 +113,8 @@ Panics are converted to `500 internal` with a generic message.
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
-| `space.already_member` | 409 | a guest token for a space this account already tracks as a member |
-| `space.read_only` | 403 | a guest or reader tried to write |
+| `space.already_member` | 409 | `POST /v1/spaces/join` by an active member, or with a guest token for a space this account tracks outside guest mode; `details.spaceId` names it |
+| `space.read_only` | 403 | a guest, a reader or a removed member tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
 | `space.has_children` | 409 | `DELETE` of an organization that still has [child spaces](../collaboration/child-spaces.html); nothing is deleted. `details.childSpaceId` names a child that is in the account's own space list, and is absent when the list holds none: remove a child the children list does not show with `DELETE /v1/spaces/:spaceId`, and delete the organization again. Also `POST /v1/account/deletion` while a space the account owns holds a child space of another account, with no details; nothing is changed: delete those children, or hand their organizations to another owner, then ask again |
 | `space.parent_not_available` | 409 | the parent of a child space is not on the network yet: the coordinator does not know it, or cannot read its ACL; also the account's own parent, or one this device does not store, while no node holds it yet, and `GET …/children` of a parent whose ACL has not reached the network yet; add, accept, ownership and join on a child while the ACL of its parent is not on the network. Passes by itself: wait, or `retry-push` |
@@ -135,7 +135,7 @@ Panics are converted to `500 internal` with a generic message.
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
 | `invite.not_found` | 404 | unknown invite record |
 | `invite.duplicate` | 409 | this device's copy of the ACL holds the space's invite: a space holds one, and a mint replaces nothing. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: it then answers this code |
-| `invite.revoked` | 410 | join with an invite the space no longer holds: revoked, replaced or never minted |
+| `invite.revoked` | 410 | join by a non-member with an invite the space no longer holds: revoked, replaced or never minted |
 | `guest_key.not_found` | 404 | revoke with no active guest key |
 
 ### Objects, bundles, catalog
@@ -191,12 +191,15 @@ Panics are converted to `500 internal` with a generic message.
 | `type.reserved_carrier` | 400 | object create, `POST …/type/:typeId` or an `any.type` op names a type only its own root may carry — one declaring a reserved module (`details.typeId`) |
 | `collection.not_found` | 404 | unknown collectionId (400 inside a bundle ensure) |
 | `collection.not_a_collection` | 400 | a `…/collections` route, or `POST …/properties/:objectId/collections/:collectionId`, names a user **type** (`details.typeId`). A registered type id (`page`, `dataview`) answers `404 collection.not_found` |
-| `collection.registered` | 400 | PATCH the metadata of a registered built-in collection (`miniapp`, `bin`, `template`), or DELETE it or the meta row `collection` |
+| `collection.registered` | 400 | PATCH the metadata of a registered built-in collection (`miniapp`, `bin`, `template`), DELETE it or the meta row `collection`, or pass one as `parentId` |
+| `collection.cycle` | 409 | `collection.parentId` (on collection create, PATCH, properties set, or modify) introduces a cycle in the collection hierarchy |
+| `collection.depth_exceeded` | 400 | `collection.parentId` (on collection create, PATCH, properties set, or modify) exceeds the 16-ancestor depth cap |
+| `collection.limit_exceeded` | 400 | an object membership write (object create, attach collection, bundle `rootCollections`, or modify on `any.directCollections`) exceeds the 64-direct-collection cap |
 | `template.type_mismatch` | 400 | `POST …/objects` with `from` and a `type` that is not the source's (`details.from`, `details.type`) — a copy keeps the source's type; omit `type` |
 | `template.record_refused` | 409 | `POST …/objects` with `from`: a record of the source no longer passes its dataset's create rules, or a handler rejects it at apply (`details.from`); the half copy is deleted — repair the source |
-| `membership.wrong_slot` | 400 | a raw `…/modify` write put a known collection id in `any.type` or a known type id in `any.collections` |
+| `membership.wrong_slot` | 400 | a raw `…/modify` write put a known collection id in `any.type` or a known type id in `any.directCollections` |
 | `membership.type_required` | 400 | a raw write cleared `any.type`; every object has exactly one type |
-| `membership.meta_type` | 400 | a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as `any.type`; also `POST …/objects` whose `from` names a definition's own row |
+| `membership.meta_type` | 400 | a write set a meta id (`any`, `type`, `collection`, `spaceIndex`) as `any.type`, or as `collection.parentId` (on collection create, PATCH, properties set, or modify); also `POST …/objects` whose `from` names a definition's own row |
 | `property.not_found` | 400 | a value write names a property the owner — the object's type or one of its collections — does not declare |
 | `property.kind_mismatch` | 400 | write violated the immutable kind |
 | `property.xkey_conflict` | 409 | another property of the same type or collection holds this `xKey` (`details.xKey`, `details.existingPropId`) |
@@ -208,7 +211,7 @@ Panics are converted to `500 internal` with a generic message.
 
 | Code | Status | Meaning |
 |---|---|---|
-| `chat.text_required` | 400 | no text, attachments or control |
+| `chat.text_required` | 400 | send with no text, attachments or control; edit without `text`, or leaving neither text nor attachments |
 | `chat.text_too_long` | 400 | text over 32 KiB (`details.max_bytes`, `got_bytes`) |
 | `chat.reply_id_invalid` | 400 | `replyToMessageId` over 256 bytes |
 | `chat.agent_invalid` | 400 | malformed `agent` group |
@@ -284,7 +287,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `sdk.not_implemented` | 501 | placeholder route (sync-status peers) |
 | `sdk.not_found` | 404 | the engine reports no such target (unknown object, property or definition) |
-| `sdk.crdt_version_newer` | 409 | the account's data was written by a newer release (`details.stored` > `details.supported`): booting it refuses, a running server turns read-only until upgraded (`GET /v1/health` → `crdtVersion`) |
+| `sdk.crdt_version_newer` | 409 | data was written by a newer release: either the account's data version is ahead (`details.stored` > `details.supported`: booting refuses, a running server turns read-only account-wide; `GET /v1/health` → `crdtVersion`), or one space contains newer-version changes (`details.scope: "space"`, `details.spaceId`, `SpaceInfo.upgradeRequired: true`: only that space is read-only until upgraded) |
 | `sdk.store_corrupt` | 500 | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); booting it refuses and it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
 | `storage.no_space` | 507 | the device has no disk space left — `POST /v1/auth` could not create the account dir, write the device key or open a store; free space and retry |
 | `network.unreachable` | 503 | a call that needs an answer from the any-sync network reached no coordinator or node: the child-space routes, and `DELETE` of an organization the account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete; nothing changed. Also invite create, guest key and direct add when no coordinator or node could be reached |
