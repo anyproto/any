@@ -158,7 +158,7 @@ type ACLChangePermissionsRequest struct {
 
 // ACLRemoveRequest is the body of POST /v1/spaces/:spaceId/acl/remove.
 type ACLRemoveRequest struct {
-	Identities []string `json:"identities"`
+	Identities []string `json:"identities" validate:"required"`
 }
 
 // ACLAddAccount is one entry in an AddAccounts batch.
@@ -176,7 +176,7 @@ type ACLAddRequest struct {
 // ACLOwnershipRequest is the body of POST /v1/spaces/:spaceId/acl/ownership
 // and of POST /v1/children/:childId/acl/ownership.
 type ACLOwnershipRequest struct {
-	NewOwner string `json:"newOwner"`
-	// OldOwnerPerm is the role the previous owner keeps. Required.
-	OldOwnerPerm string `json:"oldOwnerPerm" enums:"reader,writer,admin"`
+	NewOwner string `json:"newOwner" validate:"required"`
+	// OldOwnerPerm is the role the previous owner keeps.
+	OldOwnerPerm string `json:"oldOwnerPerm" validate:"required" enums:"reader,writer,admin"`
 }

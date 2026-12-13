@@ -42,12 +42,15 @@ components:
         newOwner:
           type: string
         oldOwnerPerm:
-          description: OldOwnerPerm is the role the previous owner keeps. Required.
+          description: OldOwnerPerm is the role the previous owner keeps.
           enum:
           - reader
           - writer
           - admin
           type: string
+      required:
+      - newOwner
+      - oldOwnerPerm
       type: object
     api.ACLPermissionChange:
       properties:
@@ -63,6 +66,8 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+      - identities
       type: object
     api.APIError:
       properties:
@@ -4646,12 +4651,10 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/api.ACLOwnershipRequest'
-                description: 'New owner + the role the previous owner keeps: reader,
-                  writer or admin'
-                summary: body
+              $ref: '#/components/schemas/api.ACLOwnershipRequest'
+              description: 'New owner + the role the previous owner keeps: reader,
+                writer or admin'
+              summary: body
         description: 'New owner + the role the previous owner keeps: reader, writer
           or admin'
         required: true
@@ -4724,11 +4727,9 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-              - type: object
-              - $ref: '#/components/schemas/api.ACLRemoveRequest'
-                description: Identities to remove
-                summary: body
+              $ref: '#/components/schemas/api.ACLRemoveRequest'
+              description: Identities to remove
+              summary: body
         description: Identities to remove
         required: true
       responses:

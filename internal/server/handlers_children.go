@@ -183,12 +183,12 @@ func childMembersToAPI(members []space.ChildMember, rotationPending bool) api.Ch
 }
 
 // childRemoveMembers handles POST /v1/children/:childId/acl/remove —
-// Service.RemoveChildMembers.
+// Service.RemoveChildMembers. No @Accept: beside it swag wraps the body
+// schema in a oneOf with a bare object, which every valid body fails.
 //
 //	@Summary		Remove members of a child space as an admin or the owner of its parent
 //	@Description	For an admin or the owner of the parent, and nobody else: no role in the child allows it. The members lose their permissions at once. The read key is not changed, since the caller does not hold it: the removed members read what is written until a device of an admin or the owner of the child changes the key, which it does by itself (rotationPending on GET /children/{childId}/members, and on GET /spaces/{spaceId}/members for the child's members). The child's owner cannot be removed. Needs the network.
 //	@Tags			children
-//	@Accept			json
 //	@Param			childId	path	string					true	"Space ID of the child"
 //	@Param			body	body	api.ACLRemoveRequest	true	"Identities to remove"
 //	@Success		204
@@ -217,12 +217,11 @@ func (d *deps) childRemoveMembers(c echo.Context) error {
 }
 
 // childChangeOwner handles POST /v1/children/:childId/acl/ownership —
-// Service.ChangeChildOwner.
+// Service.ChangeChildOwner. No @Accept, as on childRemoveMembers.
 //
 //	@Summary		Hand a child space to another of its members, as the owner of its parent or its own owner
 //	@Description	newOwner, an active member of the child and a member of the parent, becomes its owner. The previous owner stays a member with oldOwnerPerm; removing them is a separate call. The network accepts the call from the owner of the parent and from the child's own owner, whatever its role in the parent. Needs the network.
 //	@Tags			children
-//	@Accept			json
 //	@Param			childId	path	string					true	"Space ID of the child"
 //	@Param			body	body	api.ACLOwnershipRequest	true	"New owner + the role the previous owner keeps: reader, writer or admin"
 //	@Success		204

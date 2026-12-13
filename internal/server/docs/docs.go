@@ -71,7 +71,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "oldOwnerPerm": {
-                        "description": "OldOwnerPerm is the role the previous owner keeps. Required.",
+                        "description": "OldOwnerPerm is the role the previous owner keeps.",
                         "enum": [
                             "reader",
                             "writer",
@@ -80,6 +80,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "required": [
+                    "newOwner",
+                    "oldOwnerPerm"
+                ],
                 "type": "object"
             },
             "api.ACLPermissionChange": {
@@ -103,6 +107,9 @@ const docTemplate = `{
                         "uniqueItems": false
                     }
                 },
+                "required": [
+                    "identities"
+                ],
                 "type": "object"
             },
             "api.APIError": {
@@ -5768,16 +5775,9 @@ const docTemplate = `{
                     "content": {
                         "application/json": {
                             "schema": {
-                                "oneOf": [
-                                    {
-                                        "type": "object"
-                                    },
-                                    {
-                                        "$ref": "#/components/schemas/api.ACLOwnershipRequest",
-                                        "summary": "body",
-                                        "description": "New owner + the role the previous owner keeps: reader, writer or admin"
-                                    }
-                                ]
+                                "$ref": "#/components/schemas/api.ACLOwnershipRequest",
+                                "summary": "body",
+                                "description": "New owner + the role the previous owner keeps: reader, writer or admin"
                             }
                         }
                     },
@@ -5863,16 +5863,9 @@ const docTemplate = `{
                     "content": {
                         "application/json": {
                             "schema": {
-                                "oneOf": [
-                                    {
-                                        "type": "object"
-                                    },
-                                    {
-                                        "$ref": "#/components/schemas/api.ACLRemoveRequest",
-                                        "summary": "body",
-                                        "description": "Identities to remove"
-                                    }
-                                ]
+                                "$ref": "#/components/schemas/api.ACLRemoveRequest",
+                                "summary": "body",
+                                "description": "Identities to remove"
                             }
                         }
                     },
