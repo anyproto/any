@@ -124,9 +124,9 @@ identity.icon_not_found          # 404 — GET /v1/identities/:identity/icon: id
 account.icon_not_found           # 404 — GET /v1/account/icon with no avatar set
 account.icon_too_large           # 413 — PUT /v1/account/icon body over the 1 MiB avatar cap
 account.icon_not_image           # 415 — PUT /v1/account/icon whose bytes are not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image (by signature; SVG refused)
-account.deletion_pending         # 409 — POST /v1/account/deletion while a deletion is already pending
+account.deletion_pending         # 409 — POST /v1/account/deletion while a deletion is already pending; POST …/retry-push of a child space while the deletion state this device keeps reads pending: the coordinator accepts no space of the account, and the refusal on the child's row is unchanged
 account.deletion_not_pending     # 409 — DELETE /v1/account/deletion with no deletion pending
-account.deleted                  # 409 — POST or DELETE /v1/account/deletion once the network has deleted the account's data
+account.deleted                  # 409 — POST or DELETE /v1/account/deletion once the network has deleted the account's data; POST …/retry-push of a child space when the coordinator accepts no space of the account and the deletion state this device keeps does not read pending: the account is deleted, or the device has not read a pending deletion yet. The refusal on the child's row is unchanged
 account.not_on_network           # 409 — POST or DELETE /v1/account/deletion for an account the network has never registered
 account.network_unavailable      # 503 — POST or DELETE /v1/account/deletion: the network did not complete the call
 

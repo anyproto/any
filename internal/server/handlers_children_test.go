@@ -1306,7 +1306,7 @@ func TestSpacesLimit_Mapping(t *testing.T) {
 		want   string
 	}{
 		{"retry-push refused again", func(c echo.Context) error {
-			return retryPushError(c, fmt.Errorf("spaceimpl: RetryPush: %w", coordinatorproto.ErrSpaceLimitReached), "s1")
+			return retryPushError(c, fmt.Errorf("spaceimpl: RetryPush: %w", coordinatorproto.ErrSpaceLimitReached), "s1", nil)
 		}, spaces},
 		{"the children list of the refused child", func(c echo.Context) error {
 			return unpushedSpaceError(c, row(space.RefusalSpaceLimitReached).info)
@@ -1340,6 +1340,44 @@ func TestSpacesLimit_Mapping(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	assert.Equal(t, "space.not_pushed", env.Error.Code)
 	assert.Equal(t, "30", rec.Header().Get("Retry-After"))
+}
+
+// Retry-push for an account the coordinator accepts no space of is 409
+// account.deletion_pending when the deletion state this device keeps
+// reads pending, and 409 account.deleted otherwise: a deleted account,
+// and a state that is none or reads active, which has not read the
+// deletion yet. The error is shaped as the SDK returns it.
+func TestRetryPushError_AccountDeleted(t *testing.T) {
+	err := fmt.Errorf("spaceimpl: RetryPush: %w: %w", space.ErrAccountDeleted, coordinatorproto.ErrAccountIsDeleted)
+	state := func(s space.AccountDeletionState) *space.AccountDeletion {
+		return &space.AccountDeletion{State: s}
+	}
+	for _, tc := range []struct {
+		name     string
+		deletion *space.AccountDeletion
+		wantCode string
+		wantText string
+	}{
+		{"a pending deletion", state(space.AccountDeletionPending), api.ErrAccountDeletionPending, "reverts the deletion"},
+		{"a deleted account", state(space.AccountDeleted), api.ErrAccountDeleted, "deleted on the network"},
+		{"a state that reads active", state(space.AccountActive), api.ErrAccountDeleted, "has not read that yet"},
+		{"no state", nil, api.ErrAccountDeleted, "has not read that yet"},
+	} {
+		code, env := mapError(t, func(c echo.Context) error { return retryPushError(c, err, "s1", tc.deletion) })
+		assert.Equal(t, http.StatusConflict, code, tc.name)
+		assert.Equal(t, tc.wantCode, env.Error.Code, tc.name)
+		assert.Contains(t, env.Error.Message, tc.wantText, tc.name)
+		assert.Contains(t, env.Error.Message, "refusal is unchanged", tc.name)
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], tc.name)
+	}
+
+	// An id that is not a space id stays the caller's 400.
+	code, env := mapError(t, func(c echo.Context) error {
+		return retryPushError(c, fmt.Errorf("spaceimpl: %w", space.ErrBadSpaceId), "s1", nil)
+	})
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, "request.invalid_field", env.Error.Code)
+	assert.Equal(t, "spaceId", env.Error.Details["field"])
 }
 
 // An active space of the account that is on no node answers the code of

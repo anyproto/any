@@ -42,13 +42,16 @@ const EventAccountDeletion = "account.deletion"
 // Error code namespace for the account's deletion from the network.
 const (
 	// ErrAccountDeletionPending — a deletion request while one is
-	// already pending. 409.
+	// already pending; retry-push of a child space while the deletion
+	// state the device keeps reads pending. 409.
 	ErrAccountDeletionPending = "account.deletion_pending"
 	// ErrAccountDeletionNotPending — a revert while no deletion is
 	// pending. 409.
 	ErrAccountDeletionNotPending = "account.deletion_not_pending"
 	// ErrAccountDeleted — a request or a revert once the network has
-	// deleted the account's data. 409.
+	// deleted the account's data; retry-push of a child space for an
+	// account the coordinator accepts no space of, when the deletion
+	// state the device keeps does not read pending. 409.
 	ErrAccountDeleted = "account.deleted"
 	// ErrAccountNotOnNetwork — a request or a revert for an account
 	// the network has never registered. 409.

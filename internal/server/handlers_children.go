@@ -329,23 +329,44 @@ func badSpaceIdError(c echo.Context, field string) error {
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — refused again: the account is below writer in the parent"
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached; nothing changed"
 //	@Router			/spaces/{spaceId}/retry-push [post]
 func (d *deps) spaceRetryPush(c echo.Context) error {
-	id := c.Param("spaceId")
-	if err := d.sdk.Spaces().RetryPush(c.Request().Context(), id); err != nil {
-		return retryPushError(c, err, id)
+	ctx, id := c.Request().Context(), c.Param("spaceId")
+	if err := d.sdk.Spaces().RetryPush(ctx, id); err != nil {
+		// The state this device keeps: no request is made for it.
+		deletion, _ := d.sdk.Account().Deletion(ctx)
+		return retryPushError(c, err, id, deletion)
 	}
 	return c.NoContent(http.StatusNoContent)
 }
 
-// retryPushError maps the errors of Service.RetryPush.
-func retryPushError(c echo.Context, err error, spaceId string) error {
-	if errors.Is(err, space.ErrBadSpaceId) {
+// retryPushError maps the errors of Service.RetryPush. deletion is the
+// account's deletion state as this device keeps it, nil with none.
+func retryPushError(c echo.Context, err error, spaceId string, deletion *space.AccountDeletion) error {
+	switch {
+	case errors.Is(err, space.ErrBadSpaceId):
 		return badSpaceIdError(c, "spaceId")
+	// The coordinator accepts no space of an account in deletion or
+	// deleted, and the row keeps the refusal it had.
+	case errors.Is(err, space.ErrAccountDeleted):
+		return accountInDeletionError(c, deletion, spaceId)
 	}
 	return refusedChildError(c, err, spaceId)
+}
+
+// accountInDeletionError answers for an account the coordinator accepts
+// no space of. Its refusal is the same for a pending and a final
+// deletion: the state this device keeps tells them apart.
+func accountInDeletionError(c echo.Context, deletion *space.AccountDeletion, spaceId string) error {
+	details := map[string]any{"spaceId": spaceId}
+	if deletion != nil && deletion.State == space.AccountDeletionPending {
+		return writeError(c, http.StatusConflict, api.ErrAccountDeletionPending,
+			"the account's deletion is pending: the coordinator accepts no space of it until DELETE /v1/account/deletion reverts the deletion; the child's refusal is unchanged", details)
+	}
+	return writeError(c, http.StatusConflict, api.ErrAccountDeleted,
+		"the coordinator accepts no space of the account: it is deleted on the network, or its deletion is pending and this device has not read that yet; the child's refusal is unchanged", details)
 }
 
 // childSpaceError maps the SDK's parent and child space sentinels, and

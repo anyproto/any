@@ -16223,7 +16223,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
                     },
                     "503": {
                         "content": {
