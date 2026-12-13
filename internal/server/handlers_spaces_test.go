@@ -124,6 +124,7 @@ func TestSpaceInfoToAPI_ParentAndRefusal(t *testing.T) {
 		space.RefusalParentInvalid:          api.SpaceRefusalParentInvalid,
 		space.RefusalParentPermissionDenied: api.SpaceRefusalParentPermissionDenied,
 		space.RefusalChildLimitReached:      api.SpaceRefusalChildLimitReached,
+		space.RefusalSpaceLimitReached:      api.SpaceRefusalSpaceLimitReached,
 		space.RefusalHasChildren:            api.SpaceRefusalHasChildren,
 	} {
 		out := spaceInfoToAPI(space.SpaceInfo{Id: "child", ParentSpaceId: "parent", Refusal: refusal})

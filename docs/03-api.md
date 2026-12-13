@@ -619,6 +619,10 @@ them (§ Child spaces). A child past it is refused with
 `refusal: "child_limit_reached"`, and it is the owner of the parent who
 reads the number here, not the member who created the child.
 
+The network's limit of spaces for one account is not in this answer. A
+child its creator pushes while at that limit holds
+`refusal: "space_limit_reached"` (§ Child spaces).
+
 A request waits for the network at most five seconds, and not at all
 while the network is failing or slower than that, so give it a longer
 timeout than five seconds. A part the network has not answered is its
@@ -1330,6 +1334,12 @@ node holds it. `SpaceInfo.refusal` names the failed check:
 | `parent_invalid` | the parent is not an organization | nothing |
 | `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent |
 | `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children |
+| `space_limit_reached` | the account that created the child is at the network's limit of spaces for one account | fewer spaces of that account, or a higher limit |
+
+`child_limit_reached` is a limit of the parent's owner, and
+`space_limit_reached` one of the child's own creator: the coordinator
+counts the spaces of that account on the network, whatever their type.
+No route reads that number.
 
 One more value is set on a deleted space, not on a child:
 `has_children`, the deletion on the network waits for the space's
@@ -1365,6 +1375,7 @@ coordinator's answer is on the row before the reply:
 |-------|---------|
 | `204` | Accepted. `refusal` is cleared and the space is pushed to the nodes in the background. |
 | `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
+| `409 acl.limit_reached` | Refused again for the account's limit of spaces: `refusal` reads `space_limit_reached`. The code is the one of the plan limits (§ ACL operations); the message names this limit. |
 | `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet. The coordinator was not asked; the server asks when one does. |
 | `503 network.unreachable` | The coordinator could not be reached. Nothing changed. |
 | `409 space.not_child` | The account's list shows the space has no parent. |
@@ -1376,8 +1387,9 @@ A refused child is shared with nobody: no node holds it. On it
 `POST …/invites` and `POST …/acl/add` answer at once with the code of
 the recorded refusal, the one `retry-push` answers:
 `409 space.parent_not_available`, `409 space.parent_deleted`,
-`409 space.parent_invalid`, `403 space.parent_permission_denied` or
-`409 space.child_limit_reached`.
+`409 space.parent_invalid`, `403 space.parent_permission_denied`,
+`409 space.child_limit_reached`, or `409 acl.limit_reached` for
+`space_limit_reached`.
 `GET …/children` on it answers the same code. An add at `guest` answers
 `409 acl.no_guest_role` instead: that refusal comes first.
 

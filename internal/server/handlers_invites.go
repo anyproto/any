@@ -22,7 +22,7 @@ import (
 //	@Param			spaceId	path		string	true	"Space ID"
 //	@Success		201		{object}	api.InviteCreateResponse
 //	@Failure		403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent"
-//	@Failure		409		{object}	api.ErrorEnvelope	"invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused"
+//	@Failure		409		{object}	api.ErrorEnvelope	"invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)"
 //	@Header			409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure		500		{object}	api.ErrorEnvelope
 //	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
@@ -44,7 +44,7 @@ func (d *deps) inviteCreate(c echo.Context) error {
 				"an invite already exists for this space",
 				map[string]any{"spaceId": sp.Id()})
 		}
-		return shareOpError(c, err, "", map[string]any{"spaceId": sp.Id()})
+		return shareError(c, sp, err, "")
 	}
 	token, err := space.EncodeInvite(inv)
 	if err != nil {
@@ -202,7 +202,7 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 	defer cancel()
 	inv, err := sp.ACL().CreateGuestKey(ctx)
 	if err != nil {
-		return shareOpError(c, err, "", map[string]any{"spaceId": sp.Id()})
+		return shareError(c, sp, err, "")
 	}
 	token, err := space.EncodeInvite(inv)
 	if err != nil {

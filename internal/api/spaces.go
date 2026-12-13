@@ -124,7 +124,7 @@ type SpaceInfo struct {
 	// has_children on a deleted space whose deletion waits for its
 	// children. Synced across the account's devices; absent when
 	// nothing is refused.
-	Refusal string `json:"refusal,omitempty" enums:"parent_not_available,parent_deleted,parent_invalid,parent_permission_denied,child_limit_reached,has_children"`
+	Refusal string `json:"refusal,omitempty" enums:"parent_not_available,parent_deleted,parent_invalid,parent_permission_denied,child_limit_reached,space_limit_reached,has_children"`
 	// UpgradeRequired marks a space containing changes written by a newer
 	// Any release; synced writes in this space answer 409 sdk.crdt_version_newer
 	// until this server is upgraded, while untouched spaces stay writable.
@@ -265,6 +265,9 @@ const (
 	// SpaceRefusalChildLimitReached: the parent's owner is at its
 	// child-spaces limit.
 	SpaceRefusalChildLimitReached = "child_limit_reached"
+	// SpaceRefusalSpaceLimitReached: the account that created the child
+	// is at the network's limit of spaces for one account.
+	SpaceRefusalSpaceLimitReached = "space_limit_reached"
 	// SpaceRefusalHasChildren: on a deleted space, its deletion on the
 	// network waits for its child spaces.
 	SpaceRefusalHasChildren = "has_children"

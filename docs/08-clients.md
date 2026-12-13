@@ -1214,13 +1214,15 @@ off the row (it is synced to every device of the account) and offer:
 |-----------|-------|
 | `parent_permission_denied` | Ask an admin of the parent for the writer role, then retry. |
 | `child_limit_reached` | Tell the owner of the parent: the limit is theirs (`GET /v1/account/limits` → `childSpaces` on their account). Retry once they have room. |
+| `space_limit_reached` | Tell the user: the limit is their own account's, the number of spaces the network lets one account hold. No route reads it. Retry once the account holds fewer spaces; the server also asks again by itself. |
 | `parent_not_available` | The parent is not on the network yet. Wait: the server asks again by itself. Retry to ask at once. |
 | `parent_deleted` | The parent is deleted, or its deletion is under way. Delete the child, keep it as a local space, or retry once the owner of the parent has taken the deletion back: the deletion of that owner's account holds the parent in deletion for a period and can be reverted. The server does not ask again by itself. |
 | `parent_invalid` | Final. Delete the child or keep it as a local space. |
 
 Retry with `POST /v1/spaces/:spaceId/retry-push`: `204` means accepted,
 and the row's `refusal` clears; a refusal answers the code of the
-failed check, and the row holds the same answer. The server also asks
+failed check (`409 acl.limit_reached` for `space_limit_reached`), and
+the row holds the same answer. The server also asks
 again by itself, except after `parent_invalid` and `parent_deleted`, so
 the button is for "the cause is gone, ask now", not a requirement.
 After `parent_deleted` it is the only way back: a child refused while

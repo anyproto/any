@@ -864,6 +864,8 @@ func spaceRefusalString(r space.Refusal) string {
 		return api.SpaceRefusalParentPermissionDenied
 	case space.RefusalChildLimitReached:
 		return api.SpaceRefusalChildLimitReached
+	case space.RefusalSpaceLimitReached:
+		return api.SpaceRefusalSpaceLimitReached
 	case space.RefusalHasChildren:
 		return api.SpaceRefusalHasChildren
 	default:

@@ -165,7 +165,7 @@ func (d *deps) aclRemove(c echo.Context) error {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — a child the coordinator refused for the role in its parent"
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.already_member — an account of the batch holds a role in the space in this device's copy of the ACL, and nobody of the batch is added; acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion"
+//	@Failure	409	{object}	api.ErrorEnvelope	"acl.already_member — an account of the batch holds a role in the space in this device's copy of the ACL, and nobody of the batch is added; acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached); space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion"
 //	@Header		409	{integer}	Retry-After		"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — a request that publishes the record was not answered within 30 seconds"
@@ -209,7 +209,7 @@ func (d *deps) aclAdd(c echo.Context) error {
 	ctx, cancel := shareContext(c)
 	defer cancel()
 	if err := sp.ACL().AddAccounts(ctx, out); err != nil {
-		return shareOpError(c, err, "accounts", map[string]any{"spaceId": sp.Id()})
+		return shareError(c, sp, err, "accounts")
 	}
 	return c.NoContent(http.StatusNoContent)
 }

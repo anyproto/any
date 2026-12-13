@@ -222,6 +222,17 @@ func shareOpError(c echo.Context, err error, field string, details map[string]an
 	return aclOpError(c, err, details)
 }
 
+// shareError maps the error of a call that shares sp. On a child whose
+// row holds the refusal space_limit_reached, the sentinel of the plan
+// limits is that refusal: the creator's own limit of spaces.
+func shareError(c echo.Context, sp space.Space, err error, field string) error {
+	details := map[string]any{"spaceId": sp.Id()}
+	if errors.Is(err, space.ErrCoordinatorLimitReached) && sp.Info().Refusal == space.RefusalSpaceLimitReached {
+		return spacesLimitError(c, details)
+	}
+	return shareOpError(c, err, field, details)
+}
+
 // spaceNotPushedError answers for a space of the account's own that the
 // coordinator does not know yet.
 func spaceNotPushedError(c echo.Context, details map[string]any) error {

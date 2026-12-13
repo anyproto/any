@@ -3439,6 +3439,7 @@ components:
           - parent_invalid
           - parent_permission_denied
           - child_limit_reached
+          - space_limit_reached
           - has_children
           type: string
         settings:
@@ -6518,9 +6519,11 @@ paths:
             space; space.not_pushed — the space's first push has not landed within
             the call's 20 seconds; Retry-After says when to call again; space.parent_not_available,
             space.parent_deleted, space.parent_invalid, space.child_limit_reached
-            — a child the coordinator refused; space.parent_not_available, space.parent_deleted
-            — also in a child space, when the parent's ACL is not on the network yet,
-            or the parent is deleted or in deletion
+            — a child the coordinator refused; acl.limit_reached — also a child the
+            coordinator refused for its creator's limit of spaces (refusal space_limit_reached);
+            space.parent_not_available, space.parent_deleted — also in a child space,
+            when the parent's ACL is not on the network yet, or the parent is deleted
+            or in deletion
           headers:
             Retry-After:
               description: 'With space.not_pushed: 30, the seconds between two tries
@@ -7238,7 +7241,9 @@ paths:
             not reached the network yet and holds no refusal; space.parent_not_available
             — the parent's ACL has not reached the network yet, or the space is a
             child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached
-            — the space is a child the coordinator refused
+            — the space is a child the coordinator refused; acl.limit_reached — the
+            space is a child the coordinator refused for its creator's limit of spaces
+            (refusal space_limit_reached)
         "503":
           content:
             application/json:
@@ -8607,7 +8612,8 @@ paths:
             the space's first push has not landed within the call's 20 seconds; Retry-After
             says when to call again; space.parent_not_available, space.parent_deleted,
             space.parent_invalid, space.child_limit_reached — a child the coordinator
-            refused
+            refused; acl.limit_reached — also a child the coordinator refused for
+            its creator's limit of spaces (refusal space_limit_reached)
           headers:
             Retry-After:
               description: 'With space.not_pushed: 30, the seconds between two tries
@@ -10963,10 +10969,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: space.parent_not_available, space.parent_deleted, space.parent_invalid,
-            space.child_limit_reached — refused again; space.not_child — the account's
-            space list shows the space has no parent; space.not_stored — this device
-            holds no copy of the space; space.deleted; space.not_accepted
+          description: 'space.parent_not_available, space.parent_deleted, space.parent_invalid,
+            space.child_limit_reached — refused again; acl.limit_reached — refused
+            again: the account is at the network''s limit of spaces for one account
+            (refusal space_limit_reached); space.not_child — the account''s space
+            list shows the space has no parent; space.not_stored — this device holds
+            no copy of the space; space.deleted; space.not_accepted'
         "503":
           content:
             application/json:

@@ -114,12 +114,13 @@ A row with no role yet is not judged either: `ownRole` reads `none` until this d
 
 ## A refused child
 
-The network accepts a child when it is first pushed. The coordinator then checks that the parent exists and is an organization, that the creator is a writer or above in it at that moment, and that the parent's owner is below its child-spaces limit. A child it refuses stays a usable local space: `status` is `active`, reads and writes work, and no node holds it. `SpaceInfo.refusal` names the failed check.
+The network accepts a child when it is first pushed. The coordinator then checks that the parent exists and is an organization, that the creator is a writer or above in it at that moment, that the parent's owner is below its child-spaces limit, and that the creator is below the network's limit of spaces for one account. A child it refuses stays a usable local space: `status` is `active`, reads and writes work, and no node holds it. `SpaceInfo.refusal` names the failed check.
 
 | `refusal` | Cause | What ends it | What to offer |
 |-----------|-------|--------------|---------------|
 | `parent_permission_denied` | the account is below writer in the parent | a role of writer or above in the parent | ask an admin of the parent for the role, then retry |
 | `child_limit_reached` | the parent's owner is at its child-spaces limit | a higher limit of that account, or fewer children | tell the parent's owner; retry once they have room |
+| `space_limit_reached` | the account that created the child is at the network's limit of spaces for one account | fewer spaces of that account, or a higher limit | tell the user the limit is their own account's; retry once it holds fewer spaces |
 | `parent_not_available` | the parent is not on the network yet: the coordinator does not know it, or cannot read its ACL | the parent reaching the network; nothing, for a parent that was deleted before it reached the network | wait, or retry to ask at once |
 | `parent_deleted` | the parent is deleted, or its deletion is under way | nothing by itself; a retry, once the owner of the parent has taken its deletion back | delete the child, keep it as a local space, or retry once the parent's owner has taken the deletion back |
 | `parent_invalid` | the parent is not an organization | nothing | delete the child, or keep it as a local space |
@@ -137,13 +138,14 @@ any space retry-push $CHILD
 |-------|---------|
 | `204` | accepted: `refusal` is cleared and the space is pushed to the nodes in the background |
 | `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid` | refused again; `refusal` names that check |
+| `409 acl.limit_reached` | refused again for the account's limit of spaces; `refusal` reads `space_limit_reached`, and the message names that limit |
 | `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet; the coordinator was not asked, and the server asks when one does |
 | `503 network.unreachable` | the coordinator could not be reached; nothing changed |
 | `409 space.not_child` | the account's list shows the space has no parent |
 | `409 space.not_stored` | this device has no copy of the space; a device that holds it retries the push |
 | `400 request.invalid_field` | the id is not a space id |
 
-A refused child is shared with nobody: no node holds it. On it `POST …/invites` and `POST …/acl/add` answer at once with the code of the recorded refusal, the one `retry-push` answers. `GET …/children` on it answers the same code. An add at `guest` answers `409 acl.no_guest_role` instead: that refusal comes first.
+A refused child is shared with nobody: no node holds it. On it `POST …/invites` and `POST …/acl/add` answer at once with the code of the recorded refusal, the one `retry-push` answers: `409 acl.limit_reached` for `space_limit_reached`. `GET …/children` on it answers the same code. An add at `guest` answers `409 acl.no_guest_role` instead: that refusal comes first.
 
 A refused child that is no longer wanted is removed with `DELETE /v1/spaces/:spaceId`.
 
@@ -372,6 +374,8 @@ The number of child spaces is a limit of the account that owns the parent. It is
 ```
 
 A child created past it is refused with `refusal: "child_limit_reached"`. The member who created the child cannot read the owner's limit: the refusal is what they see.
+
+The creator of a child has a limit of its own: the number of spaces the network lets one account hold, whatever their type. A child its creator pushes while at that limit is refused with `refusal: "space_limit_reached"`, and `retry-push` answers `409 acl.limit_reached`. No route reads that number.
 
 A child's files and its member limits are charged to the owner of the child, as for any space; only the number of children is charged to the owner of the organization.
 

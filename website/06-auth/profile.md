@@ -136,6 +136,8 @@ any account limits
 
 `childSpaces.limit` is a limit of its own: how many [child spaces](../collaboration/child-spaces.html) the spaces the account owns may have together, whoever created them. A child past it is refused with `refusal: "child_limit_reached"` on its row.
 
+The network's limit of spaces for one account is not in this answer: a child its creator pushes while at that limit holds `refusal: "space_limit_reached"`.
+
 The network accounts the pool on its own schedule, so a redeemed code or a finished backup shows some minutes later. A file the pool has no room for stays `limited` ([status and durability](../files/status-and-durability.html)) until the pool grows or files are deleted.
 
 The file nodes answer `storage`, and the coordinator answers `sharedSpaces` and `childSpaces` together. The server keeps each answer in the device's database, and `fetchedAt` says when the network gave it. Requests a few seconds apart share one answer.

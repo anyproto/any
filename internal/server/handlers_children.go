@@ -39,7 +39,7 @@ func registerChildSpaceRoutes(g *echo.Group, d *deps) {
 //	@Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403		{object}	api.ErrorEnvelope	"space.parent_permission_denied — the account is not an admin or the owner of the space, or the space is a child the coordinator refused for the role in its parent"
 //	@Failure		404		{object}	api.ErrorEnvelope	"space.not_found — the coordinator does not know the space and the account does not hold it as an active space"
-//	@Failure		409		{object}	api.ErrorEnvelope	"space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused"
+//	@Failure		409		{object}	api.ErrorEnvelope	"space.deleted — the coordinator holds the space as deleted or in deletion; space.not_pushed — the account's own active space has not reached the network yet and holds no refusal; space.parent_not_available — the parent's ACL has not reached the network yet, or the space is a child refused for it; space.parent_deleted, space.parent_invalid, space.child_limit_reached — the space is a child the coordinator refused; acl.limit_reached — the space is a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)"
 //	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached"
 //	@Router			/spaces/{spaceId}/children [get]
 func (d *deps) spaceChildren(c echo.Context) error {
@@ -75,9 +75,27 @@ func (d *deps) childrenError(c echo.Context, err error, spaceId string) error {
 // for a row with none.
 func unpushedSpaceError(c echo.Context, info space.SpaceInfo) error {
 	if refused := signRefusalError(info.Refusal); refused != nil {
-		return spaceError(c, refused, info.Id)
+		return refusedChildError(c, refused, info.Id)
 	}
 	return spaceNotPushedError(c, map[string]any{"spaceId": info.Id})
+}
+
+// refusedChildError maps the error of a child the coordinator does not
+// accept. The sentinel of the plan limits is, for a child's push, the
+// creator's own limit of spaces.
+func refusedChildError(c echo.Context, err error, spaceId string) error {
+	if errors.Is(err, space.ErrCoordinatorLimitReached) {
+		return spacesLimitError(c, map[string]any{"spaceId": spaceId})
+	}
+	return spaceError(c, err, spaceId)
+}
+
+// spacesLimitError answers for a child the coordinator does not accept
+// while the account that created it is at the network's limit of spaces
+// for one account.
+func spacesLimitError(c echo.Context, details map[string]any) error {
+	return writeError(c, http.StatusConflict, "acl.limit_reached",
+		"the account is at the network's limit of spaces for one account: the child space is accepted once the account holds fewer spaces or has a higher limit", details)
 }
 
 // signRefusalError is the SDK error of the coordinator's refusal to
@@ -94,6 +112,8 @@ func signRefusalError(r space.Refusal) error {
 		return space.ErrParentPermissionDenied
 	case space.RefusalChildLimitReached:
 		return space.ErrChildSpacesLimitReached
+	case space.RefusalSpaceLimitReached:
+		return space.ErrCoordinatorLimitReached
 	}
 	return nil
 }
@@ -309,18 +329,23 @@ func badSpaceIdError(c echo.Context, field string) error {
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — refused again: the account is below writer in the parent"
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
 //	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached; nothing changed"
 //	@Router			/spaces/{spaceId}/retry-push [post]
 func (d *deps) spaceRetryPush(c echo.Context) error {
 	id := c.Param("spaceId")
 	if err := d.sdk.Spaces().RetryPush(c.Request().Context(), id); err != nil {
-		if errors.Is(err, space.ErrBadSpaceId) {
-			return badSpaceIdError(c, "spaceId")
-		}
-		return spaceError(c, err, id)
+		return retryPushError(c, err, id)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// retryPushError maps the errors of Service.RetryPush.
+func retryPushError(c echo.Context, err error, spaceId string) error {
+	if errors.Is(err, space.ErrBadSpaceId) {
+		return badSpaceIdError(c, "spaceId")
+	}
+	return refusedChildError(c, err, spaceId)
 }
 
 // childSpaceError maps the SDK's parent and child space sentinels, and

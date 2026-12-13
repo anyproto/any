@@ -279,7 +279,8 @@ any space create --name Design --parent <organizationId>
 `any space retry-push` wraps `POST /v1/spaces/:id/retry-push`
 (`Service.RetryPush`) for a child whose `refusal` is set. It prints
 nothing when the coordinator accepts the space; a refusal is the error,
-with the code of the failed check.
+with the code of the failed check (`acl.limit_reached` for the refusal
+`space_limit_reached`).
 
 `any space children` wraps `GET /v1/spaces/:id/children`
 (`Service.Children`): `{children: [{id, status}]}`, every child of the

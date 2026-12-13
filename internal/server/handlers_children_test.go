@@ -537,7 +537,7 @@ func TestServer_ChildSpace_ParentOnEveryRead(t *testing.T) {
 
 	// The refusal is a readable row field: a filter on it is taken, and
 	// no space of this account was refused.
-	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/query", `{"filter":{"refusal":{"$in":["parent_not_available","parent_deleted","parent_invalid","parent_permission_denied","child_limit_reached","has_children"]}}}`)
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/query", `{"filter":{"refusal":{"$in":["parent_not_available","parent_deleted","parent_invalid","parent_permission_denied","child_limit_reached","space_limit_reached","has_children"]}}}`)
 	snap = api.QueryResponse{}
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil || rec.Code != http.StatusOK || len(snap.Records) != 0 {
 		t.Errorf("POST /v1/spaces/query filtered on refusal: %d %v %s, want 200 and no rows", rec.Code, err, rec.Body.String())
@@ -1277,6 +1277,71 @@ func TestServer_NoGuestRole(t *testing.T) {
 	expectError(t, "any.space: permission change to guest", rec, http.StatusNotFound, "members.not_found")
 }
 
+// rowSpace is a space of which a mapper reads the id and the row.
+type rowSpace struct {
+	space.Space
+	info space.SpaceInfo
+}
+
+func (s rowSpace) Id() string            { return s.info.Id }
+func (s rowSpace) Info() space.SpaceInfo { return s.info }
+
+// A child the coordinator does not accept for its creator's limit of
+// spaces answers 409 acl.limit_reached in the words of that limit:
+// retry-push, and invite create and direct add on a child whose row
+// holds space_limit_reached. The same sentinel on a space with another
+// row is the plan limit of the owner. The errors are shaped as the SDK
+// returns them.
+func TestSpacesLimit_Mapping(t *testing.T) {
+	const spaces, plan = "limit of spaces for one account", "the space owner's plan"
+	refusedChild := fmt.Errorf("acl: space %q is on no node, the coordinator refused it (%s): %w",
+		"s1", space.RefusalSpaceLimitReached, space.ErrCoordinatorLimitReached)
+	planLimit := fmt.Errorf("acl: make shareable: %w", space.ErrCoordinatorLimitReached)
+	row := func(r space.Refusal) rowSpace {
+		return rowSpace{info: space.SpaceInfo{Id: "s1", Status: space.StatusActive, Refusal: r}}
+	}
+	for _, tc := range []struct {
+		name   string
+		mapper func(echo.Context) error
+		want   string
+	}{
+		{"retry-push refused again", func(c echo.Context) error {
+			return retryPushError(c, fmt.Errorf("spaceimpl: RetryPush: %w", coordinatorproto.ErrSpaceLimitReached), "s1")
+		}, spaces},
+		{"the children list of the refused child", func(c echo.Context) error {
+			return unpushedSpaceError(c, row(space.RefusalSpaceLimitReached).info)
+		}, spaces},
+		{"invite create on the refused child", func(c echo.Context) error {
+			return shareError(c, row(space.RefusalSpaceLimitReached), refusedChild, "")
+		}, spaces},
+		{"direct add on the refused child", func(c echo.Context) error {
+			return shareError(c, row(space.RefusalSpaceLimitReached), refusedChild, "accounts")
+		}, spaces},
+		{"the first share of a space past the owner's plan", func(c echo.Context) error {
+			return shareError(c, row(space.RefusalNone), planLimit, "")
+		}, plan},
+		{"a direct add past the owner's plan on a child refused for another check", func(c echo.Context) error {
+			return shareError(c, row(space.RefusalChildLimitReached), planLimit, "accounts")
+		}, plan},
+	} {
+		rec, env := mapErrorReply(t, tc.mapper)
+		assert.Equal(t, http.StatusConflict, rec.Code, tc.name)
+		assert.Equal(t, "acl.limit_reached", env.Error.Code, tc.name)
+		assert.Contains(t, env.Error.Message, tc.want, tc.name)
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], tc.name)
+		assert.Empty(t, rec.Header().Get("Retry-After"), tc.name)
+	}
+
+	// Any other error of a sharing call reads the same with the row.
+	rec, env := mapErrorReply(t, func(c echo.Context) error {
+		return shareError(c, row(space.RefusalSpaceLimitReached),
+			fmt.Errorf("acl: make shareable: %w: %w", space.ErrSpaceUnknown, context.DeadlineExceeded), "")
+	})
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Equal(t, "space.not_pushed", env.Error.Code)
+	assert.Equal(t, "30", rec.Header().Get("Retry-After"))
+}
+
 // An active space of the account that is on no node answers the code of
 // the refusal its row holds, and space.not_pushed with none.
 func TestUnpushedSpaceError(t *testing.T) {
@@ -1291,6 +1356,7 @@ func TestUnpushedSpaceError(t *testing.T) {
 		{space.RefusalParentInvalid, http.StatusConflict, "space.parent_invalid"},
 		{space.RefusalParentPermissionDenied, http.StatusForbidden, "space.parent_permission_denied"},
 		{space.RefusalChildLimitReached, http.StatusConflict, "space.child_limit_reached"},
+		{space.RefusalSpaceLimitReached, http.StatusConflict, "acl.limit_reached"},
 	} {
 		code, env := mapError(t, func(c echo.Context) error {
 			return unpushedSpaceError(c, space.SpaceInfo{Id: "s1", Status: space.StatusActive, Refusal: tc.refusal})
