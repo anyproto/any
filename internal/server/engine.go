@@ -804,7 +804,9 @@ func (d *deps) teardownEngine(lg logger.CtxLogger, reason string) {
 //     unwind, engine goroutines return, and every gated request's
 //     context is cancelled with it and its response gets a 1s write
 //     deadline (routes.go), so SDK calls and writes to a stalled peer
-//     return instead of holding the drain;
+//     return instead of holding the drain — except a sharing call past
+//     its first push (invite create, guest key, direct add), which the
+//     SDK runs to its end: a straggler of step 3;
 //  3. drain the gate — every in-flight handler and stream leaves
 //     (bounded: a handler wedged past the deadline is abandoned, and
 //     the resources are released only once it leaves — never closed

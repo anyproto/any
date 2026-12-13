@@ -1391,6 +1391,15 @@ that names a member answers `409 acl.already_member`, and nobody of it
 is added. That answer comes before any network request, so it is not a
 reason to wait: drop the members from the batch and send the rest.
 
+**A call the client gave up on can still be running.** Past the wait
+for the first push the call goes on on the server for up to one minute,
+whatever becomes of the request: a logout or a shutdown does not cancel
+it, and its reply can then be lost. After a client timeout, a lost
+connection or a reply that never came, read the result as above before
+repeating the call.
+`503 server.unavailable` from one of the three means the same: the
+record may stand, without its token or its notifications.
+
 A child the coordinator refused answers neither code: the mint and the
 add answer the code of its refusal at once (§ 17), and waiting does not
 clear it.

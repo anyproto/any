@@ -5383,8 +5383,9 @@ give (§ ACL operations). The owner's mint first
 makes the space shareable on the coordinator: one that would take the
 owner past the plan's shared-spaces limit (`GET /v1/account/limits`) is
 `409 acl.limit_reached`; the guest key and a direct add share a space
-the same way. On a derived space all
-three answer `409 space.derived_unshareable`.
+the same way. The invite record itself is `409 acl.limit_reached` on a
+plan that allows at most one reader and one writer (§ ACL operations).
+On a derived space all three answer `409 space.derived_unshareable`.
 
 The three need the space on the network. For a space the coordinator
 does not know yet, the owner's call waits for the space's first push,
@@ -5398,19 +5399,29 @@ the code of its refusal (§ Child spaces).
 The 20 seconds bound that wait and nothing after it, so
 `409 space.not_pushed` comes within the default request timeout of the
 CLI (`--timeout`) and of the Go client (`internal/client`), 30 seconds.
-Once the space is on the network the call runs to its end, whatever
-becomes of the request: a record that is published gets its key stored
-and its accounts notified. Each request that publishes has 30 seconds
-of its own. One the network does not answer in that time fails the call
-with `503 server.unavailable`, and a record that did land then stands
-without its key or its notifications: an invite with a token nobody
-holds, for which the next mint is `409 invite.duplicate` until it is
-revoked, or an added account that is a member and was not notified.
+Once the space is on the network the call goes on whatever becomes of
+the request: a record that is published gets its key stored and its
+accounts notified. From there the call has one minute in all, and each
+request that publishes 30 seconds of it at most. A call cut by either
+fails with `503 server.unavailable`, and a record that did land then
+stands without its key or its notifications: an invite with a token
+nobody holds, for which the next mint is `409 invite.duplicate` until
+it is revoked, or an added account that is a member and was not
+notified. A repeated add does not notify that account: it is a member,
+and the repeat is `409 acl.already_member`.
 
-Past the wait the call can outlast the caller: it runs to its end on
-the server, which can take longer than the 30 seconds of the CLI and of
-the Go client. A client whose connection ended finds the result where
-the space keeps it:
+A logout or a shutdown does not cancel the call. A logout waits for it
+up to ten seconds; a call that goes on past them holds the account
+until it ends, and a login to that account is `409 auth.account_in_use`
+meanwhile. A shutdown waits for it up to twenty seconds, and the
+process then exits with the call unfinished. In both the reply can be
+lost.
+
+Past the wait the call can outlast the caller: it goes on on the
+server for up to that minute, longer than the 30 seconds of the CLI and
+of the Go client. A client whose connection ended, or that got no
+reply, reads the result where the space keeps it before it repeats the
+call:
 
 - the invite on `GET …/invites`, with its `inviteToken` on a device of
   the account that minted it;
@@ -5581,7 +5592,11 @@ an identity the ACL holds no account of) and
 `409 acl.limit_reached` (the owner's plan is at its limit of readers or
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
-the owner accepts.
+the owner accepts. A plan that allows at most one reader and one
+writer admits nobody beside the owner: the coordinator then refuses
+every ACL record that gives a role to an account that had none or adds
+an invite (an accept, a direct add, the guest key, an invite mint), and
+takes removals, read-key changes and ownership changes.
 
 An `add` that names an account with a role in the space is
 `409 acl.already_member`, for the whole batch: nobody of it is added,

@@ -1059,10 +1059,11 @@ func TestShareOpError_Mapping(t *testing.T) {
 // A share call whose own time ends its wait for the first push answers
 // as the SDK's own wait does: the SDK returns ErrSpaceUnknown with the
 // context error in the chain. Past the wait the call's time cuts
-// nothing: a request that publishes has its own 30 seconds, and one
-// that is not answered is 503 with no Retry-After. A network that
-// cannot be reached is 503 network.unreachable, in the wait and past
-// it. The errors are shaped as the SDK returns them.
+// nothing: the SDK gives the call one minute, a request that publishes
+// 30 seconds of it, and one that is not answered is 503 with no
+// Retry-After. A network that cannot be reached is 503
+// network.unreachable, in the wait and past it. The errors are shaped
+// as the SDK returns them.
 func TestShareOpError_WaitAndNetwork(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
