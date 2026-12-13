@@ -685,8 +685,9 @@ func TestHasChildrenDetails(t *testing.T) {
 }
 
 // POST …/retry-push answers from the account's own list before any
-// coordinator is asked: an unknown, a deleted and a top-level space, the
-// tech space, and a child of the account's own parent no node holds.
+// coordinator is asked: an unknown, a deleted and a top-level space and
+// the tech space. A child of the account's own parent is 503 when no
+// node answers about that parent.
 func TestServer_ChildSpace_RetryPush(t *testing.T) {
 	d, e := newOfflineServer(t)
 	parent := createOrganization(t, e, "parent")
@@ -709,7 +710,7 @@ func TestServer_ChildSpace_RetryPush(t *testing.T) {
 		{"a space of type any.space", plain, http.StatusConflict, "space.not_child"},
 		{"a deleted child", gone.Id, http.StatusConflict, "space.deleted"},
 		{"the tech space", d.sdk.TechSpaceId(), http.StatusMethodNotAllowed, "space.unsupported"},
-		{"a child of an own parent no node holds", child.Id, http.StatusConflict, "space.parent_not_available"},
+		{"a child of an own parent, with no node in reach", child.Id, http.StatusServiceUnavailable, "network.unreachable"},
 	} {
 		expectError(t, tc.name, doJSON(t, e, http.MethodPost, "/v1/spaces/"+tc.spaceId+"/retry-push", ""), tc.wantHTTP, tc.wantCode)
 	}
