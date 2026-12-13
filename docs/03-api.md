@@ -1377,8 +1377,8 @@ coordinator's answer is on the row before the reply:
 | `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
 | `409 acl.limit_reached` | Refused again for the account's limit of spaces: `refusal` reads `space_limit_reached`. The code is the one of the plan limits (§ ACL operations); the message names this limit. |
 | `409 account.deletion_pending`, `409 account.deleted` | The coordinator accepts no space of the account (§ Account → Deletion), and `refusal` is unchanged. `account.deletion_pending` when the deletion state this device keeps (`GET /v1/account`) reads pending: revert the deletion, then call again. `account.deleted` otherwise: the account is deleted, or the device has not read a pending deletion yet, which it does every five minutes. |
-| `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet. The coordinator was not asked; the server asks when one does. |
-| `503 network.unreachable` | The coordinator could not be reached. Nothing changed. |
+| `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet: the call asked the nodes for it, and they answered that they do not hold it. The coordinator was not asked; the server asks when one does. |
+| `503 network.unreachable` | The coordinator could not be reached, or a node was out of reach or gave no answer about such a parent: a node that does not answer in its time, a request that is dropped. Nothing changed. A call whose own request ends first is `503 server.unavailable`. |
 | `409 space.not_child` | The account's list shows the space has no parent. |
 | `409 space.not_stored` | This device has no copy of the space. A device that holds it retries the push. |
 | `404 space.not_found`, `409 space.deleted`, `409 space.not_accepted` | The account does not hold the space as an accepted one. |

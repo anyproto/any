@@ -725,6 +725,27 @@ func TestServer_ChildSpace_RetryPush(t *testing.T) {
 	}
 }
 
+// POST …/retry-push of a child of the account's own parent, on nodes
+// that take the connection and never complete the handshake: a request
+// that ends while they are asked answers 503 server.unavailable, and no
+// refusal is recorded.
+func TestServer_ChildSpace_RetryPush_RequestEnds(t *testing.T) {
+	_, e := newSilentServer(t)
+	parent := createOrganization(t, e, "parent")
+	child := createChild(t, e, parent, "child")
+
+	r := httptest.NewRequest(http.MethodPost, "/v1/spaces/"+child.Id+"/retry-push", nil)
+	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)
+	defer cancel()
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, r.WithContext(ctx))
+	expectError(t, "a request that ends while the nodes are asked", rec, http.StatusServiceUnavailable, "server.unavailable")
+
+	var got api.SpaceInfo
+	require.NoError(t, json.Unmarshal(doJSON(t, e, http.MethodGet, "/v1/spaces/"+child.Id, "").Body.Bytes(), &got))
+	assert.Empty(t, got.Refusal)
+}
+
 // GET …/children is the coordinator's answer and nothing else: with no
 // coordinator in reach it is 503, also for the account's own parent.
 // The type of the space is not checked: a space of type any.space and a
@@ -1340,6 +1361,67 @@ func TestSpacesLimit_Mapping(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	assert.Equal(t, "space.not_pushed", env.Error.Code)
 	assert.Equal(t, "30", rec.Header().Get("Retry-After"))
+}
+
+// Retry-push answers by the request first: one that has itself ended
+// is 503 server.unavailable, whatever the SDK returned. For a request
+// that lives, every outcome the SDK reads as offline is 503
+// network.unreachable, also with a context error in the chain, which a
+// node that did not answer in its time leaves there. Only the nodes'
+// answer that they miss the parent is 409 space.parent_not_available.
+// The errors are shaped as the SDK returns them.
+func TestRetryPushError_NoAnswer(t *testing.T) {
+	offline := func(cause error) error {
+		return fmt.Errorf("spaceimpl: RetryPush: %w: %w", space.ErrOffline,
+			fmt.Errorf("no answer of the nodes for its parent %s: %w", "p1", cause))
+	}
+	missing := fmt.Errorf("spaceimpl: RetryPush: %w",
+		fmt.Errorf("the network does not hold its parent %s yet: %w", "p1", coordinatorproto.ErrParentSpaceNotAvailable))
+	for _, tc := range []struct {
+		name     string
+		err      error
+		ended    bool
+		wantHTTP int
+		wantCode string
+	}{
+		{"no node in reach", offline(anynet.ErrUnableToConnect), false,
+			http.StatusServiceUnavailable, "network.unreachable"},
+		{"a node that did not answer in its time", offline(fmt.Errorf("%w: %w", anynet.ErrUnableToConnect, context.DeadlineExceeded)), false,
+			http.StatusServiceUnavailable, "network.unreachable"},
+		{"a node whose turn was cancelled", offline(fmt.Errorf("%w: %w", anynet.ErrUnableToConnect, context.Canceled)), false,
+			http.StatusServiceUnavailable, "network.unreachable"},
+		{"a node that failed", offline(fmt.Errorf("%w: %w", anynet.ErrUnableToConnect, errors.New("drpc: stream closed"))), false,
+			http.StatusServiceUnavailable, "network.unreachable"},
+		{"no coordinator in reach", fmt.Errorf("spaceimpl: RetryPush: %w: %w", space.ErrOffline, anynet.ErrUnableToConnect), false,
+			http.StatusServiceUnavailable, "network.unreachable"},
+		{"the nodes answered that they miss the parent", missing, false,
+			http.StatusConflict, "space.parent_not_available"},
+		{"a context error with no offline sentinel", fmt.Errorf("spaceimpl: RetryPush: %w", context.Canceled), false,
+			http.StatusServiceUnavailable, "server.unavailable"},
+		{"a request that ended with no node in reach", offline(anynet.ErrUnableToConnect), true,
+			http.StatusServiceUnavailable, "server.unavailable"},
+		{"a request that ended while a node was asked", offline(fmt.Errorf("%w: %w", anynet.ErrUnableToConnect, context.Canceled)), true,
+			http.StatusServiceUnavailable, "server.unavailable"},
+		{"a request that ended while the coordinator was asked", fmt.Errorf("spaceimpl: RetryPush: %w", context.Canceled), true,
+			http.StatusServiceUnavailable, "server.unavailable"},
+		{"a request that ended on the nodes' answer", missing, true,
+			http.StatusServiceUnavailable, "server.unavailable"},
+	} {
+		code, env := mapError(t, func(c echo.Context) error {
+			if tc.ended {
+				ctx, cancel := context.WithCancel(c.Request().Context())
+				cancel()
+				c.SetRequest(c.Request().WithContext(ctx))
+			}
+			return retryPushError(c, tc.err, "s1", nil)
+		})
+		assert.Equal(t, tc.wantHTTP, code, tc.name)
+		assert.Equal(t, tc.wantCode, env.Error.Code, tc.name)
+		if tc.wantCode == "network.unreachable" {
+			assert.Contains(t, env.Error.Message, "nothing was changed", tc.name)
+			assert.Equal(t, "s1", env.Error.Details["spaceId"], tc.name)
+		}
+	}
 }
 
 // Retry-push for an account the coordinator accepts no space of is 409

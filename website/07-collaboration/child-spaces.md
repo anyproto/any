@@ -140,8 +140,8 @@ any space retry-push $CHILD
 | `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid` | refused again; `refusal` names that check |
 | `409 acl.limit_reached` | refused again for the account's limit of spaces; `refusal` reads `space_limit_reached`, and the message names that limit |
 | `409 account.deletion_pending`, `409 account.deleted` | the coordinator accepts no space of the account, and `refusal` is unchanged. `account.deletion_pending` when the [deletion state](../auth/accounts.html#deleting-the-account-from-the-network) this device keeps reads pending: revert the deletion, then call again. `account.deleted` otherwise: the account is deleted, or the device has not read a pending deletion yet, which it does every five minutes |
-| `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet; the coordinator was not asked, and the server asks when one does |
-| `503 network.unreachable` | the coordinator could not be reached; nothing changed |
+| `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet: the nodes answered that they do not hold it; the coordinator was not asked, and the server asks when one does |
+| `503 network.unreachable` | the coordinator could not be reached, or a node was out of reach or gave no answer about such a parent; nothing changed |
 | `409 space.not_child` | the account's list shows the space has no parent |
 | `409 space.not_stored` | this device has no copy of the space; a device that holds it retries the push |
 | `400 request.invalid_field` | the id is not a space id |
@@ -387,7 +387,7 @@ A child's files and its member limits are charged to the owner of the child, as 
 | create a child | works; the child is pushed when the network is back |
 | a refusal | nothing is asked; the recorded reason stays |
 | a pending rotation | retried until published |
-| `retry-push` | `503 network.unreachable`, nothing changes |
+| `retry-push` | `503 network.unreachable`, nothing changes; also when a node gives no answer about the child's own parent |
 | `GET …/children`, `GET /v1/children/:childId/members` | `503 network.unreachable` |
 | `acl/remove`, `acl/ownership` under `/v1/children` | `503 network.unreachable`; one ACL record, accepted by the network or not written |
 | `DELETE /v1/children/:childId` | `503 network.unreachable`, nothing changes |

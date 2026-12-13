@@ -329,8 +329,8 @@ func badSpaceIdError(c echo.Context, field string) error {
 //	@Failure		400	{object}	api.ErrorEnvelope	"request.invalid_field — spaceId is not a space id"
 //	@Failure		403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — refused again: the account is below writer in the parent"
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
-//	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached; nothing changed"
+//	@Failure		409	{object}	api.ErrorEnvelope	"space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.parent_not_available with the refusal unchanged — the nodes answered that they do not hold the child's parent, and the coordinator was not asked; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+//	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the coordinator could not be reached, or, for a child of a parent the account owns or this device does not store, a node was out of reach or gave no answer about that parent; nothing changed"
 //	@Router			/spaces/{spaceId}/retry-push [post]
 func (d *deps) spaceRetryPush(c echo.Context) error {
 	ctx, id := c.Request().Context(), c.Param("spaceId")
@@ -348,6 +348,16 @@ func retryPushError(c echo.Context, err error, spaceId string, deletion *space.A
 	switch {
 	case errors.Is(err, space.ErrBadSpaceId):
 		return badSpaceIdError(c, "spaceId")
+	// The request itself ended: its client left, or the server closes.
+	case c.Request().Context().Err() != nil:
+		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
+	// No coordinator was reached, or no node answered about the child's
+	// own parent. Matched before the context errors of the chain, which
+	// a node's time to answer leaves there.
+	case errors.Is(err, space.ErrOffline):
+		return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
+			"the network gave no answer: the coordinator was out of reach, or a node was out of reach or silent about the child's parent; nothing was changed",
+			map[string]any{"spaceId": spaceId})
 	// The coordinator accepts no space of an account in deletion or
 	// deleted, and the row keeps the refusal it had.
 	case errors.Is(err, space.ErrAccountDeleted):

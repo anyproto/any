@@ -16223,7 +16223,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.parent_not_available with the refusal unchanged — the nodes answered that they do not hold the child's parent, and the coordinator was not asked; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
                     },
                     "503": {
                         "content": {
@@ -16233,7 +16233,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unreachable — the coordinator could not be reached; nothing changed"
+                        "description": "network.unreachable — the coordinator could not be reached, or, for a child of a parent the account owns or this device does not store, a node was out of reach or gave no answer about that parent; nothing changed"
                     }
                 },
                 "summary": "Ask the coordinator now to accept a refused child space",
