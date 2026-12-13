@@ -350,10 +350,10 @@ That answer is given before anything is written. A child in the account's own sp
 The delete of an organization the account owns, or whose owner this device does not know, needs the network. A device does not know the owner of an organization it never loaded: the row's `ownRole` reads `none` there, also when the account is only a member of it. The row reads `deleted` and the local copy is removed only after an answer of the coordinator that settles the delete: it accepted the delete; or it does not know the space, which was never pushed; or it holds another account as the owner, and the account leaves the organization; or it holds the space as deleted or in deletion. Any other outcome, the coordinator not reached, no answer within the five seconds or a failure, is `503`:
 
 ```json
-{"error": {"code": "network.unreachable", "message": "the network could not be reached; nothing was changed", "details": {"spaceId": "bafyrei…"}}}
+{"error": {"code": "network.unreachable", "message": "the coordinator gave no answer that settles the delete: nothing is written on this device, and the deletion can be pending on the network; repeat the call", "details": {"spaceId": "bafyrei…"}}}
 ```
 
-On `409 space.has_children` and on `503 network.unreachable` nothing is changed, local or remote, and nothing repeats the call: make it again once the children are gone or the network is back. A delete the coordinator accepted whose answer was lost completes by itself once the coordinator reports the space deleted: until then the row and the local copy stay, and a repeated delete, answered that the space is in deletion, completes at once. An organization whose row shows the account as an admin, a writer or a reader is deleted like any [space](../database/spaces.html) the account does not own, with no network: it is removed from the account alone.
+On `409 space.has_children` nothing is changed, local or remote: make the call again once the children are gone. On `503 network.unreachable` nothing is written on this device: the row and the local copy stay. The deletion can be pending on the network all the same, when the coordinator took the delete and its answer was lost. Nothing repeats the call: repeat it. The next `204` means the delete is done: the coordinator took it, or answered that the space is in deletion already. Another `503 network.unreachable` means it still gave no answer. A delete the coordinator took that is not repeated completes by itself once the coordinator reports the space deleted. An organization whose row shows the account as an admin, a writer or a reader is deleted like any [space](../database/spaces.html) the account does not own, with no network: it is removed from the account alone.
 
 A refused delete changes nothing on the network: the parent stays an active space there. Only an account that is a writer or above in the parent and holds it as an active space creates children under it, and each new child is one more the delete waits for.
 
@@ -382,7 +382,7 @@ A child created past it is refused with `refusal: "child_limit_reached"`. The me
 | `GET …/children`, `GET /v1/children/:childId/members` | `503 network.unreachable` |
 | `acl/remove`, `acl/ownership` under `/v1/children` | `503 network.unreachable`; one ACL record, accepted by the network or not written |
 | `DELETE /v1/children/:childId` | `503 network.unreachable`, nothing changes |
-| `DELETE` of a parent the account owns, or whose owner this device does not know | `409 space.has_children` from the account's own list alone; otherwise `503 network.unreachable`, nothing changes |
+| `DELETE` of a parent the account owns, or whose owner this device does not know | `409 space.has_children` from the account's own list alone; otherwise `503 network.unreachable`, nothing is written on this device |
 
 ## Related
 

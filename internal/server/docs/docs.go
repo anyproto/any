@@ -8811,7 +8811,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete; nothing changed"
+                        "description": "network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
                     }
                 },
                 "summary": "Delete a space",

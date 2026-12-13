@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/coordinator/coordinatorproto"
@@ -624,6 +625,8 @@ func TestServer_ChildSpace_DeleteParent(t *testing.T) {
 // The delete of an organization that the coordinator did not settle is
 // 503 network.unreachable, whatever kept its answer away: no connection,
 // or the SDK's own wait for it, which ends with a context error. The
+// coordinator may have taken a delete whose answer was lost, so the
+// message promises only that nothing is written on this device. The
 // errors are shaped as the SDK returns them.
 func TestSpaceDeleteError_Unsettled(t *testing.T) {
 	d, _ := newOfflineServer(t)
@@ -635,20 +638,19 @@ func TestSpaceDeleteError_Unsettled(t *testing.T) {
 	} {
 		err := fmt.Errorf("spaceimpl: Delete: space %q: %w: %w", "s1", space.ErrOffline, cause)
 		code, env := mapError(t, func(c echo.Context) error { return d.spaceDeleteError(c, err, "s1") })
-		if code != http.StatusServiceUnavailable || env.Error.Code != "network.unreachable" {
-			t.Errorf("%s: %d %s, want 503 network.unreachable", name, code, env.Error.Code)
-		}
-		if got := env.Error.Details["spaceId"]; got != "s1" {
-			t.Errorf("%s: details %v, want the spaceId", name, env.Error.Details)
-		}
+		assert.Equal(t, http.StatusServiceUnavailable, code, name)
+		assert.Equal(t, "network.unreachable", env.Error.Code, name)
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], name)
+		assert.Contains(t, env.Error.Message, "nothing is written on this device", name)
+		assert.Contains(t, env.Error.Message, "can be pending on the network", name)
+		assert.NotContains(t, env.Error.Message, "nothing was changed", name)
 	}
 	// Any other delete cut short keeps the answer of a cancelled request.
 	code, env := mapError(t, func(c echo.Context) error {
 		return d.spaceDeleteError(c, fmt.Errorf("spaceimpl: mark deleted: %w", context.Canceled), "s1")
 	})
-	if code != http.StatusServiceUnavailable || env.Error.Code != "server.unavailable" {
-		t.Errorf("a cancelled delete: %d %s, want 503 server.unavailable", code, env.Error.Code)
-	}
+	assert.Equal(t, http.StatusServiceUnavailable, code)
+	assert.Equal(t, "server.unavailable", env.Error.Code)
 }
 
 // 409 space.has_children names as childSpaceId a child that the

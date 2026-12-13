@@ -477,7 +477,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Success		204
 // @Failure		409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
 // @Failure		500	{object}	api.ErrorEnvelope
-// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete; nothing changed"
+// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
 // @Router			/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")
@@ -492,17 +492,22 @@ func (d *deps) spaceDelete(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// unsettledDeleteMessage is the message of 503 network.unreachable on
+// the delete of an organization.
+const unsettledDeleteMessage = "the coordinator gave no answer that settles the delete: nothing is written on this device, and the deletion can be pending on the network; repeat the call"
+
 // spaceDeleteError maps the errors of Service.Delete.
 func (d *deps) spaceDeleteError(c echo.Context, err error, spaceId string) error {
 	switch {
 	case errors.Is(err, space.ErrSpaceHasChildren):
 		return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), spaceId))
 	// The coordinator gave no answer that settles the delete of an
-	// organization: nothing is written. Matched before the context
-	// errors, which the SDK's own wait for that answer ends with.
+	// organization: nothing is written here, and the coordinator may
+	// have taken the delete. Matched before the context errors, which
+	// the SDK's own wait for that answer ends with.
 	case errors.Is(err, space.ErrOffline):
-		resp, _ := childSpaceError(c, err, map[string]any{"spaceId": spaceId})
-		return resp
+		return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
+			unsettledDeleteMessage, map[string]any{"spaceId": spaceId})
 	}
 	return spaceError(c, err, spaceId)
 }

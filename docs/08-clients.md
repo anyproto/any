@@ -1293,7 +1293,7 @@ DELETE /v1/spaces/:parentId              // 204: done
                                          // 409 space.has_children with details.childSpaceId:
                                          //   DELETE /v1/spaces/:childSpaceId, then the parent again
                                          // 409 space.has_children without it: read the list again
-                                         // 503 network.unreachable: again when the network is back
+                                         // 503 network.unreachable: nothing written here; call again
 ```
 
 A child in deletion stays in the list as `deletion_pending` and leaves
@@ -1313,8 +1313,12 @@ if there is one. `409 space.has_children` with no
 network, so read the list again.
 
 The delete of a parent the account owns, or whose owner this device
-does not know, needs the network: `503 network.unreachable` changed
-nothing, so make it again when the network is back. A deleted parent
+does not know, needs the network. On `503 network.unreachable` nothing
+is written on this device, and the deletion can be pending on the
+network: the coordinator may have taken it and its answer was lost.
+Keep the parent on screen as it is and make the call again: `204` says
+the delete is done, by this call or the one before, and another `503`
+that the coordinator still gave no answer. A deleted parent
 whose row reads `refusal: "has_children"` was deleted with no answer
 from the coordinator about its children, in one of three ways: by a
 device on a release that does not know the two types; on this release

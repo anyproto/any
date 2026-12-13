@@ -901,13 +901,16 @@ organization; or it holds the space as deleted or in deletion.
 `503 network.unreachable` for any other outcome: the coordinator was
 not reached, gave no answer in that time, or failed.
 
-On `409 space.has_children` and on `503 network.unreachable` nothing is
-changed, local or remote, and nothing repeats the call: make it again
-once the children are gone or the network is back. A delete the
-coordinator accepted whose answer was lost completes by itself once the
-coordinator reports the space deleted: until then the row and the local
-copy stay, and a repeated delete, answered that the space is in
-deletion, completes at once.
+On `409 space.has_children` nothing is changed, local or remote: the
+call is made again once the children are gone. On
+`503 network.unreachable` nothing is written on this device: the row
+and the local copy stay. The deletion can be pending on the network all
+the same, when the coordinator took the delete and its answer was lost.
+Nothing repeats the call: repeat it. The next `204` means the delete is
+done: the coordinator took it, or answered that the space is in
+deletion already. Another `503 network.unreachable` means it still gave
+no answer. A delete the coordinator took that is not repeated completes
+by itself once the coordinator reports the space deleted.
 
 The delete of any other space the account is a member of returns `204`
 with no network round trip on the call path: a space of type
@@ -1597,8 +1600,9 @@ child that is left on the network.
 
 The delete of a parent the account owns, or whose owner this device
 does not know, needs the coordinator's answer: without one it is
-`503 network.unreachable`, with nothing changed either, and is made
-again when the network is back.
+`503 network.unreachable`. Nothing is written on this device, and the
+deletion can be pending on the network: repeat the call, and read the
+next answer as § Spaces, above, says.
 
 A refused delete changes nothing on the network: the parent stays an
 active space there. Only an account that is a writer or above in the

@@ -243,11 +243,15 @@ space list with `status:"deleted"` (sticky tombstone), so a subsequent
 account owns, or whose owner this device does not know, needs the
 network: it is sent to the coordinator first, which is waited for at
 most five seconds. While a child space is left it fails with
-`space.has_children`, and without an answer that settles it with
-`network.unreachable`; nothing is changed either way. Delete the
-children with `any child delete`, then the organization once
-`any space children` lists none. A child that no node holds, refused or
-not pushed yet, is not in that list and blocks the delete too:
+`space.has_children`, and nothing is changed. Without an answer that
+settles it, it fails with `network.unreachable`: nothing is written on
+this device, and the deletion can be pending on the network. Run the
+command again: it succeeds when the delete is done, by this run or the
+one before, and fails the same way while the coordinator gives no
+answer. Delete the children with
+`any child delete`, then the organization once `any space children`
+lists none. A child that no node holds, refused or not pushed yet, is
+not in that list and blocks the delete too:
 `any space query --filter '{"parentSpaceId": "<organizationId>"}'`
 shows the children of the account's own list, and `any space delete`
 removes one.
