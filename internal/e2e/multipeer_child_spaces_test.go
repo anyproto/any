@@ -28,6 +28,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any-sync-sdk/space"
 
 	"github.com/anyproto/any/internal/api"
@@ -37,7 +40,8 @@ import (
 // and a space like any other: its members join on an invite and read
 // what is written in it. A writer of the parent creates a child, which
 // the parent's owner lists without being a member of it. The child's
-// owner adds members of the parent, who read it. The
+// owner adds members of the parent, who read it; the same add again is
+// refused whole with acl.already_member and changes no member. The
 // parent's owner reads the child's members and removes one: the key
 // rotation is pending until a device of the child's owner changes the
 // key, and the removed member reads nothing written after it. The
@@ -97,6 +101,40 @@ func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 	if m, _, _ := childMembersOf(t, owner, child.Id); childActive(m, ownerId) {
 		t.Errorf("the parent's owner is listed as a member of the child: %+v", m[ownerId])
 	}
+
+	// The same add again, from the server that made it, names members:
+	// the whole batch is refused and the members stay as they are, on
+	// that server and on the nodes.
+	t.Run("RepeatedDirectAdd", func(t *testing.T) {
+		waitRoster(t, writer, child.Id, "the child's owner reads the added members", func(m map[string]api.Member, _ bool) bool {
+			return rosterActive(m, removedId) && rosterActive(m, staysId)
+		})
+		listed, _, ok := roster(t, writer, child.Id)
+		require.True(t, ok, "the child's owner reads the child's members")
+		onNodes, pending, ok := childMembersOf(t, owner, child.Id)
+		require.True(t, ok, "the parent's owner reads the child's members")
+
+		body, err := json.Marshal(api.ACLAddRequest{Accounts: []api.ACLAddAccount{
+			{Identity: removedId, Permission: api.SpacePermissionWriter},
+			{Identity: staysId, Permission: api.SpacePermissionWriter},
+		}})
+		require.NoError(t, err)
+		resp, raw := doRequest(t, http.MethodPost, writer.base+"/v1/spaces/"+child.Id+"/acl/add", string(body))
+		require.Equal(t, http.StatusConflict, resp.StatusCode, "the repeated add: %s", raw)
+		assert.Equal(t, "acl.already_member", errorCode(t, raw), "the repeated add: %s", raw)
+
+		after, _, ok := roster(t, writer, child.Id)
+		require.True(t, ok, "the child's owner reads the child's members after the refused add")
+		require.Len(t, after, len(listed), "the child's members after the refused add")
+		for id, was := range listed {
+			assert.Equal(t, was.Permission, after[id].Permission, "permission of %s after the refused add", id)
+			assert.Equal(t, was.Status, after[id].Status, "status of %s after the refused add", id)
+		}
+		afterNodes, afterPending, ok := childMembersOf(t, owner, child.Id)
+		require.True(t, ok, "the parent's owner reads the child's members after the refused add")
+		assert.Equal(t, onNodes, afterNodes, "the child's members on the nodes after the refused add")
+		assert.Equal(t, pending, afterPending, "rotationPending after the refused add")
+	})
 
 	// The member who stays is a writer of the parent and of the child.
 	t.Run("ParentSideCallsOfAWriter", func(t *testing.T) {
