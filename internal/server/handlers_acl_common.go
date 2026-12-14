@@ -64,12 +64,18 @@ func duplicateIdentityError(c echo.Context, identities []string, field string) (
 	seen := make(map[string]struct{}, len(identities))
 	for _, id := range identities {
 		if _, twice := seen[id]; twice {
-			return writeError(c, http.StatusBadRequest, "request.invalid_field",
-				"an identity is listed more than once", map[string]any{"field": field}), true
+			return repeatedIdentityError(c, field), true
 		}
 		seen[id] = struct{}{}
 	}
 	return nil, false
+}
+
+// repeatedIdentityError is the 400 of a list that names an identity
+// twice; field is the request field that carries the list.
+func repeatedIdentityError(c echo.Context, field string) error {
+	return writeError(c, http.StatusBadRequest, "request.invalid_field",
+		"an identity is listed more than once", map[string]any{"field": field})
 }
 
 // memberStatusString mirrors the SDK enum onto the wire constants.
@@ -168,12 +174,18 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 }
 
 // aclIdentityOpError is aclOpError for an op that takes account
-// identities in field: a malformed one is the caller's 400. The message
-// is static: the SDK error quotes the raw input.
+// identities in field: a malformed one is the caller's 400, and so is
+// an account named twice. The message is static: the SDK error quotes
+// the raw input.
 func aclIdentityOpError(c echo.Context, err error, field string, details map[string]any) error {
 	if errors.Is(err, space.ErrBadIdentity) {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"invalid account identity", map[string]any{"field": field})
+	}
+	// A direct add carries this sentinel under ErrAlreadyMember too:
+	// shareOpError answers that one first.
+	if errors.Is(err, space.ErrDuplicateAccounts) {
+		return repeatedIdentityError(c, field)
 	}
 	return aclOpError(c, err, details)
 }

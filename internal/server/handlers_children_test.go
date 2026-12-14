@@ -1150,6 +1150,52 @@ func TestServer_ACLAdd_AlreadyMember(t *testing.T) {
 	expectUnreachable(t, "an add of an account that is no member", id, doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+"/acl/add", string(body)))
 }
 
+// A direct add that names one account twice is the request's fault:
+// 400 with the list named. The error is shaped as the SDK returns it.
+func TestShareOpError_AccountNamedTwice(t *testing.T) {
+	err := fmt.Errorf("acl: AddAccounts: an account is named twice: %w", space.ErrDuplicateAccounts)
+	code, env := mapError(t, func(c echo.Context) error {
+		return shareOpError(c, err, "accounts", map[string]any{"spaceId": "s1"})
+	})
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, "request.invalid_field", env.Error.Code)
+	assert.Equal(t, "accounts", env.Error.Details["field"])
+	assert.Equal(t, "an identity is listed more than once", env.Error.Message)
+}
+
+// POST …/acl/add of a batch that names one account twice answers 400
+// request.invalid_field with no network in reach, and 409
+// acl.already_member when that account is a member. Nobody is added.
+func TestServer_ACLAdd_AccountNamedTwice(t *testing.T) {
+	_, e := newOfflineServer(t)
+	id := createSpace(t, e, "plain")
+	var acc api.AccountResponse
+	decodeGet(t, e, "/v1/account", &acc)
+	require.NotEmpty(t, acc.Id)
+	add := func(identities ...string) *httptest.ResponseRecorder {
+		accounts := make([]api.ACLAddAccount, 0, len(identities))
+		for _, identity := range identities {
+			accounts = append(accounts, api.ACLAddAccount{Identity: identity, Permission: api.SpacePermissionReader})
+		}
+		body, err := json.Marshal(api.ACLAddRequest{Accounts: accounts})
+		require.NoError(t, err)
+		return doJSON(t, e, http.MethodPost, "/v1/spaces/"+id+"/acl/add", string(body))
+	}
+
+	twice := newIdentity(t)
+	rec := add(twice, newIdentity(t), twice)
+	expectError(t, "an account named twice", rec, http.StatusBadRequest, "request.invalid_field")
+	var env api.ErrorEnvelope
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+	assert.Equal(t, "accounts", env.Error.Details["field"])
+
+	expectError(t, "a member named twice", add(acc.Id, acc.Id), http.StatusConflict, "acl.already_member")
+
+	var members api.MembersListResponse
+	decodeGet(t, e, "/v1/spaces/"+id+"/members", &members)
+	assert.Len(t, members.Members, 1, "nobody of a refused batch is added")
+}
+
 // shareRoutes is the three routes that share the space id, with a body
 // that passes their own checks.
 func shareRoutes(t *testing.T, id string) []struct{ name, path, body string } {

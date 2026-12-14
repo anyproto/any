@@ -9001,7 +9001,7 @@
         },
         "/spaces/{spaceId}/acl/add": {
             "post": {
-                "description": "The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call goes on whatever becomes of the request, for one minute at most. A logout or a shutdown does not cancel it, and its reply can be lost. It can outlast the caller's own timeout: a client whose connection ended reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds only the accounts that list does not show. A batch that names an account that holds a role in the space is 409 acl.already_member: nothing is sent, the space is not shared by the call, and nobody of the batch is added.",
+                "description": "The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call goes on whatever becomes of the request, for one minute at most. A logout or a shutdown does not cancel it, and its reply can be lost. It can outlast the caller's own timeout: a client whose connection ended reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds only the accounts that list does not show. A batch that names an account that holds a role in the space is 409 acl.already_member: nothing is sent, the space is not shared by the call, and nobody of the batch is added. A batch that names one account twice, none of its accounts holding a role, is 400 request.invalid_field, with nothing sent either.",
                 "parameters": [
                     {
                         "description": "Space ID",
@@ -9045,7 +9045,7 @@
                                 }
                             }
                         },
-                        "description": "Bad Request"
+                        "description": "request.missing_field — accounts is empty, or an account has no identity; request.schema — an unknown permission; request.invalid_field — an identity is malformed, or the batch names one account twice and none of its accounts holds a role in the space"
                     },
                     "403": {
                         "content": {

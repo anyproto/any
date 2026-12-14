@@ -5578,7 +5578,8 @@ Bodies (every successful op returns `204 No Content`):
 required field or an empty batch is `400 request.missing_field`; an
 unknown permission string is `400 request.schema`; an identity listed
 more than once on `remove` is `400 request.invalid_field`
-(`details.field: "identities"`). `oldOwnerPerm` on
+(`details.field: "identities"`), and so is an account named twice on
+`add` (`details.field: "accounts"`). `oldOwnerPerm` on
 `ownership` is the role the previous owner keeps, `reader`, `writer` or
 `admin`: it is required, and `none`, `guest` or `owner` is
 `400 request.invalid_field`. Admins run these operations below their
@@ -5609,7 +5610,10 @@ a space that is not pushed yet and on a child the coordinator refused.
 An account another device added, whose record has not reached this
 device, is not caught by it: the network refuses that add as a record
 built on a stale ACL head, with another error, and the repeat answers
-`409 acl.already_member` once the record has arrived.
+`409 acl.already_member` once the record has arrived. A batch that
+names one account twice is `400 request.invalid_field`, with nothing
+sent either; `409 acl.already_member` comes first when an account of
+the batch holds a role.
 
 In a child space `add`, `accept` and `ownership`
 also answer `409 acl.not_parent_member` (§ Child spaces): an added
