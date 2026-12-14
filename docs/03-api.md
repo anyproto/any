@@ -1352,7 +1352,8 @@ the space for any device that holds it. Each such device asks again by
 itself — a minute after a refusal, then after two, four and so on, up
 to once an hour, and once after a restart — except after
 `parent_invalid`, which no retry changes, and after `parent_deleted`,
-which only `retry-push` asks about.
+which only `retry-push` asks about. A deleted child keeps no refusal:
+the server clears it on a row that reads `deleted`, with no network.
 
 The two refusals for the parent call for different things.
 `parent_not_available` passes when the parent reaches the network: wait,
@@ -1650,11 +1651,13 @@ each new child is one more the delete waits for.
 An organization can be deleted with no answer from the coordinator
 about its children, in three ways: by a device on a release that does
 not know the two types, which deletes it like any space; on this
-release while its row has no type yet; and while a deletion of the
-account itself is pending (§ Account → Deletion), when the coordinator
-holds the organization in deletion and answers the delete with that,
-and the organization is active on the network again once the account's
-deletion is taken back.
+release for a row with no type and no role, which is deleted with no
+answer (the delete takes an answer of the coordinator for a row with no
+`type` yet that shows the account as the owner and names no parent);
+and while a deletion of the account itself is pending (§ Account →
+Deletion), when the coordinator holds the organization in deletion and
+answers the delete with that, and the organization is active on the
+network again once the account's deletion is taken back.
 The row reads `deleted` at once and the network delete is sent later.
 When the coordinator refuses it for children, the deleted row reads
 `refusal: "has_children"`. `GET …/children` and
