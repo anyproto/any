@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/anyproto/any/internal/api"
 )
 
@@ -157,9 +159,7 @@ func TestE2E_FilesBinary(t *testing.T) {
 		t.Errorf("inline status = %+v, want durable+cached", st)
 	}
 	mustJSON(t, http.MethodGet, filesBase+"/"+bigInfo.FileId+"/status", "", http.StatusOK, &st)
-	if st.State != api.FileStateDurable && st.State != api.FileStateInFlight && st.State != api.FileStateLimited {
-		t.Errorf("big status state = %q", st.State)
-	}
+	assert.Contains(t, []string{api.FileStateDurable, api.FileStateInFlight, api.FileStateLimited, api.FileStatePlanRequired}, st.State)
 
 	var stats api.FileStats
 	mustJSON(t, http.MethodGet, filesBase+"/stats", "", http.StatusOK, &stats)

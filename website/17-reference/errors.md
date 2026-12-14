@@ -88,6 +88,7 @@ Panics are converted to `500 internal` with a generic message.
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |
 | `account.icon_too_large` | 413 | the avatar upload is over 1 MiB |
 | `account.icon_not_image` | 415 | the avatar upload is not a PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, ICO, TIFF or JXL image by signature (SVG refused) |
+| `account.plan_required` | 409 | a sync plan is required to write to the network: `retry-push` (with `refusal` unchanged), and ACL, invite, guest-key and member-join writes |
 | `account.deletion_pending` | 409 | `POST /v1/account/deletion` while a deletion is already pending; `retry-push` of a child space while the deletion state this device keeps reads pending |
 | `account.deletion_not_pending` | 409 | `DELETE /v1/account/deletion` with no deletion pending |
 | `account.deleted` | 409 | a deletion request or revert once the network has deleted the account's data; `retry-push` of a child space when the coordinator accepts no space of the account and the deletion state this device keeps does not read pending |

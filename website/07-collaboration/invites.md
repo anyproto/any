@@ -51,7 +51,7 @@ Past the wait the call can outlast the caller: it goes on on the server for up t
 - the guest key by calling `POST …/guest-key` again, which answers the same token;
 - the added accounts on the members list (`GET …/members`). Read it before repeating a direct add, and add only the accounts it does not show: a batch that names an account that is a member by then answers `409 acl.already_member`, and nobody of it is added.
 
-With no coordinator or node in reach the three answer `503 network.unreachable`, with no `Retry-After`: repeat the same call when the device is online again.
+With no coordinator or node in reach the three answer `503 network.unreachable`, with no `Retry-After`: repeat the same call when the device is online again. When the network requires a sync plan the account lacks, invite and guest-key writes and a member-token `POST /v1/spaces/join` answer `409 account.plan_required`.
 
 A [child space](child-spaces.html#a-refused-child) the coordinator refused is not waited for: the mint and a direct add answer the code of its refusal.
 

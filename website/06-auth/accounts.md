@@ -44,7 +44,7 @@ Creating an account and logging in to one are different paths.
 **Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
 
 - `GET /v1/auth` reads `authorized: false` and carries a `login` object naming the account and what it can sync from; `GET /v1/health` carries it too.
-- every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network).
+- every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network) and `POST /v1/account/access-code`.
 - nothing works on the account yet: no device registration, no push subscription, no indexing.
 
 ```json
@@ -53,7 +53,7 @@ Creating an account and logging in to one are different paths.
              "networkPeers": 0, "localPeers": 0, "globalPeers": 0 } }
 ```
 
-`sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
+`sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet; `sync: "plan_required"` still ends on its own once the account's space list syncs from a sync node or another device of the account. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
 
 To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<revision>` with the `revision` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a revision the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
 

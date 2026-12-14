@@ -139,6 +139,7 @@ any space retry-push $CHILD
 | `204` | accepted: `refusal` is cleared and the space is pushed to the nodes in the background |
 | `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid` | refused again; `refusal` names that check |
 | `409 acl.limit_reached` | refused again for the account's limit of spaces; `refusal` reads `space_limit_reached`, and the message names that limit |
+| `409 account.plan_required` | a sync plan is required to write to the network; `refusal` is unchanged |
 | `409 account.deletion_pending`, `409 account.deleted` | the coordinator accepts no space of the account, and `refusal` is unchanged. `account.deletion_pending` when the [deletion state](../auth/accounts.html#deleting-the-account-from-the-network) this device keeps reads pending: revert the deletion, then call again. `account.deleted` otherwise: the account is deleted, or the device has not read a pending deletion yet, which it does every five minutes |
 | `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet: the nodes answered that they do not hold it; the coordinator was not asked, and the server asks when one does |
 | `503 network.unreachable` | the coordinator could not be reached, or a node was out of reach or gave no answer about such a parent; nothing changed |
@@ -262,6 +263,7 @@ An account added with [`POST …/acl/add`](acl.html) is an `active` member in th
 | Status | Code | When |
 |--------|------|------|
 | 503 | `network.unreachable` | no node or coordinator could be reached; nothing changed |
+| 409 | `account.plan_required` | a sync plan is required to write to the network (`acl/remove`, `acl/ownership`) |
 | 403 | `space.parent_permission_denied` | the network does not accept the call from this account (the table above), or an admin of the parent removes an account that is an admin or the owner of the parent |
 | 409 | `acl.not_parent_member` | the new owner is no member of the parent |
 | 404 | `members.not_found` | an identity is no member of the child: one of the removed, or the new owner |

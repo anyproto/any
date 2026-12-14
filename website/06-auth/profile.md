@@ -61,7 +61,7 @@ any account delete-icon              # DELETE /v1/account/icon
 
 The reply's `iconCid` is the image's content address — what every directory row and members row shows for you once your profile resolves there, and what a client keys its avatar cache on: a new image is a new cid. `GET /v1/account/icon` streams the bytes back (`Range` supported; `404 account.icon_not_found` when none is set; `409 file.not_available` on another device of yours that has synced the profile but not yet the avatar's file row or its bytes).
 
-The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
+The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then (including while the account lacks a sync plan and the backup waits in `plan_required`) contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
 
 ## Who can see it
 

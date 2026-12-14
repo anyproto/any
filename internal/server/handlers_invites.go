@@ -22,7 +22,7 @@ import (
 //	@Param			spaceId	path		string	true	"Space ID"
 //	@Success		201		{object}	api.InviteCreateResponse
 //	@Failure		403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent"
-//	@Failure		409		{object}	api.ErrorEnvelope	"invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit, or allows at most one reader and one writer, which admits no invite; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)"
+//	@Failure		409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit, or allows at most one reader and one writer, which admits no invite; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)"
 //	@Header			409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure		500		{object}	api.ErrorEnvelope
 //	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — past the wait for the first push, a request that publishes the record was not answered within 30 seconds, or the call did not end within its one minute"
@@ -140,6 +140,7 @@ func inviteInfoToAPI(spaceId string, inv space.InviteInfo) api.InviteInfo {
 //	@Param		recordId	path	string	true	"Invite record ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/invites/{recordId} [delete]
 func (d *deps) inviteRevoke(c echo.Context) error {
@@ -163,6 +164,7 @@ func (d *deps) inviteRevoke(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/invites [delete]
 func (d *deps) inviteRevokeAll(c echo.Context) error {
@@ -185,7 +187,7 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
 //	@Failure	403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
-//	@Failure	409		{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
+//	@Failure	409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
 //	@Header		409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Failure	503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — past the wait for the first push, a request that publishes the record was not answered within 30 seconds, or the call did not end within its one minute"
@@ -223,7 +225,7 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Success	204
 //	@Failure	403	{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/guest-key [delete]
 func (d *deps) guestKeyRevoke(c echo.Context) error {
@@ -251,7 +253,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
 //	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
+//	@Failure	409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network (member token); space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/join [post]

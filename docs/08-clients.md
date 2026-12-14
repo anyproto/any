@@ -659,12 +659,14 @@ on the network — it registers the file, queues the backup and returns
 backed up in the space); a persistent queue uploads in the background.
 Treat the 201 as done and don't block the UI on `durable`. For a
 "not backed up" badge, hold `GET …/files/stats` and refresh it on
-`GET …/files/subscribe` events (state `inflight`/`limited` →
+`GET …/files/subscribe` events (state `inflight`/`limited`/`plan_required` →
 `durable`). `limited` means the network refused for quota on the charged
 storage pool — the space owner's pool on non-1-1 spaces, or each
 uploader's own pool on 1-1 spaces — offer a retry
 (`POST …/files/:fileId/retry`) once the charged pool has room again
-(`GET /v1/account/limits` reads this account's pool).
+(`GET /v1/account/limits` reads this account's pool). `plan_required`
+means file backup waits for a sync plan and resumes automatically once
+the account holds one.
 
 **Receiving a file another member sent.** There is no push
 notification channel to build — the file IS space data. Subscribe to
@@ -998,11 +1000,14 @@ auth UI may offer. These rules are normative for every client:
    Logging in to an existing account on a device that holds nothing of
    it does not open until the account has synced once: the reply and
    `GET /v1/auth` carry `login`, `authorized` stays false, and guarded
-   routes but `DELETE /v1/account/deletion` answer
-   `503 auth.login_pending`. Show a "waiting for sync"
-   screen driven by `login.sync` and the peer counts — `offline` means
-   nothing to sync from is connected — follow `GET /v1/auth?wait=<revision>`
-   (`03-api.md` § Auth) until `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
+   routes but `DELETE /v1/account/deletion` and
+   `POST /v1/account/access-code` answer `503 auth.login_pending`. Show
+   a "waiting for sync" screen driven by `login.sync` and the peer
+   counts — `offline` means nothing to sync from is connected, while
+   `plan_required` still completes on its own once the account's space
+   list syncs from a sync node or another device of the account — follow
+   `GET /v1/auth?wait=<revision>` (`03-api.md` § Auth) until
+   `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
    while `login` is reported, discards the login and what it made on
    the device, so forget the account after it. Start nothing that works
    on the account before then. The wait can outlast the app: a login
@@ -1229,9 +1234,10 @@ After `parent_deleted` it is the only way back: a child refused while
 the deletion of its parent was pending stays refused after that
 deletion is taken back, until a retry.
 `503 network.unreachable` changed nothing, and neither did
-`409 account.deletion_pending` or `409 account.deleted`: the coordinator
-accepts no space of an account that is deleted or whose deletion is
-pending. On `account.deletion_pending` offer the revert of the
+`409 account.plan_required`, `409 account.deletion_pending` or
+`409 account.deleted`: without a sync plan, or when the account is
+deleted or its deletion is pending, the coordinator accepts no space of
+it. On `account.deletion_pending` offer the revert of the
 deletion, not another retry. `account.deleted` also covers a pending
 deletion this device has not read yet, which it does every five
 minutes: `deletion` on `GET /v1/account` then says which. A refused

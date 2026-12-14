@@ -59,7 +59,9 @@ type accessError struct {
 //	@Failure	404		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope
 //	@Failure	429		{object}	api.ErrorEnvelope
+//	@Failure	500		{object}	api.ErrorEnvelope
 //	@Failure	502		{object}	api.ErrorEnvelope
+//	@Failure	503		{object}	api.ErrorEnvelope
 //	@Router		/account/access-code [post]
 func (d *deps) accountRedeemAccessCode(c echo.Context) error {
 	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
@@ -81,6 +83,51 @@ func (d *deps) accountRedeemAccessCode(c echo.Context) error {
 	if aerr != nil {
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
+	if d.sdk != nil {
+		d.sdk.Account().ExpectGrants()
+	}
+	return c.JSON(http.StatusOK, res)
+}
+
+func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
+	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	if !ok {
+		return nil
+	}
+	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
+	if code == "" {
+		return writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
+	}
+	if d.cfg.Access.RedeemUrl == "" {
+		return writeError(c, http.StatusConflict, "access.disabled",
+			"no invite service configured (access.redeemUrl)", nil)
+	}
+	d.openMu.Lock()
+	w := d.login.Load()
+	if w != nil && w.eng.done.Load() {
+		w = nil
+	}
+	var signKey crypto.PrivKey
+	if w != nil {
+		signKey = w.eng.signKey
+	}
+	d.openMu.Unlock()
+	if w == nil {
+		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
+			"the login ended during the call — retry", nil)
+	}
+	if signKey == nil {
+		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
+	}
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, time.Now())
+	if aerr != nil {
+		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
+	}
+	d.openMu.Lock()
+	if !w.eng.done.Load() && w.sdk != nil {
+		w.sdk.Account().ExpectGrants()
+	}
+	d.openMu.Unlock()
 	return c.JSON(http.StatusOK, res)
 }
 

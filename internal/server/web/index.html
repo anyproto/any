@@ -2835,11 +2835,12 @@
   function syncStatePill(state) {
     const s = state || 'unknown';
     const colorMap = {
-      synced:  ['#1f6f43', '#a4e9bf'],
-      syncing: ['#7a5a00', '#ffe39a'],
-      error:   ['#7a1f1f', '#ffb3b3'],
-      offline: ['#444',    '#dcdcdc'],
-      unknown: ['#555',    '#e8e8e8'],
+      synced:        ['#1f6f43', '#a4e9bf'],
+      syncing:       ['#7a5a00', '#ffe39a'],
+      plan_required: ['#7a5a00', '#ffe39a'],
+      error:         ['#7a1f1f', '#ffb3b3'],
+      offline:       ['#444',    '#dcdcdc'],
+      unknown:       ['#555',    '#e8e8e8'],
     };
     const [bg, fg] = colorMap[s] || colorMap.unknown;
     return '<span class="pill" style="background:' + fg + ';color:' + bg + ';border-color:' + bg + '">' +

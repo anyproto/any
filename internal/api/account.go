@@ -39,8 +39,11 @@ type AccountDeletion struct {
 // account's deletion state changes: data is AccountDeletion.
 const EventAccountDeletion = "account.deletion"
 
-// Error code namespace for the account's deletion from the network.
+// Error code namespace for account-level network state and deletion.
 const (
+	// ErrAccountPlanRequired — a network write is refused because the
+	// account holds no sync grant covering it. 409.
+	ErrAccountPlanRequired = "account.plan_required"
 	// ErrAccountDeletionPending — a deletion request while one is
 	// already pending; retry-push of a child space while the deletion
 	// state the device keeps reads pending. 409.

@@ -40,13 +40,14 @@ and the client recipe in [`08-clients.md`](08-clients.md).
 ## Durability states
 
 `GET /files/:fileId/status`, the `status` SSE frames, and
-`GET /files/stats` all speak the same three-state vocabulary:
+`GET /files/stats` all speak the same four-state vocabulary:
 
 | State | Meaning |
 |-------|---------|
 | `durable` | a verified network-custody receipt (`networkSign`) is recorded on the row — or the file is inline |
 | `inflight` | registered in the CRDT; backup queued, running, or being driven by another device |
 | `limited` | the network refused backup because the charged storage pool reached its limit — the space owner's pool on non-1-1 spaces, or the uploader's own pool on 1-1 spaces (`GET /v1/account/limits` reads this account's pool); retried on a slow cadence and on `POST …/retry` |
+| `plan_required` | backup waits for a file-write sync grant; resumes automatically once the account holds one and on `POST …/retry` |
 
 Attach is **offline-first** and never waits on the network: the
 request registers the file in the CRDT, stores the bytes locally,
@@ -60,7 +61,8 @@ refuses. Jobs survive a restart and their backoff does not: a file
 attached offline backs up as soon as the server next starts online.
 No fileV2 nodes in the nodeconf (or no connectivity) means files sit
 `inflight` until the network appears; a storage-limit refusal is
-`limited`. Several backups run at once, files that share content share
+`limited`, and an account without a file-write sync grant parks uploads
+in `plan_required` (`planRequired` on `GET /files/stats`). Several backups run at once, files that share content share
 one upload, and deleting a file cancels its upload. From the moment
 attach returns, peers can fetch the file from this device (§ Download
 semantics) — before and regardless of the backup. A device that

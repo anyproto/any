@@ -475,7 +475,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Tags			spaces
 // @Param			spaceId	path	string	true	"Space ID"
 // @Success		204
-// @Failure		409	{object}	api.ErrorEnvelope	"space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+// @Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — withdrawing a pending join requires a sync plan; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
 // @Failure		500	{object}	api.ErrorEnvelope
 // @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
 // @Router			/spaces/{spaceId} [delete]
@@ -747,6 +747,9 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 func spaceErrorDetails(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
+	}
+	if errors.Is(err, space.ErrPlanRequired) {
+		return planRequiredError(c, details)
 	}
 	if resp, done := unsupportedError(c, err, details); done {
 		return resp

@@ -33,16 +33,18 @@ type AuthCapabilities struct {
 // holds nothing of it) keeps the server closed until the account's
 // space registry has synced once from a sync node or a direct peer:
 // until then Authorized is false and every guarded route answers 503
-// auth.login_pending, DELETE /v1/account/deletion excepted. The wait
-// survives a restart and ends on its own; follow it with
-// GET /v1/auth?wait=<revision>.
+// auth.login_pending, DELETE /v1/account/deletion and
+// POST /v1/account/access-code excepted. The wait survives a restart
+// and ends on its own (including while Sync reads plan_required once
+// the registry exists on a sync node or syncs from another device of
+// the account); follow it with GET /v1/auth?wait=<revision>.
 type LoginState struct {
 	// AccountId is the account being logged in.
 	AccountId string `json:"accountId"`
 	// Sync is the sync state of the account's space registry, as last
 	// sampled: offline means no sync node and no direct peer is
 	// connected, so the wait cannot end yet.
-	Sync string `json:"sync" enums:"unknown,offline,syncing,synced,error"`
+	Sync string `json:"sync" enums:"unknown,offline,plan_required,syncing,synced,error"`
 	// NetworkPeers, LocalPeers and GlobalPeers count the live
 	// connections the registry can sync over: sync nodes, local-network
 	// devices of the account, and its devices reached over the internet.
