@@ -5461,7 +5461,12 @@ also when the member's invite was revoked since; a guest token while the
 account's member request is pending answers `202` with the `joining`
 row. A token of a child space whose parent this account is not a member
 of is `409 acl.not_parent_member`: the network refuses the join request,
-and no row is written (§ Child spaces). A join
+and no row is written (§ Child spaces). A member token of a space whose
+owner's plan allows at most one reader and one writer is
+`409 acl.limit_reached` when the join posts a new request, with no row
+written either; a request of the account that stands on the ACL
+already, posted before the plan dropped, is not posted again, and that
+join answers `202` with the `joining` row (§ ACL operations). A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.
@@ -5595,9 +5600,14 @@ writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
 the owner accepts. A plan that allows at most one reader and one
 writer admits nobody beside the owner: the coordinator then refuses
-every ACL record that gives a role to an account that had none or adds
-an invite (an accept, a direct add, the guest key, an invite mint), and
-takes removals, read-key changes and ownership changes.
+every ACL record that lets an account in, whatever role it leaves the
+account with (an accept, a direct add, the guest key, an invite mint
+and a new join request), and takes removals, read-key changes,
+ownership changes and `cancel-join`. A `POST /v1/spaces/join` that
+posts a new request then answers `409 acl.limit_reached`, and no row is
+written. One whose request stands on the ACL already, posted before the
+plan dropped, posts nothing and answers `202`: the refusal comes when
+the owner accepts.
 
 An `add` that names an account with a role in the space is
 `409 acl.already_member`, for the whole batch: nobody of it is added,
