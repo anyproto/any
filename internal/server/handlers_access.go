@@ -15,7 +15,6 @@ import (
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
-	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
@@ -108,17 +107,9 @@ func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context, w *loginWait) erro
 	if signKey == nil {
 		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
 	}
-	callCtx, cancel := context.WithCancel(c.Request().Context())
-	defer cancel()
-	stop := context.AfterFunc(w.eng.ctx, cancel)
-	defer stop()
 	now := time.Now()
-	res, aerr := redeemAccessCode(callCtx, accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
 	if aerr != nil {
-		if w.eng.ctx.Err() != nil {
-			return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
-				"the login ended during the call — retry", nil)
-		}
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
 	var done chan struct{}
@@ -159,17 +150,20 @@ func (d *deps) parseAccessCode(c echo.Context) (string, bool) {
 }
 
 func (d *deps) redeemAccessCodeLive(c echo.Context, code string) error {
-	if d.signKey == nil {
+	signKey := d.signKey
+	sdk := d.sdk
+	dir := d.accountDir
+	if signKey == nil {
 		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
 	}
 	now := time.Now()
-	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, now)
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
 	if aerr != nil {
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
-	recordAccessCodeRedeem(d.accountDir, now)
-	if d.sdk != nil {
-		d.sdk.Account().ExpectGrants()
+	recordAccessCodeRedeem(dir, now)
+	if sdk != nil {
+		sdk.Account().ExpectGrants()
 	}
 	return c.JSON(http.StatusOK, res)
 }
@@ -282,8 +276,7 @@ func readAccessCodeRedeem(dir string) (time.Time, bool) {
 }
 
 // resumePendingAccessRedeem restarts post-redeem grant polling when an
-// access code was redeemed within expectGrantsWindow and the account
-// still lacks write grants.
+// access code was redeemed within expectGrantsWindow.
 func resumePendingAccessRedeem(eng *engine, now time.Time) {
 	if eng == nil || eng.sdk == nil {
 		return
@@ -296,38 +289,5 @@ func resumePendingAccessRedeem(eng *engine, now time.Time) {
 		_ = os.Remove(accessRedeemPath(eng.dir))
 		return
 	}
-	needsGrants := func() bool {
-		return !eng.sdk.Account().CanWrite(space.GrantPermSyncWrite, "") ||
-			!eng.sdk.Account().CanWrite(space.GrantPermFileWrite, "")
-	}
-	if needsGrants() {
-		eng.sdk.Account().ExpectGrants()
-		return
-	}
-	if g := eng.sdk.Account().Grants(); g.Fetched || g.Enforced {
-		_ = os.Remove(accessRedeemPath(eng.dir))
-		return
-	}
-	eng.spawn(func(ctx context.Context) {
-		ready := make(chan struct{}, 1)
-		unsub := eng.sdk.Account().SubscribeGrants(func(st space.GrantState) {
-			if st.Fetched {
-				select {
-				case ready <- struct{}{}:
-				default:
-				}
-			}
-		})
-		defer unsub()
-		if !eng.sdk.Account().Grants().Fetched {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ready:
-			}
-		}
-		if time.Since(redeemedAt) < expectGrantsWindow && needsGrants() {
-			eng.sdk.Account().ExpectGrants()
-		}
-	})
+	eng.sdk.Account().ExpectGrants()
 }

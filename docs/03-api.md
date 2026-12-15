@@ -282,7 +282,8 @@ restart.
   So does `accountId`. The exception is an account whose own login has
   not seen its first sync yet: it keeps waiting, however it is opened.
 
-So a client shows "waiting for sync" for a login, never an empty app.
+So a client shows "waiting for sync" while a login waits, rather than
+opening before the first sync.
 When the account's tech space already exists on a sync node, a phrase
 login syncs it and opens even without a sync plan. Without a grant, a
 phrase login whose tech space is absent on sync nodes (an account never
@@ -862,12 +863,16 @@ account's derived space (below). On a later start the list is what the
 device held when it stopped: the account opens without waiting for the
 network, and a row another device created meanwhile arrives with the
 tech space's next sync. So a client offers the create only while the
-list has no such row and the tech space reads `state: "synced"` — or
-`state: "plan_required"`, where an ungranted account's tech space
-settles instead of `"synced"` —
-(`GET /v1/spaces/<techSpaceId>/sync-status`, § Sync status), and keeps
-watching the list: a row from a device that was offline (or had not
-pushed without a sync plan) can still arrive.
+list has no such row and the tech space has completed its initial read
+(`state: "synced"` on `GET /v1/spaces/<techSpaceId>/sync-status`,
+§ Sync status — or, on an ungranted account where
+`state: "plan_required"` appears as soon as a peer connects, before
+pulling, and never reaches `"synced"`, only after the tech space list
+has completed its initial read/pull via
+`POST /v1/spaces/<techSpaceId>/sync` or a non-zero `lastSyncedAt`,
+never merely on entering `"plan_required"`), and keeps watching the
+list: a row from a device that was offline (or had not pushed without a
+sync plan) can still arrive.
 
 An account that set up its agent space as the derived `bao` space keeps
 it (§ Derived spaces). The server writes the value on that space's row
@@ -1883,7 +1888,10 @@ then returns `204`. Periodic and reactive sync keep a space current on
 their own; this is for on-demand convergence (a "sync now" button,
 tests). A single round exchanges heads with the node; for a
 writer→reader handoff, sync the writer first (push to the node) then
-the reader (pull back).
+the reader (pull back). For a plan-gated space (where sync-write grants
+currently disallow pushing), the round is pull-only and the call also
+triggers an asynchronous sync-receipt refresh (debounced to at most
+once per minute).
 
 #### POST /v1/spaces/:spaceId/search — local search index
 
@@ -5397,8 +5405,10 @@ by `space.EncodeInvite`. Minted invites are request-to-join: a listed
 invite's `permission` is `"none"` — the role is chosen by the owner at
 `/acl/accept`, not carried by the invite. A space holds one such invite
 at a time: a mint while it exists is `409 invite.duplicate` and
-replaces nothing (without a write plan, `409 account.plan_required` is
-returned first, before shareability and duplicate-invite checks).
+replaces nothing (without a write plan, `409 account.plan_required`
+precedes `invite.duplicate` for the space owner because shareability is
+checked first, whereas an admin minting on an already-shareable space
+hits `409 invite.duplicate` first).
 Revoke the invite (`DELETE …/invites/:recordId`, or
 `DELETE …/invites`) to mint another. The check reads this device's copy
 of the ACL: a mint fails when another invite reaches the ACL while it

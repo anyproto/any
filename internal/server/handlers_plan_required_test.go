@@ -1533,19 +1533,41 @@ func TestPreGrantsNetwork_NeverSurfacesPlanRequired(t *testing.T) {
 }
 
 func TestRedeemAccessCodeWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
-	d, _, node := startPlanTestServer(t)
-
-	inviteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	d0, _, node := startPlanTestServer(t)
+	inviteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"accepted","redemptionId":"red-opened"}`))
 	}))
 	defer inviteSrv.Close()
+
+	phrase, account := otherMnemonic(t)
+	off := false
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
 	d.cfg.Access.RedeemUrl = inviteSrv.URL
+	d.cfg.P2P.Enabled = &off
+	d.cfg.Index.Enabled = false
+	releaseSync := make(chan struct{})
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		select {
+		case <-releaseSync:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	e := buildEcho(d)
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phrase)+`}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	w := d.login.Load()
+	require.NotNil(t, w)
+	require.False(t, w.opened.Load())
 
 	nowUnix := uint64(time.Now().Unix())
 	endUnix := nowUnix + 3600
 	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
-		Account:    d.signKey.GetPublic(),
+		Account:    w.eng.signKey.GetPublic(),
 		IssuedAt:   nowUnix,
 		ValidUntil: endUnix,
 		Grants: []*authproto.Grant{{
@@ -1557,34 +1579,126 @@ func TestRedeemAccessCodeWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
 	require.NoError(t, err)
 	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
 
-	// Simulate routes.go dispatching to accountRedeemAccessCodeWaiting right before openEngine set w.opened=true, cleared d.login, and set d.ready=true.
-	w := newLoginWait(d.eng)
-	w.opened.Store(true)
-	req := httptest.NewRequest(http.MethodPost, "/v1/account/access-code", strings.NewReader(`{"code":"JUST-OPENED"}`))
-	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	rec := httptest.NewRecorder()
-	e := echo.New()
-	c := e.NewContext(req, rec)
+	body := &blockingBodyReader{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		rest:    strings.NewReader(`{"code":"JUST-OPENED"}`),
+	}
+	redeemDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/v1/account/access-code", body)
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rw := httptest.NewRecorder()
+		e.ServeHTTP(rw, req)
+		redeemDone <- rw
+	}()
+	select {
+	case <-body.entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for access-code handler to enter waiting dispatch")
+	}
 
-	require.NoError(t, d.accountRedeemAccessCodeWaiting(c, w))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	// Complete the waiting login through the real awaitLogin -> openEngine path before releasing the body.
+	close(releaseSync)
+	require.Eventually(t, func() bool {
+		st := authStatusOf(t, e)
+		return st.Authorized && st.AccountId == account && d.login.Load() == nil
+	}, 10*time.Second, 20*time.Millisecond)
+	require.True(t, w.opened.Load())
+
+	close(body.release)
+	var redeemRec *httptest.ResponseRecorder
+	select {
+	case redeemRec = <-redeemDone:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for access-code response")
+	}
+	require.Equal(t, http.StatusOK, redeemRec.Code, redeemRec.Body.String())
 	require.Eventually(t, func() bool {
 		return !d.sdk.Account().Grants().PlanRequired
 	}, 5*time.Second, 20*time.Millisecond)
 }
 
 func TestDeletionRevertWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
-	d, _, _ := startPlanTestServer(t)
+	d0, _, node := startPlanTestServer(t)
+	phrase, account := otherMnemonic(t)
+	off := false
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d.cfg.P2P.Enabled = &off
+	d.cfg.Index.Enabled = false
+	releaseSync := make(chan struct{})
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		select {
+		case <-releaseSync:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	e := buildEcho(d)
 
-	w := newLoginWait(d.eng)
-	w.opened.Store(true)
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phrase)+`}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	w := d.login.Load()
+	require.NotNil(t, w)
+	require.False(t, w.opened.Load())
+
+	close(releaseSync)
+	require.Eventually(t, func() bool {
+		st := authStatusOf(t, e)
+		return st.Authorized && st.AccountId == account && d.login.Load() == nil
+	}, 10*time.Second, 20*time.Millisecond)
+	require.True(t, w.opened.Load())
+
 	req := httptest.NewRequest(http.MethodDelete, "/v1/account/deletion", nil)
-	rec := httptest.NewRecorder()
-	e := echo.New()
-	c := e.NewContext(req, rec)
+	revRec := httptest.NewRecorder()
+	c := echo.New().NewContext(req, revRec)
 
 	require.NoError(t, d.accountDeletionRevertWaiting(c, w))
+	require.Equal(t, http.StatusOK, revRec.Code, revRec.Body.String())
+	assert.Equal(t, int64(1), node.revertDeletionCalls.Load())
+}
+
+func TestRedeemAccessCode_WhileLoginCancelledInFlight_StillReturns200(t *testing.T) {
+	d0, _, _ := startPlanTestServer(t)
+	phrase, account := otherMnemonic(t)
+	off := false
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d.cfg.P2P.Enabled = &off
+	d.cfg.Index.Enabled = false
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	e := buildEcho(d)
+
+	inviteSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		// Cancel the waiting login while the invite service call is in flight:
+		// the accepted response must still be returned as 200 rather than aborted into 503.
+		cancelRec := doJSON(t, e, http.MethodDelete, "/v1/auth/login", "")
+		assert.Equal(t, http.StatusNoContent, cancelRec.Code, cancelRec.Body.String())
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusAccepted)
+		_, _ = rw.Write([]byte(`{"status":"accepted","redemptionId":"red-cancelled-inflight"}`))
+	}))
+	defer inviteSrv.Close()
+	d.cfg.Access.RedeemUrl = inviteSrv.URL
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phrase)+`}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotNil(t, d.login.Load())
+
+	redeemRec := doJSON(t, e, http.MethodPost, "/v1/account/access-code", `{"code":"INFLIGHT-200"}`)
+	require.Equal(t, http.StatusOK, redeemRec.Code, redeemRec.Body.String())
+	var out api.AccessCodeResponse
+	require.NoError(t, json.Unmarshal(redeemRec.Body.Bytes(), &out))
+	assert.Equal(t, "accepted", out.Status)
+	assert.Equal(t, "red-cancelled-inflight", out.RedemptionId)
+
+	_, err := os.Stat(config.AccountDir(d.root, account))
+	assert.ErrorIs(t, err, os.ErrNotExist, "cancelled waiting login dir must remain discarded")
 }
 
 func TestLogin_NeverGrantedAccountWaitsInPlanRequiredUntilRedeem(t *testing.T) {
@@ -1877,8 +1991,9 @@ func TestRedeemAccessCode_PersistsExpectGrantsAcrossRestart(t *testing.T) {
 	rec = doJSONH(t, e1, http.MethodDelete, "/v1/auth", "", tok)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	// On restore/restart, the initial fetch still gets an empty receipt (6h RetryAfter);
-	// resumed ExpectGrants() polling fetches again on the fast poll cadence and picks up the grant.
+	// Queue empty receipts (6h RetryAfter) for BOTH the startup fetch and any immediate
+	// forced fetch so replacing ExpectGrants() with RefreshGrants() would stall for 6h;
+	// only ExpectGrants()'s timed poll reaches the third fetch and picks up the grant.
 	nowUnix := uint64(time.Now().Unix())
 	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
 		Account:    accountPub,
@@ -1893,6 +2008,7 @@ func TestRedeemAccessCode_PersistsExpectGrantsAcrossRestart(t *testing.T) {
 	require.NoError(t, err)
 	callsBefore := node.receiptCalls.Load()
 	node.queueReceipts(
+		&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600},
 		&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600},
 		&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true},
 	)
@@ -1916,8 +2032,10 @@ func TestRedeemAccessCode_PersistsExpectGrantsAcrossRestart(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return d2.sdk != nil && !d2.sdk.Account().Grants().PlanRequired
-	}, 20*time.Second, 50*time.Millisecond)
-	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+2)
+	}, 35*time.Second, 50*time.Millisecond)
+	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+3)
+	_, err = os.Stat(accessRedeemPath(accountDir))
+	assert.NoError(t, err, "active redeem marker within expectGrantsWindow remains until window expires")
 
 	// A redeem record older than expectGrantsWindow is pruned on open.
 	expiredDir := t.TempDir()

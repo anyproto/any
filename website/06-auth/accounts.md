@@ -62,7 +62,7 @@ rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
 curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
 ```
 
-A client shows this as "waiting for sync", never as an empty app. A phrase on a device that already holds the account opens at once, like `accountId`.
+A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase on a device that already holds the account opens at once, like `accountId`.
 
 ## Who owns the server: `--mode`
 
