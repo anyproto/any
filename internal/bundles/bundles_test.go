@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anyproto/any-store/v2/anyenc"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/anyproto/any-sync-sdk/space"
 )
@@ -490,16 +491,15 @@ func TestResolveRetryStopsWhenUninstalled(t *testing.T) {
 // loser nobody here has seen.
 func TestSyncQuiescentRequiresSynced(t *testing.T) {
 	for state, want := range map[space.SyncState]bool{
-		space.SyncStateSynced:  true,
-		space.SyncStateUnknown: false,
-		space.SyncStateSyncing: false,
-		space.SyncStateOffline: false,
-		space.SyncStateError:   false,
+		space.SyncStateSynced:       true,
+		space.SyncStateUnknown:      false,
+		space.SyncStateSyncing:      false,
+		space.SyncStateOffline:      false,
+		space.SyncStatePlanRequired: false,
+		space.SyncStateError:        false,
 	} {
 		sp := &fakeSpace{id: "space1", status: &fakeSyncStatus{state: state}}
-		if got := syncQuiescent(sp, "l1"); got != want {
-			t.Fatalf("state %v: quiescent = %v, want %v", state, got, want)
-		}
+		assert.Equal(t, want, syncQuiescent(sp, "l1"), "state %v", state)
 	}
 }
 

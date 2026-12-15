@@ -140,6 +140,7 @@ then every 'any <cmd>' that works on its data makes HTTP calls to it.
 		newDevicesCmd(),
 		newLocalCmd(),
 		newSpaceCmd(),
+		newChildCmd(),
 		newDatasetsCmd(),
 		newSearchCmd(),
 		newBacklinksCmd(),

@@ -41,7 +41,7 @@ curl -s -X PUT http://127.0.0.1:2046/v1/account/metadata \
 any account set-metadata --name "Alice" [--description "..."]
 ```
 
-At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of. Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
+At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of (identity-repository profile writes are ungated and publish immediately even without a sync plan; if refused for lack of a grant, the change still saves locally right away and republishes once a sync grant arrives). Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
 
 `iconCid` is read-only on this route (`400 request.invalid_field`): the avatar is an image you upload, below. A name update keeps the avatar you have.
 
@@ -61,7 +61,7 @@ any account delete-icon              # DELETE /v1/account/icon
 
 The reply's `iconCid` is the image's content address — what every directory row and members row shows for you once your profile resolves there, and what a client keys its avatar cache on: a new image is a new cid. `GET /v1/account/icon` streams the bytes back (`Range` supported; `404 account.icon_not_found` when none is set; `409 file.not_available` on another device of yours that has synced the profile but not yet the avatar's file row or its bytes).
 
-The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
+The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then (including while the account lacks a sync plan and the backup waits in `plan_required`) contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
 
 ## Who can see it
 
@@ -91,7 +91,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/account/access-code -H 'Content-Type: a
 any account redeem K7QX-4MDP-…
 ```
 
-`status` is `accepted` (the limits grant is on its way) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed.
+`status` is `accepted` (the limits grant is on its way, and the SDK begins polling for the new sync-grant receipt) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed. The route is also served while a login waits for its first sync (`GET /v1/auth` reporting `login.sync: "plan_required"`), so an account can activate a sync plan before its initial sync completes.
 
 | Status | Code | When |
 |--------|------|------|
@@ -101,11 +101,13 @@ any account redeem K7QX-4MDP-…
 | 400 | `access.request_rejected` | the service refused the request (`details.code`) |
 | 401 | `access.signature_rejected` | the service could not verify the account's signature |
 | 429 | `access.rate_limited` | the service is throttling this client |
+| 500 | `internal` | account key unavailable or request encoding failed |
 | 502 | `access.unavailable` | the service is unreachable or answered unexpectedly |
+| 503 | `server.unavailable` | a waiting login was cancelled before the invite service was called |
 
 ## Reading the account's limits
 
-The any-sync network grants each account a file-storage pool and a number of shared spaces it may own. `GET /v1/account/limits` reads both:
+The any-sync network grants each account a file-storage pool, a number of shared spaces it may own and a number of child spaces its spaces may have. `GET /v1/account/limits` reads them:
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/account/limits
@@ -122,6 +124,10 @@ any account limits
   "sharedSpaces": {
     "limit": 3,
     "fetchedAt": "2026-08-20T17:06:40Z"
+  },
+  "childSpaces": {
+    "limit": 10,
+    "fetchedAt": "2026-08-20T17:06:40Z"
   }
 }
 ```
@@ -130,13 +136,17 @@ any account limits
 
 `sharedSpaces.limit` is how many shared spaces the account may own. The coordinator refuses to make another space shareable beyond it, and the share answers `409 acl.limit_reached`.
 
+`childSpaces.limit` is a limit of its own: how many [child spaces](../collaboration/child-spaces.html) the spaces the account owns may have together, whoever created them. A child past it is refused with `refusal: "child_limit_reached"` on its row.
+
+The network's limit of spaces for one account is not in this answer: a child its creator pushes while at that limit holds `refusal: "space_limit_reached"`.
+
 The network accounts the pool on its own schedule, so a redeemed code or a finished backup shows some minutes later. A file the pool has no room for stays `limited` ([status and durability](../files/status-and-durability.html)) until the pool grows or files are deleted.
 
-The file nodes answer `storage` and the coordinator answers `sharedSpaces`. The server keeps each answer in the device's database, and `fetchedAt` says when the network gave it. Requests a few seconds apart share one answer.
+The file nodes answer `storage`, and the coordinator answers `sharedSpaces` and `childSpaces` together. The server keeps each answer in the device's database, and `fetchedAt` says when the network gave it. Requests a few seconds apart share one answer.
 
 A request waits for the network at most five seconds, and not at all while the network is failing or slower than that, so give it a longer timeout than five seconds. A part the network has not answered is its last answer.
 
-A part is missing when the network never answered for it on this device: a device that has never been online, or one that runs with no network, reads `{}`. `storage` is also missing on a network that has no file nodes or keeps no account pool. The route answers `200` in every one of these cases.
+A part is missing when the network never answered for it on this device: a device that has never been online, or one that runs with no network, reads `{}`. `storage` is also missing on a network that has no file nodes or keeps no account pool, and `childSpaces` while the coordinator gives no such limit. The route answers `200` in every one of these cases.
 
 > **Why it matters.** On a hosted backend a quota is a gate in front of the database. Here the limits bound only what the network stores and shares for the account: every read, write and query runs on the device without them, so this route answers with no network at all.
 

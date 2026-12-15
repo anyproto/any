@@ -53,7 +53,7 @@ func (d *deps) accountIconPut(c echo.Context) error {
 		Name: ensureNameExt(name, mimeType),
 		Mime: mimeType,
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, space.ErrPlanRequired) {
 		if errors.Is(err, space.ErrIconTooLarge) {
 			return writeError(c, http.StatusRequestEntityTooLarge, api.ErrAccountIconTooLarge,
 				"the avatar exceeds the size cap", map[string]any{"maxBytes": space.MaxIconSize})
@@ -90,7 +90,7 @@ func (d *deps) accountIconGet(c echo.Context) error {
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/account/icon [delete]
 func (d *deps) accountIconDelete(c echo.Context) error {
-	if err := d.sdk.Account().DeleteIcon(c.Request().Context()); err != nil {
+	if err := d.sdk.Account().DeleteIcon(c.Request().Context()); err != nil && !errors.Is(err, space.ErrPlanRequired) {
 		return fileError(c, err, nil)
 	}
 	return c.NoContent(http.StatusNoContent)

@@ -93,6 +93,7 @@ func newTestDepsCfg(t testing.TB, mutate func(*config.Config)) (*deps, func()) {
 	eng := newEngine()
 	eng.sdk = sdk
 	eng.account = account
+	eng.dir = dataDir
 	if signKey, err := accountKey(ctx, provider); err == nil {
 		eng.signKey = signKey
 	}
@@ -131,6 +132,7 @@ func newTestDepsCfg(t testing.TB, mutate func(*config.Config)) (*deps, func()) {
 	d.push = eng.push
 	d.local = eng.local
 	d.account = eng.account
+	d.accountDir = eng.dir
 	d.signKey = eng.signKey
 	d.derived = eng.derived
 	d.shutdownCtx = eng.ctx

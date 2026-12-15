@@ -516,13 +516,16 @@ func (d *deps) publishEngine(eng *engine) {
 	d.indexer = eng.indexer
 	d.local = eng.local
 	d.account = eng.account
+	d.accountDir = eng.dir
 	d.signKey = eng.signKey
 	d.derived = eng.derived
 	d.shutdownCtx = eng.ctx
+	d.lastManualGrantRefresh.Store(0)
 	d.gate.reset()
 	if d.boundAddr != "" && eng.lock != nil {
 		writeAddrFile(eng.dir, d.boundAddr)
 	}
+	resumePendingAccessRedeem(eng, time.Now())
 	if !eng.loginPending {
 		d.openEngine(eng)
 		return
@@ -551,6 +554,9 @@ func (d *deps) openEngine(eng *engine) {
 		eng.startWork = nil
 	}
 	d.push = eng.push
+	if w := d.login.Load(); w != nil && w.eng == eng {
+		w.opened.Store(true)
+	}
 	// ready before the wait is cleared: a request never finds neither.
 	d.ready.Store(true)
 	d.login.Store(nil)
@@ -676,6 +682,9 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 		d.openMu.Unlock()
 		return errLoginNotDiscardable
 	}
+	if w := d.login.Load(); w != nil && w.eng == eng {
+		w.discarded.Store(true)
+	}
 	eng.done.Store(true)
 	d.openMu.Unlock()
 
@@ -702,8 +711,10 @@ type loginWait struct {
 	sdk *anysyncsdk.SDK
 	// eng is the waiting engine, for the deletion revert: its call runs
 	// as one of the engine's goroutines.
-	eng  *engine
-	sync atomic.Pointer[api.LoginState]
+	eng       *engine
+	sync      atomic.Pointer[api.LoginState]
+	opened    atomic.Bool
+	discarded atomic.Bool
 }
 
 func newLoginWait(eng *engine) *loginWait {
@@ -713,8 +724,8 @@ func newLoginWait(eng *engine) *loginWait {
 }
 
 // sampleLogin keeps the waiting login's reported sync state current: it
-// reads the state, then reads it again on each tech-space sync-status
-// event and each deletion change the SDK reports.
+// subscribes to tech-space sync-status, account deletion, and sync-grant
+// changes first, then samples immediately and on every notification.
 func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 	w := d.login.Load()
 	if w == nil {
@@ -728,7 +739,8 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 		default:
 		}
 	}
-	// Subscribed before the first read: a change after it wakes the loop.
+	// Subscribed before the first read: a change during or after
+	// registration wakes the loop.
 	unsubStatus := eng.sdk.Spaces().SubscribeStatus(func(st space.SpaceSyncStatus) {
 		if st.SpaceId == techId {
 			poke()
@@ -737,6 +749,8 @@ func (d *deps) sampleLogin(ctx context.Context, eng *engine) {
 	defer unsubStatus()
 	unsubDeletion := eng.sdk.Account().SubscribeDeletion(func(space.AccountDeletion) { poke() })
 	defer unsubDeletion()
+	unsubGrants := eng.sdk.Account().SubscribeGrants(func(space.GrantState) { poke() })
+	defer unsubGrants()
 	for {
 		st := eng.sdk.Spaces().Status(techId)
 		// The deletion state is read from the device: no network wait.
@@ -804,7 +818,9 @@ func (d *deps) teardownEngine(lg logger.CtxLogger, reason string) {
 //     unwind, engine goroutines return, and every gated request's
 //     context is cancelled with it and its response gets a 1s write
 //     deadline (routes.go), so SDK calls and writes to a stalled peer
-//     return instead of holding the drain;
+//     return instead of holding the drain — except a sharing call past
+//     its first push (invite create, guest key, direct add), which the
+//     SDK runs to its end: a straggler of step 3;
 //  3. drain the gate — every in-flight handler and stream leaves
 //     (bounded: a handler wedged past the deadline is abandoned, and
 //     the resources are released only once it leaves — never closed
@@ -888,6 +904,7 @@ func (d *deps) clearEngineFields() {
 	d.push = nil
 	d.local = nil
 	d.account = ""
+	d.accountDir = ""
 	d.signKey = nil
 	d.derived = nil
 }

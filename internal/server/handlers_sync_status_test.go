@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/client"
 )
@@ -44,11 +46,7 @@ func TestServer_SyncStatusReads(t *testing.T) {
 		if got.SpaceId != sp.Id {
 			t.Errorf("spaceId = %q, want %q", got.SpaceId, sp.Id)
 		}
-		switch got.State {
-		case "unknown", "offline", "syncing", "synced", "error":
-		default:
-			t.Errorf("state = %q, want one of the five enum values", got.State)
-		}
+		assert.Contains(t, []string{"unknown", "offline", "syncing", "synced", "error"}, got.State)
 	})
 
 	t.Run("object unknown id returns state=unknown", func(t *testing.T) {
