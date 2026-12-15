@@ -9,8 +9,8 @@ godebug x509sslcertoverrideplatform=0
 require (
 	github.com/anyproto/any-store v1.0.4
 	github.com/anyproto/any-store/v2 v2.6.1
-	github.com/anyproto/any-sync v0.13.13-0.20261214230133-93259d50b894
-	github.com/anyproto/any-sync-sdk v0.9.5-0.20261215014023-0e80f5296b23
+	github.com/anyproto/any-sync v0.13.13-0.20261215035113-aec89278081a
+	github.com/anyproto/any-sync-sdk v0.9.5-0.20261215104916-4a661132b4ac
 	github.com/anyproto/anytype-push-server/pushclient v0.0.0-20261014142855-af71aa8b1662
 	github.com/anyproto/go-sqlite v1.4.2-any
 	github.com/anyproto/lexid v0.0.6
@@ -34,6 +34,7 @@ require (
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
+	storj.io/drpc v1.1.1
 )
 
 require (
@@ -172,7 +173,6 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 	modernc.org/sqlite v1.37.1 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
-	storj.io/drpc v1.1.1 // indirect
 )
 
 tool github.com/swaggo/swag/v2/cmd/swag
