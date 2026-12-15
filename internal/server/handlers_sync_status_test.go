@@ -46,7 +46,7 @@ func TestServer_SyncStatusReads(t *testing.T) {
 		if got.SpaceId != sp.Id {
 			t.Errorf("spaceId = %q, want %q", got.SpaceId, sp.Id)
 		}
-		assert.Contains(t, []string{"unknown", "offline", "plan_required", "syncing", "synced", "error"}, got.State)
+		assert.Contains(t, []string{"unknown", "offline", "syncing", "synced", "error"}, got.State)
 	})
 
 	t.Run("object unknown id returns state=unknown", func(t *testing.T) {

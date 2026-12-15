@@ -64,43 +64,17 @@ type accessError struct {
 //	@Failure	503		{object}	api.ErrorEnvelope
 //	@Router		/account/access-code [post]
 func (d *deps) accountRedeemAccessCode(c echo.Context) error {
-	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	code, ok := d.parseAccessCode(c)
 	if !ok {
 		return nil
 	}
-	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
-	if code == "" {
-		return writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
-	}
-	if d.cfg.Access.RedeemUrl == "" {
-		return writeError(c, http.StatusConflict, "access.disabled",
-			"no invite service configured (access.redeemUrl)", nil)
-	}
-	if d.signKey == nil {
-		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
-	}
-	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, time.Now())
-	if aerr != nil {
-		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
-	}
-	if d.sdk != nil {
-		d.sdk.Account().ExpectGrants()
-	}
-	return c.JSON(http.StatusOK, res)
+	return d.redeemAccessCodeLive(c, code)
 }
 
 func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
-	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	code, ok := d.parseAccessCode(c)
 	if !ok {
 		return nil
-	}
-	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
-	if code == "" {
-		return writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
-	}
-	if d.cfg.Access.RedeemUrl == "" {
-		return writeError(c, http.StatusConflict, "access.disabled",
-			"no invite service configured (access.redeemUrl)", nil)
 	}
 	d.openMu.Lock()
 	w := d.login.Load()
@@ -113,6 +87,17 @@ func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
 	}
 	d.openMu.Unlock()
 	if w == nil {
+		if h := d.enterGate(); h != nil {
+			defer d.gate.leave(h)
+			if engCtx := d.shutdownCtx; engCtx != nil {
+				ctx, cancel := context.WithCancel(c.Request().Context())
+				stop := context.AfterFunc(engCtx, cancel)
+				defer stop()
+				defer cancel()
+				c.SetRequest(c.Request().WithContext(ctx))
+			}
+			return d.redeemAccessCodeLive(c, code)
+		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
 			"the login ended during the call — retry", nil)
 	}
@@ -128,6 +113,38 @@ func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
 		w.sdk.Account().ExpectGrants()
 	}
 	d.openMu.Unlock()
+	return c.JSON(http.StatusOK, res)
+}
+
+func (d *deps) parseAccessCode(c echo.Context) (string, bool) {
+	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	if !ok {
+		return "", false
+	}
+	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
+	if code == "" {
+		_ = writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
+		return "", false
+	}
+	if d.cfg.Access.RedeemUrl == "" {
+		_ = writeError(c, http.StatusConflict, "access.disabled",
+			"no invite service configured (access.redeemUrl)", nil)
+		return "", false
+	}
+	return code, true
+}
+
+func (d *deps) redeemAccessCodeLive(c echo.Context, code string) error {
+	if d.signKey == nil {
+		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
+	}
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, time.Now())
+	if aerr != nil {
+		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
+	}
+	if d.sdk != nil {
+		d.sdk.Account().ExpectGrants()
+	}
 	return c.JSON(http.StatusOK, res)
 }
 

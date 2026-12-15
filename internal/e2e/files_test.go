@@ -159,7 +159,7 @@ func TestE2E_FilesBinary(t *testing.T) {
 		t.Errorf("inline status = %+v, want durable+cached", st)
 	}
 	mustJSON(t, http.MethodGet, filesBase+"/"+bigInfo.FileId+"/status", "", http.StatusOK, &st)
-	assert.Contains(t, []string{api.FileStateDurable, api.FileStateInFlight, api.FileStateLimited, api.FileStatePlanRequired}, st.State)
+	assert.Contains(t, []string{api.FileStateDurable, api.FileStateInFlight, api.FileStateLimited}, st.State)
 
 	var stats api.FileStats
 	mustJSON(t, http.MethodGet, filesBase+"/stats", "", http.StatusOK, &stats)

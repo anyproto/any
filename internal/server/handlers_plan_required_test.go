@@ -10,22 +10,27 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/anyproto/any-sync/app"
+	"github.com/anyproto/any-sync/app/ldiff"
 	anyauth "github.com/anyproto/any-sync/auth"
 	"github.com/anyproto/any-sync/auth/authproto"
 	"github.com/anyproto/any-sync/commonspace/headsync"
 	"github.com/anyproto/any-sync/commonspace/object/accountdata"
 	"github.com/anyproto/any-sync/commonspace/object/keyvalue"
+	"github.com/anyproto/any-sync/commonspace/object/tree/treechangeproto"
 	"github.com/anyproto/any-sync/commonspace/spacesyncproto"
 	"github.com/anyproto/any-sync/consensus/consensusproto"
 	"github.com/anyproto/any-sync/coordinator/coordinatorproto"
 	"github.com/anyproto/any-sync/identityrepo/identityrepoproto"
+	"github.com/anyproto/any-sync/net/peer"
 	"github.com/anyproto/any-sync/net/peerservice"
 	"github.com/anyproto/any-sync/net/pool"
 	"github.com/anyproto/any-sync/net/rpc"
@@ -33,12 +38,12 @@ import (
 	"github.com/anyproto/any-sync/net/secureservice"
 	"github.com/anyproto/any-sync/net/transport/yamux"
 	"github.com/anyproto/any-sync/nodeconf"
-	"github.com/anyproto/any-sync/app/ldiff"
 	"github.com/anyproto/any-sync/testutil/accounttest"
 	"github.com/anyproto/any-sync/util/crypto"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"storj.io/drpc"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/space"
@@ -92,12 +97,118 @@ func (planConfStore) SaveLast(context.Context, nodeconf.Configuration) error {
 	return nil
 }
 
+type planTestTree struct {
+	root    *treechangeproto.RawTreeChangeWithId
+	heads   []string
+	changes []*treechangeproto.RawTreeChangeWithId
+}
+
+type planTreeUpdate struct {
+	spaceId  string
+	objectId string
+	root     *treechangeproto.RawTreeChangeWithId
+	heads    []string
+	changes  []*treechangeproto.RawTreeChangeWithId
+}
+
 type planSyncServer struct {
 	spacesyncproto.DRPCSpaceSyncUnimplementedServer
 
 	auth   anyauth.AuthService
+	pool   pool.Pool
 	mu     sync.Mutex
 	spaces map[string]*spacesyncproto.SpacePayload
+	trees  map[string]map[string]*planTestTree
+}
+
+func (s *planSyncServer) upsertTree(u planTreeUpdate) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.trees == nil {
+		s.trees = map[string]map[string]*planTestTree{}
+	}
+	if s.trees[u.spaceId] == nil {
+		s.trees[u.spaceId] = map[string]*planTestTree{}
+	}
+	tr := s.trees[u.spaceId][u.objectId]
+	if tr == nil {
+		tr = &planTestTree{}
+		s.trees[u.spaceId][u.objectId] = tr
+	}
+	if tr.root == nil && u.root != nil {
+		tr.root = u.root
+	}
+	have := make(map[string]struct{}, len(tr.changes)+1)
+	if tr.root != nil {
+		have[tr.root.Id] = struct{}{}
+	}
+	for _, ch := range tr.changes {
+		have[ch.Id] = struct{}{}
+	}
+	if tr.root != nil && len(tr.changes) == 0 {
+		tr.changes = append(tr.changes, tr.root)
+	}
+	for _, ch := range u.changes {
+		if ch != nil {
+			if _, ok := have[ch.Id]; !ok {
+				tr.changes = append(tr.changes, ch)
+				have[ch.Id] = struct{}{}
+			}
+		}
+	}
+	for _, h := range u.heads {
+		if _, ok := have[h]; !ok {
+			return false
+		}
+	}
+	if len(u.heads) > 0 {
+		tr.heads = slices.Clone(u.heads)
+	}
+	return true
+}
+
+func (s *planSyncServer) pullTreeFromPeer(ctx context.Context, peerId string, u planTreeUpdate) {
+	if peerId == "" || s.pool == nil {
+		return
+	}
+	p, err := s.pool.Get(ctx, peerId)
+	if err != nil {
+		return
+	}
+	reqBytes, err := treechangeproto.WrapFullRequest(&treechangeproto.TreeFullSyncRequest{}, u.root).MarshalVT()
+	if err != nil {
+		return
+	}
+	_ = p.DoDrpc(ctx, func(conn drpc.Conn) error {
+		st, callErr := spacesyncproto.NewDRPCSpaceSyncClient(conn).ObjectSyncRequestStream(ctx, &spacesyncproto.ObjectSyncMessage{
+			SpaceId:  u.spaceId,
+			ObjectId: u.objectId,
+			Payload:  reqBytes,
+		})
+		if callErr != nil {
+			return callErr
+		}
+		defer func() { _ = st.Close() }()
+		for {
+			msg, recvErr := st.Recv()
+			if recvErr != nil {
+				return nil
+			}
+			var tsm treechangeproto.TreeSyncMessage
+			if err := tsm.UnmarshalVT(msg.GetPayload()); err != nil {
+				return err
+			}
+			if rsp := tsm.GetContent().GetFullSyncResponse(); rsp != nil {
+				s.upsertTree(planTreeUpdate{
+					spaceId:  u.spaceId,
+					objectId: u.objectId,
+					root:     tsm.GetRootChange(),
+					heads:    rsp.GetHeads(),
+					changes:  rsp.GetChanges(),
+				})
+			}
+		}
+	})
 }
 
 func (s *planSyncServer) SpacePush(ctx context.Context, req *spacesyncproto.SpacePushRequest) (*spacesyncproto.SpacePushResponse, error) {
@@ -111,6 +222,19 @@ func (s *planSyncServer) SpacePush(ctx context.Context, req *spacesyncproto.Spac
 	}
 	s.spaces[spaceId] = req.GetPayload()
 	s.mu.Unlock()
+	if settingsId := req.GetPayload().GetSpaceSettingsPayloadId(); settingsId != "" {
+		root := &treechangeproto.RawTreeChangeWithId{
+			Id:        settingsId,
+			RawChange: req.GetPayload().GetSpaceSettingsPayload(),
+		}
+		s.upsertTree(planTreeUpdate{
+			spaceId:  spaceId,
+			objectId: settingsId,
+			root:     root,
+			heads:    []string{settingsId},
+			changes:  []*treechangeproto.RawTreeChangeWithId{root},
+		})
+	}
 	return &spacesyncproto.SpacePushResponse{}, nil
 }
 
@@ -125,28 +249,114 @@ func (s *planSyncServer) SpacePull(_ context.Context, req *spacesyncproto.SpaceP
 }
 
 func (s *planSyncServer) ObjectSyncStream(stream spacesyncproto.DRPCSpaceSync_ObjectSyncStreamStream) error {
+	ctx := stream.Context()
+	peerId, _ := peer.CtxPeerId(ctx)
 	for {
-		if _, err := stream.Recv(); err != nil {
+		msg, err := stream.Recv()
+		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
 			return err
 		}
+		if msg.GetSpaceId() == "" || msg.GetObjectId() == "" || len(msg.GetPayload()) == 0 {
+			continue
+		}
+		if !s.auth.IsAllow(ctx, anyauth.Action{SpaceId: msg.GetSpaceId(), Op: "ObjectSyncStream", Perm: authproto.Permission_SyncWrite}) {
+			continue
+		}
+		var tsm treechangeproto.TreeSyncMessage
+		if err := tsm.UnmarshalVT(msg.GetPayload()); err != nil {
+			continue
+		}
+		if hu := tsm.GetContent().GetHeadUpdate(); hu != nil {
+			u := planTreeUpdate{
+				spaceId:  msg.GetSpaceId(),
+				objectId: msg.GetObjectId(),
+				root:     tsm.GetRootChange(),
+				heads:    hu.GetHeads(),
+				changes:  hu.GetChanges(),
+			}
+			if !s.upsertTree(u) {
+				s.pullTreeFromPeer(ctx, peerId, u)
+			}
+		}
 	}
 }
 
+func (s *planSyncServer) ObjectSyncRequestStream(msg *spacesyncproto.ObjectSyncMessage, stream spacesyncproto.DRPCSpaceSync_ObjectSyncRequestStreamStream) error {
+	s.mu.Lock()
+	var tr *planTestTree
+	if spaceTrees := s.trees[msg.GetSpaceId()]; spaceTrees != nil {
+		if orig := spaceTrees[msg.GetObjectId()]; orig != nil {
+			tr = &planTestTree{
+				root:    orig.root,
+				heads:   slices.Clone(orig.heads),
+				changes: slices.Clone(orig.changes),
+			}
+		}
+	}
+	s.mu.Unlock()
+	if tr == nil || tr.root == nil {
+		return treechangeproto.ErrGetTree
+	}
+	var tsm treechangeproto.TreeSyncMessage
+	if err := tsm.UnmarshalVT(msg.GetPayload()); err != nil {
+		return err
+	}
+	req := tsm.GetContent().GetFullSyncRequest()
+	if req == nil {
+		return treechangeproto.ErrGetTree
+	}
+	rsp := &treechangeproto.TreeFullSyncResponse{
+		Heads:        tr.heads,
+		SnapshotPath: []string{tr.root.Id},
+	}
+	if !req.GetProbe() {
+		rsp.Changes = tr.changes
+	}
+	payload, err := treechangeproto.WrapFullResponse(rsp, tr.root).MarshalVT()
+	if err != nil {
+		return err
+	}
+	return stream.Send(&spacesyncproto.ObjectSyncMessage{
+		SpaceId:  msg.GetSpaceId(),
+		ObjectId: msg.GetObjectId(),
+		Payload:  payload,
+	})
+}
+
 func (s *planSyncServer) HeadSync(ctx context.Context, req *spacesyncproto.HeadSyncRequest) (*spacesyncproto.HeadSyncResponse, error) {
+	hasher := ldiff.NewHasher()
+	defer ldiff.ReleaseHasher(hasher)
+
 	s.mu.Lock()
 	payload := s.spaces[req.GetSpaceId()]
-	s.mu.Unlock()
-	d := ldiff.New(32, 256)
-	if payload != nil && payload.GetSpaceSettingsPayloadId() != "" {
-		hasher := ldiff.NewHasher()
-		d.Set(ldiff.Element{
-			Id:   payload.GetSpaceSettingsPayloadId(),
-			Head: hasher.HashId(payload.GetSpaceSettingsPayloadId()),
+	var elems []ldiff.Element
+	for objId, tr := range s.trees[req.GetSpaceId()] {
+		if len(tr.heads) == 0 || (len(tr.heads) == 1 && tr.heads[0] == objId) {
+			continue
+		}
+		heads := slices.Clone(tr.heads)
+		slices.Sort(heads)
+		elems = append(elems, ldiff.Element{
+			Id:   objId,
+			Head: hasher.HashId(strings.Join(heads, "")),
 		})
-		ldiff.ReleaseHasher(hasher)
+	}
+	s.mu.Unlock()
+	if payload == nil {
+		return nil, spacesyncproto.ErrSpaceMissing
+	}
+	d := ldiff.New(32, 256)
+	for _, el := range elems {
+		d.Set(el)
+	}
+	if aclId := payload.GetAclPayloadId(); aclId != "" {
+		d.Set(ldiff.Element{
+			Id:   aclId,
+			Head: hasher.HashId(aclId),
+		})
 	}
 	return headsync.HandleRangeRequest(ctx, d, req)
 }
@@ -195,16 +405,20 @@ type planTestNode struct {
 	coordinatorproto.DRPCCoordinatorUnimplementedServer
 	identityrepoproto.DRPCIdentityRepoUnimplementedServer
 
-	auth    anyauth.AuthService
-	netKey  crypto.PrivKey
-	receipt *coordinatorproto.GetSyncReceiptResponse
-	mu      sync.Mutex
+	auth                 anyauth.AuthService
+	netKey               crypto.PrivKey
+	syncSrv              *planSyncServer
+	gateDataPut          atomic.Bool
+	unimplementedReceipt atomic.Bool
+	receipt              *coordinatorproto.GetSyncReceiptResponse
+	mu                   sync.Mutex
 }
 
 func (n *planTestNode) Name() string { return "test.planNode" }
 
 func (n *planTestNode) Init(a *app.App) error {
 	n.auth = a.MustComponent(anyauth.CName).(anyauth.AuthService)
+	pl := a.MustComponent(pool.CName).(pool.Pool)
 	srv := a.MustComponent(rpcserver.CName).(rpcserver.DRPCServer)
 	if err := coordinatorproto.DRPCRegisterCoordinator(srv, n); err != nil {
 		return err
@@ -212,10 +426,13 @@ func (n *planTestNode) Init(a *app.App) error {
 	if err := identityrepoproto.DRPCRegisterIdentityRepo(srv, n); err != nil {
 		return err
 	}
-	return spacesyncproto.DRPCRegisterSpaceSync(srv, &planSyncServer{
+	n.syncSrv = &planSyncServer{
 		auth:   n.auth,
+		pool:   pl,
 		spaces: map[string]*spacesyncproto.SpacePayload{},
-	})
+		trees:  map[string]map[string]*planTestTree{},
+	}
+	return spacesyncproto.DRPCRegisterSpaceSync(srv, n.syncSrv)
 }
 
 func (n *planTestNode) setReceipt(resp *coordinatorproto.GetSyncReceiptResponse) {
@@ -224,7 +441,10 @@ func (n *planTestNode) setReceipt(resp *coordinatorproto.GetSyncReceiptResponse)
 	n.mu.Unlock()
 }
 
-func (n *planTestNode) GetSyncReceipt(context.Context, *coordinatorproto.GetSyncReceiptRequest) (*coordinatorproto.GetSyncReceiptResponse, error) {
+func (n *planTestNode) GetSyncReceipt(ctx context.Context, req *coordinatorproto.GetSyncReceiptRequest) (*coordinatorproto.GetSyncReceiptResponse, error) {
+	if n.unimplementedReceipt.Load() {
+		return n.DRPCCoordinatorUnimplementedServer.GetSyncReceipt(ctx, req)
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.receipt == nil {
@@ -268,7 +488,10 @@ func (n *planTestNode) AclAddRecord(ctx context.Context, req *coordinatorproto.A
 	return &coordinatorproto.AclAddRecordResponse{RecordId: "coord-rec-1", Payload: req.GetPayload()}, nil
 }
 
-func (n *planTestNode) DataPut(_ context.Context, _ *identityrepoproto.DataPutRequest) (*identityrepoproto.Ok, error) {
+func (n *planTestNode) DataPut(ctx context.Context, _ *identityrepoproto.DataPutRequest) (*identityrepoproto.Ok, error) {
+	if n.gateDataPut.Load() && !n.auth.IsAllow(ctx, anyauth.Action{Op: "DataPut", Perm: authproto.Permission_SyncWrite}) {
+		return nil, anyauth.ErrGrantRequired
+	}
 	return &identityrepoproto.Ok{}, nil
 }
 
@@ -277,6 +500,11 @@ func (n *planTestNode) DataPull(context.Context, *identityrepoproto.DataPullRequ
 }
 
 func startPlanTestServer(t *testing.T) (d *deps, e *echo.Echo, node *planTestNode) {
+	t.Helper()
+	return startPlanTestServerWithMode(t, true, false)
+}
+
+func startPlanTestServerWithMode(t *testing.T, nodeEnforced, unimplementedReceipt bool) (d *deps, e *echo.Echo, node *planTestNode) {
 	t.Helper()
 	logConfigOnce.Do(config.Defaults().Log.ApplyGlobal)
 
@@ -310,11 +538,12 @@ func startPlanTestServer(t *testing.T) (d *deps, e *echo.Echo, node *planTestNod
 
 	node = &planTestNode{
 		netKey:  netKey,
-		receipt: &coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 60},
+		receipt: &coordinatorproto.GetSyncReceiptResponse{Enforced: nodeEnforced, RetryAfter: 60},
 	}
+	node.unimplementedReceipt.Store(unimplementedReceipt)
 	y := yamux.New()
 	a := new(app.App)
-	a.Register(&planNodeConfig{nodeConf: nc, auth: anyauth.Config{Enforced: true}}).
+	a.Register(&planNodeConfig{nodeConf: nc, auth: anyauth.Config{Enforced: nodeEnforced}}).
 		Register(accounttest.NewWithAcc(keys)).
 		Register(planConfSource{}).
 		Register(planConfStore{}).
@@ -352,10 +581,12 @@ nodes:
 	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	require.Eventually(t, func() bool {
-		st := d.sdk.Account().Grants()
-		return st.Fetched && st.Enforced && st.PlanRequired
-	}, 5*time.Second, 20*time.Millisecond)
+	if nodeEnforced && !unimplementedReceipt {
+		require.Eventually(t, func() bool {
+			st := d.sdk.Account().Grants()
+			return st.Fetched && st.Enforced && st.PlanRequired
+		}, 5*time.Second, 20*time.Millisecond)
+	}
 
 	return d, e, node
 }
@@ -440,7 +671,7 @@ func TestServer_PlanRequired_EndToEnd(t *testing.T) {
 	// Subscribe to account-wide sync status before creating spaces and toggling grants.
 	streamCtx, streamCancel := context.WithCancel(ctx)
 	defer streamCancel()
-	frames := make(chan client.SSEFrame, 32)
+	frames := make(chan client.SSEFrame, 256)
 	go func() {
 		_ = cl.StreamSyncStatusAccount(streamCtx, func(f client.SSEFrame) error {
 			select {
@@ -493,7 +724,7 @@ func TestServer_PlanRequired_EndToEnd(t *testing.T) {
 	// to verify file status, stats, and SSE frames surface plan_required.
 	fileStreamCtx, fileStreamCancel := context.WithCancel(ctx)
 	defer fileStreamCancel()
-	fileFrames := make(chan client.SSEFrame, 32)
+	fileFrames := make(chan client.SSEFrame, 256)
 	go func() {
 		_ = cl.StreamFileStatusSubscribe(fileStreamCtx, org.Id, func(f client.SSEFrame) error {
 			select {
@@ -668,6 +899,73 @@ func TestServer_PlanRequired_EndToEnd(t *testing.T) {
 		var st api.FileStats
 		return json.Unmarshal(r.Body.Bytes(), &st) == nil && st.PlanRequired == 0
 	}, 5*time.Second, 50*time.Millisecond)
+}
+
+func TestGrantLapseSurfacesOnSSE(t *testing.T) {
+	d, e, node := startPlanTestServer(t)
+	srv := httptest.NewServer(e)
+	defer srv.Close()
+	cl := client.New(strings.TrimPrefix(srv.URL, "http://"), 0)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	frames := make(chan client.SSEFrame, 256)
+	go func() {
+		_ = cl.StreamSyncStatusAccount(ctx, func(f client.SSEFrame) error {
+			select {
+			case frames <- f:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+	}()
+	require.Equal(t, "ready", waitFrame(t, frames, 5*time.Second).Event)
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/spaces", `{"name":"LapseSpace"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var sp api.SpaceInfo
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
+
+	waitState := func(pred func(string) bool, what string) {
+		deadline := time.After(15 * time.Second)
+		for {
+			select {
+			case f := <-frames:
+				if f.Event != "status" {
+					continue
+				}
+				var st api.SpaceSyncStatusResponse
+				require.NoError(t, json.Unmarshal(f.Data, &st))
+				if st.SpaceId == sp.Id && pred(st.State) {
+					return
+				}
+			case <-deadline:
+				require.FailNow(t, "timed out waiting for sync-status SSE frame: "+what)
+			}
+		}
+	}
+	waitState(func(s string) bool { return s == "plan_required" }, "initial plan_required")
+
+	nowUnix := uint64(time.Now().Unix())
+	endUnix := nowUnix + 3600
+	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
+		Account:    d.signKey.GetPublic(),
+		IssuedAt:   nowUnix,
+		ValidUntil: endUnix,
+		Grants: []*authproto.Grant{{
+			Perms:      []authproto.Permission{authproto.Permission_SyncWrite, authproto.Permission_FileWrite},
+			ValidUntil: endUnix,
+			Scope:      &authproto.Grant_AllSpaces{AllSpaces: true},
+		}},
+	})
+	require.NoError(t, err)
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
+	d.sdk.Account().RefreshGrants()
+	waitState(func(s string) bool { return s != "plan_required" }, "grant arrival")
+
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 60})
+	d.sdk.Account().RefreshGrants()
+	waitState(func(s string) bool { return s == "plan_required" }, "grant lapse")
 }
 
 // TestLogin_CompletesWithoutPlanWhenTechSpaceOnNode verifies that restoring an
@@ -868,13 +1166,11 @@ func TestRedeemAccessCode_WhileLoginOpens_PicksUpGrant(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 }
 
-// TestPlanRequired_NeverSurfacedWhenNotEnforced verifies that on a non-enforcing
-// network (Enforced: false) and on offline servers, space sync status, login.sync,
-// and file durability status never report "plan_required".
+// TestPlanRequired_NeverSurfacedWhenNotEnforced verifies that when a coordinator
+// reports Enforced: false, space sync status, login.sync, and file durability
+// status never report "plan_required".
 func TestPlanRequired_NeverSurfacedWhenNotEnforced(t *testing.T) {
-	d, e, node := startPlanTestServer(t)
-	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: false, RetryAfter: 60})
-	d.sdk.Account().RefreshGrants()
+	d, e, _ := startPlanTestServerWithMode(t, false, false)
 
 	require.Eventually(t, func() bool {
 		g := d.sdk.Account().Grants()
@@ -932,4 +1228,115 @@ func TestPlanRequired_NeverSurfacedWhenNotEnforced(t *testing.T) {
 		return !st.Authorized && st.Login != nil && st.Login.AccountId == account &&
 			st.Login.NetworkPeers >= 1 && st.Login.Sync != "plan_required"
 	}, 10*time.Second, 50*time.Millisecond)
+}
+
+func TestProfileWritesWithoutGrant_StoredLocallyWithout5xx(t *testing.T) {
+	d, e, node := startPlanTestServer(t)
+	node.gateDataPut.Store(true)
+
+	err := d.sdk.Account().UpdateMetadata(context.Background(), space.AccountMetadata{Name: "Direct"})
+	require.ErrorIs(t, err, space.ErrPlanRequired)
+
+	rec := doJSON(t, e, http.MethodPut, "/v1/account/metadata", `{"name":"Zed"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	rec = doJSON(t, e, http.MethodGet, "/v1/account", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var acc api.AccountResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &acc))
+	require.NotNil(t, acc.Metadata)
+	assert.Equal(t, "Zed", acc.Metadata.Name)
+
+	rec = doRaw(t, e, http.MethodPut, "/v1/account/icon?name=a.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var meta api.AccountMetadata
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &meta))
+	assert.NotEmpty(t, meta.IconCID)
+
+	rec = doRaw(t, e, http.MethodGet, "/v1/account/icon", "", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	rec = doJSON(t, e, http.MethodDelete, "/v1/account/icon", "")
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+}
+
+func TestPreGrantsNetwork_NeverSurfacesPlanRequired(t *testing.T) {
+	dPre, ePre, _ := startPlanTestServerWithMode(t, false, true)
+	require.Eventually(t, func() bool {
+		g := dPre.sdk.Account().Grants()
+		return g.Fetched && !g.Enforced && !g.PlanRequired
+	}, 5*time.Second, 20*time.Millisecond)
+
+	rec := doJSON(t, ePre, http.MethodPost, "/v1/spaces", `{"name":"PreGrants"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var sp api.SpaceInfo
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
+
+	rec = doJSON(t, ePre, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects", `{"type":"page"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var obj api.ObjectsCreateResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &obj))
+
+	blob := bytes.Repeat([]byte("pre-grants-file-"), 300)
+	rec = doRaw(t, ePre, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects/"+obj.ObjectId+"/files?name=o.bin", "application/octet-stream", blob)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var finfo api.FileInfo
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &finfo))
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r := doJSON(t, ePre, http.MethodGet, "/v1/spaces/"+sp.Id+"/sync-status", "")
+		var st api.SpaceSyncStatusResponse
+		if json.Unmarshal(r.Body.Bytes(), &st) == nil {
+			require.NotEqual(t, "plan_required", st.State)
+		}
+		r = doJSON(t, ePre, http.MethodGet, "/v1/spaces/"+sp.Id+"/files/"+finfo.FileId+"/status", "")
+		var fst api.FileStatus
+		if json.Unmarshal(r.Body.Bytes(), &fst) == nil {
+			require.NotEqual(t, api.FileStatePlanRequired, fst.State)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	rec = doJSON(t, ePre, http.MethodPut, "/v1/account/metadata", `{"name":"PreGrantsUser"}`)
+	assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+}
+
+func TestRedeemAccessCodeWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
+	d, _, node := startPlanTestServer(t)
+
+	inviteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"accepted","redemptionId":"red-opened"}`))
+	}))
+	defer inviteSrv.Close()
+	d.cfg.Access.RedeemUrl = inviteSrv.URL
+
+	nowUnix := uint64(time.Now().Unix())
+	endUnix := nowUnix + 3600
+	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
+		Account:    d.signKey.GetPublic(),
+		IssuedAt:   nowUnix,
+		ValidUntil: endUnix,
+		Grants: []*authproto.Grant{{
+			Perms:      []authproto.Permission{authproto.Permission_SyncWrite},
+			ValidUntil: endUnix,
+			Scope:      &authproto.Grant_AllSpaces{AllSpaces: true},
+		}},
+	})
+	require.NoError(t, err)
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
+
+	// Simulate routes.go dispatching to accountRedeemAccessCodeWaiting right before openEngine cleared d.login and set d.ready=true.
+	req := httptest.NewRequest(http.MethodPost, "/v1/account/access-code", strings.NewReader(`{"code":"JUST-OPENED"}`))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	e := echo.New()
+	c := e.NewContext(req, rec)
+
+	require.NoError(t, d.accountRedeemAccessCodeWaiting(c))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Eventually(t, func() bool {
+		return !d.sdk.Account().Grants().PlanRequired
+	}, 5*time.Second, 20*time.Millisecond)
 }

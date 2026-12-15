@@ -267,7 +267,8 @@ restart.
   from a sync node or from another device of the account reached
   directly. Until then `GET /v1/auth` reads `authorized: false` with a
   `login` object, and every guarded route but
-  `DELETE /v1/account/deletion` (§ Account → Deletion) answers
+  `DELETE /v1/account/deletion` (§ Account → Deletion) and
+  `POST /v1/account/access-code` (§ Account → Access codes) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
   itself returns at once; follow the wait with `GET /v1/auth?wait=<revision>`
@@ -579,7 +580,9 @@ first sync); `"already_redeemed"` means this account redeemed a code
 before (nothing consumed). Refusals are relayed as `access.*` errors
 (docs/06-errors.md) with the service's own code in `details.code`;
 `409 access.disabled` when no `redeemUrl` is configured;
-`503 server.unavailable` if a waiting login ends during the call.
+`503 server.unavailable` if a waiting login is cancelled before the invite
+service is called (if cancelled while the service call is in flight, the
+service's `200` answer is still returned without starting grant polling).
 
 > **Profiles are encrypted.** The bytes pushed to identityRepo are
 > encrypted with an account-derived key that is shared with a contact

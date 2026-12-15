@@ -494,8 +494,9 @@ func TestSyncQuiescentRequiresSynced(t *testing.T) {
 		space.SyncStateSynced:       true,
 		space.SyncStateUnknown:      false,
 		space.SyncStateSyncing:      false,
-		space.SyncStateOffline: false,
-		space.SyncStateError:   false,
+		space.SyncStateOffline:      false,
+		space.SyncStatePlanRequired: false,
+		space.SyncStateError:        false,
 	} {
 		sp := &fakeSpace{id: "space1", status: &fakeSyncStatus{state: state}}
 		assert.Equal(t, want, syncQuiescent(sp, "l1"), "state %v", state)

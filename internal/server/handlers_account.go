@@ -258,7 +258,7 @@ func (d *deps) accountUpdateMetadata(c echo.Context) error {
 		Name:        req.Name,
 		Description: req.Description,
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, space.ErrPlanRequired) {
 		if errors.Is(err, space.ErrProfileFieldInvalid) {
 			return writeError(c, http.StatusBadRequest, "request.invalid_field",
 				"name and description must not contain NUL", nil)

@@ -91,7 +91,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/account/access-code -H 'Content-Type: a
 any account redeem K7QX-4MDP-…
 ```
 
-`status` is `accepted` (the limits grant is on its way) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed.
+`status` is `accepted` (the limits grant is on its way, and the SDK begins polling for the new sync-grant receipt) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed. The route is also served while a login waits for its first sync (`GET /v1/auth` reporting `login.sync: "plan_required"`), so an account can activate a sync plan before its initial sync completes.
 
 | Status | Code | When |
 |--------|------|------|
@@ -101,7 +101,9 @@ any account redeem K7QX-4MDP-…
 | 400 | `access.request_rejected` | the service refused the request (`details.code`) |
 | 401 | `access.signature_rejected` | the service could not verify the account's signature |
 | 429 | `access.rate_limited` | the service is throttling this client |
+| 500 | `internal` | account key unavailable or request encoding failed |
 | 502 | `access.unavailable` | the service is unreachable or answered unexpectedly |
+| 503 | `server.unavailable` | a waiting login was cancelled before the invite service was called |
 
 ## Reading the account's limits
 
