@@ -90,6 +90,10 @@ func (d *deps) accountDeletionRevert(c echo.Context) error {
 	if !d.requireControl(c) {
 		return nil
 	}
+	return d.revertDeletionLive(c)
+}
+
+func (d *deps) revertDeletionLive(c echo.Context) error {
 	st, err := d.sdk.Account().RevertDeletion(c.Request().Context())
 	if err != nil {
 		return accountDeletionError(c, err)
@@ -131,6 +135,17 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
 	}
 	d.openMu.Unlock()
 	if w == nil {
+		if h := d.enterGate(); h != nil {
+			defer d.gate.leave(h)
+			if engCtx := d.shutdownCtx; engCtx != nil {
+				ctx, cancel := context.WithCancel(reqCtx)
+				stop := context.AfterFunc(engCtx, cancel)
+				defer stop()
+				defer cancel()
+				c.SetRequest(c.Request().WithContext(ctx))
+			}
+			return d.revertDeletionLive(c)
+		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
 			"the login ended during the call — retry", nil)
 	}

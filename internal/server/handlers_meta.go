@@ -174,6 +174,27 @@ type deps struct {
 	// starts; an engine booted afterwards records it beside its pid
 	// file (server.addr) for the CLI.
 	boundAddr string
+
+	lastManualGrantRefresh atomic.Int64
+}
+
+const manualGrantRefreshMinInterval = time.Minute
+
+func (d *deps) refreshGrantsOnManualAction() {
+	if d.sdk == nil || !d.sdk.Account().Grants().PlanRequired {
+		return
+	}
+	now := time.Now().UnixNano()
+	for {
+		prev := d.lastManualGrantRefresh.Load()
+		if prev != 0 && now-prev < int64(manualGrantRefreshMinInterval) {
+			return
+		}
+		if d.lastManualGrantRefresh.CompareAndSwap(prev, now) {
+			d.sdk.Account().RefreshGrants()
+			return
+		}
+	}
 }
 
 // accountID returns the booted account id, or "" while unauthorized.

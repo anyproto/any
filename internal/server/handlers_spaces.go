@@ -464,6 +464,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 	if done {
 		return errResp
 	}
+	d.refreshGrantsOnManualAction()
 	if err := sp.SyncHeads(c.Request().Context()); err != nil {
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
 	}

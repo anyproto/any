@@ -521,7 +521,10 @@ account's deletion state on the network (**Deletion** below).
 The SDK persists the bytes to the local tech-space and pushes them to
 identityRepo, so the new profile becomes visible in every space the
 caller is a member of without further per-space writes (read it back
-via `GET /v1/spaces/:id/members/me`). At least one of `name` /
+via `GET /v1/spaces/:id/members/me`). Without a sync plan on a
+grant-enforcing network, the local write still succeeds (`204`) and the
+SDK republishes the profile to identityRepo automatically once a sync
+grant is acquired. At least one of `name` /
 `description` must be set; an all-empty body returns
 `400 request.missing_field`. The body replaces both fields (an absent
 one is cleared). `iconCid` is read-only on this route

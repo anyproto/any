@@ -519,6 +519,7 @@ func (d *deps) publishEngine(eng *engine) {
 	d.signKey = eng.signKey
 	d.derived = eng.derived
 	d.shutdownCtx = eng.ctx
+	d.lastManualGrantRefresh.Store(0)
 	d.gate.reset()
 	if d.boundAddr != "" && eng.lock != nil {
 		writeAddrFile(eng.dir, d.boundAddr)
