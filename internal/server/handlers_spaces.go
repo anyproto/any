@@ -471,13 +471,13 @@ func (d *deps) spaceSync(c echo.Context) error {
 }
 
 // @Summary		Delete a space
-// @Description	Offline-first: the row reads deleted and the local copy is removed with no network, and the network delete, the owner's alone, follows. One delete needs the network: that of an organization the account owns, or whose owner this device does not know (its row shows no role). It is sent to the coordinator first, which is waited for at most five seconds, and nothing is written without an answer that settles it.
+// @Description	Offline-first: the row reads deleted and the local copy is removed with no network, and the network delete, the owner's alone, follows. The delete takes an answer of the coordinator first for an organization the account owns, for an organization whose owner this device does not know, and for a row with no type yet that shows the account as the owner and names no parent: it is sent to the coordinator, which is waited for at most five seconds, and nothing is written without an answer that settles it. A row with no type and no role is deleted with no answer.
 // @Tags			spaces
 // @Param			spaceId	path	string	true	"Space ID"
 // @Success		204
 // @Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — withdrawing a pending join requires a sync plan; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
 // @Failure		500	{object}	api.ErrorEnvelope
-// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns, or whose owner this device does not know: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
+// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns or whose owner this device does not know, or a row with no type yet that shows the account as the owner and names no parent: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
 // @Router			/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")

@@ -44,7 +44,7 @@ On the joiner's side the space row flips from `joining` to `active`, or to `dele
 
 An admin accepts at any role below its own. The `admin` role is the owner's to give: an accept, a direct add or a permission change at `admin` by an admin answers `403 acl.forbidden`, and so does an admin changing or removing another admin.
 
-A request takes no seat until it is accepted. An accept the owner's plan has no reader or writer seat for answers `409 acl.limit_reached`, and so does a permission change or a direct add that needs one. A plan that allows at most one reader and one writer admits nobody beside the owner: the coordinator then refuses every ACL record that gives a role to an account that had none or adds an invite (an accept, a direct add, the guest key, an invite mint), and takes removals, read-key changes and ownership changes.
+A request takes no seat until it is accepted. An accept the owner's plan has no reader or writer seat for answers `409 acl.limit_reached`, and so does a permission change or a direct add that needs one. A plan that allows at most one reader and one writer admits nobody beside the owner: the coordinator then refuses every ACL record that lets an account in, whatever role it leaves the account with (an accept, a direct add, the guest key, an invite mint and a new request to join), and takes removals, read-key changes, ownership changes and `cancel-join`. Under such a plan a [`POST /v1/spaces/join`](invites.html) that posts a new request answers `409 acl.limit_reached` to the joiner, and no row is written. One whose request stands on the ACL already, posted before the plan dropped, posts nothing and answers `202`: the refusal comes when the owner accepts.
 
 ```json
 {"error": {"code": "acl.limit_reached", "message": "the space owner's plan is at its limit of shared spaces, or of this space's readers or writers", "details": {"spaceId": "bafyrei…"}}}
@@ -117,6 +117,8 @@ An add that names an account with a role in the space answers `409 acl.already_m
 ```
 
 Nobody of the batch is added, no ACL record is sent, the space is not made shareable by the call and no member is notified again. The code covers the caller, a member, and an account whose direct-add invite is pending or declined: it is a member in the ACL from the add on. Take the accounts to add from [`GET …/members`](members-and-roles.html), and send the batch without the ones it shows. The check reads this device's copy of the ACL before any network request, so it answers with no network and for a space that is not pushed yet. An account another device added, whose record has not reached this device, is not caught by it: the network refuses that add as a record built on a stale ACL head, with another error, and the repeat answers `409 acl.already_member` once the record has arrived.
+
+A batch that names one account twice answers `400 request.invalid_field` with `details.field: "accounts"`, and nothing is sent either. `409 acl.already_member` comes first when an account of the batch has a role in the space.
 
 | Status | Code | When |
 |--------|------|------|

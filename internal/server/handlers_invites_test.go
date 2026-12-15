@@ -3,14 +3,18 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/anyproto/any-sync/coordinator/coordinatorproto"
+
 	"github.com/anyproto/any/internal/api"
 )
 
@@ -27,6 +31,31 @@ func TestSpaceJoin_DecodeInvite_SDKContract(t *testing.T) {
 	}
 	if !errors.Is(err, space.ErrInvalidInvite) {
 		t.Fatalf("errors.Is(err, space.ErrInvalidInvite) = false; err = %v", err)
+	}
+}
+
+// The network's refusals of a request to join answer their own code
+// on aclOpError, which the join falls through to. The errors are shaped
+// as Service.Join returns them.
+func TestAclOpError_RefusedJoinRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		wantCode string
+	}{
+		{"the owner's member limits", coordinatorproto.ErrSpaceLimitReached, "acl.limit_reached"},
+		{"no member of the parent", coordinatorproto.ErrNotParentMember, "acl.not_parent_member"},
+		{"the parent's ACL is not on the network", coordinatorproto.ErrParentSpaceNotAvailable, "space.parent_not_available"},
+		{"the parent is deleted", coordinatorproto.ErrParentSpaceDeleted, "space.parent_deleted"},
+		{"the network holds the space as deleted", coordinatorproto.ErrSpaceIsDeleted, "acl.space_deleted"},
+	} {
+		err := fmt.Errorf("spaceimpl: RequestJoin: %w", tc.cause)
+		code, env := mapError(t, func(c echo.Context) error {
+			return aclOpError(c, err, map[string]any{"spaceId": "s1"})
+		})
+		assert.Equal(t, http.StatusConflict, code, tc.name)
+		assert.Equal(t, tc.wantCode, env.Error.Code, tc.name)
+		assert.Equal(t, "s1", env.Error.Details["spaceId"], tc.name)
 	}
 }
 

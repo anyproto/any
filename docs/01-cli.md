@@ -809,7 +809,10 @@ with `any invite accept` / `any invite decline`. Decline is synced +
 sticky account-wide but non-terminal — a later accept overrides it; the
 declined account stays on the ACL. An add that names an account with a
 role in the space, a declined one included, fails with
-`acl.already_member`, and nobody of the batch is added.
+`acl.already_member`, and nobody of the batch is added. An add that
+names one identity twice fails with `request.invalid_field` when no
+account of the batch has a role in the space, and with
+`acl.already_member` when one has.
 
 ### Sync status
 

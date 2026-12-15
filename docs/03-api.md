@@ -1359,7 +1359,8 @@ the space for any device that holds it. Each such device asks again by
 itself — a minute after a refusal, then after two, four and so on, up
 to once an hour, and once after a restart — except after
 `parent_invalid`, which no retry changes, and after `parent_deleted`,
-which only `retry-push` asks about.
+which only `retry-push` asks about. A deleted child keeps no refusal:
+the server clears it on a row that reads `deleted`, with no network.
 
 The two refusals for the parent call for different things.
 `parent_not_available` passes when the parent reaches the network: wait,
@@ -1659,11 +1660,13 @@ each new child is one more the delete waits for.
 An organization can be deleted with no answer from the coordinator
 about its children, in three ways: by a device on a release that does
 not know the two types, which deletes it like any space; on this
-release while its row has no type yet; and while a deletion of the
-account itself is pending (§ Account → Deletion), when the coordinator
-holds the organization in deletion and answers the delete with that,
-and the organization is active on the network again once the account's
-deletion is taken back.
+release for a row with no type and no role, which is deleted with no
+answer (the delete takes an answer of the coordinator for a row with no
+`type` yet that shows the account as the owner and names no parent);
+and while a deletion of the account itself is pending (§ Account →
+Deletion), when the coordinator holds the organization in deletion and
+answers the delete with that, and the organization is active on the
+network again once the account's deletion is taken back.
 The row reads `deleted` at once and the network delete is sent later.
 When the coordinator refuses it for children, the deleted row reads
 `refusal: "has_children"`. `GET …/children` and
@@ -5470,7 +5473,12 @@ also when the member's invite was revoked since; a guest token while the
 account's member request is pending answers `202` with the `joining`
 row. A token of a child space whose parent this account is not a member
 of is `409 acl.not_parent_member`: the network refuses the join request,
-and no row is written (§ Child spaces). A join
+and no row is written (§ Child spaces). A member token of a space whose
+owner's plan allows at most one reader and one writer is
+`409 acl.limit_reached` when the join posts a new request, with no row
+written either; a request of the account that stands on the ACL
+already, posted before the plan dropped, is not posted again, and that
+join answers `202` with the `joining` row (§ ACL operations). A join
 that merely ended (the owner declined, or the joiner withdrew it with
 `cancel-join`) is not a tombstone: the same call re-requests and the row
 returns to `joining`.
@@ -5587,7 +5595,8 @@ Bodies (every successful op returns `204 No Content`):
 required field or an empty batch is `400 request.missing_field`; an
 unknown permission string is `400 request.schema`; an identity listed
 more than once on `remove` is `400 request.invalid_field`
-(`details.field: "identities"`). `oldOwnerPerm` on
+(`details.field: "identities"`), and so is an account named twice on
+`add` (`details.field: "accounts"`). `oldOwnerPerm` on
 `ownership` is the role the previous owner keeps, `reader`, `writer` or
 `admin`: it is required, and `none`, `guest` or `owner` is
 `400 request.invalid_field`. Admins run these operations below their
@@ -5603,9 +5612,14 @@ writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when
 the owner accepts. A plan that allows at most one reader and one
 writer admits nobody beside the owner: the coordinator then refuses
-every ACL record that gives a role to an account that had none or adds
-an invite (an accept, a direct add, the guest key, an invite mint), and
-takes removals, read-key changes and ownership changes.
+every ACL record that lets an account in, whatever role it leaves the
+account with (an accept, a direct add, the guest key, an invite mint
+and a new join request), and takes removals, read-key changes,
+ownership changes and `cancel-join`. A `POST /v1/spaces/join` that
+posts a new request then answers `409 acl.limit_reached`, and no row is
+written. One whose request stands on the ACL already, posted before the
+plan dropped, posts nothing and answers `202`: the refusal comes when
+the owner accepts.
 
 An `add` that names an account with a role in the space is
 `409 acl.already_member`, for the whole batch: nobody of it is added,
@@ -5618,7 +5632,10 @@ a space that is not pushed yet and on a child the coordinator refused.
 An account another device added, whose record has not reached this
 device, is not caught by it: the network refuses that add as a record
 built on a stale ACL head, with another error, and the repeat answers
-`409 acl.already_member` once the record has arrived.
+`409 acl.already_member` once the record has arrived. A batch that
+names one account twice is `400 request.invalid_field`, with nothing
+sent either; `409 acl.already_member` comes first when an account of
+the batch holds a role.
 
 In a child space `add`, `accept` and `ownership`
 also answer `409 acl.not_parent_member` (§ Child spaces): an added

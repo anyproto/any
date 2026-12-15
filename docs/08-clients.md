@@ -1354,12 +1354,13 @@ that the coordinator still gave no answer. A deleted parent
 whose row reads `refusal: "has_children"` was deleted with no answer
 from the coordinator about its children, in one of three ways: by a
 device on a release that does not know the two types; on this release
-while its row had no type yet; or while a deletion of the account
-itself was pending and was then taken back. It waits for its children
-too, and the server sends its delete again by itself. While a delete
-waits, the parent is an active space on the network: only an account
-that is a writer or above in it and holds it as an active space creates
-children under it, and each new child is one more to delete first.
+while its row had no type yet and showed no role; or while a deletion
+of the account itself was pending and was then taken back. It waits
+for its children too, and the server sends its delete again by itself.
+While a delete waits, the parent is an active space on the network:
+only an account that is a writer or above in it and holds it as an
+active space creates children under it, and each new child is one more
+to delete first.
 
 ## 18. Sharing a space: repeat the same call, after the time the reply gives
 
