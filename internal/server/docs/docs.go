@@ -8830,7 +8830,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "account.plan_required — withdrawing a pending join requires a sync plan; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+                        "description": "account.plan_required — withdrawing a pending join requires a sync plan; acl.space_deleted — withdrawing a pending join while the network holds the space as deleted or in pending deletion; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
                     },
                     "500": {
                         "content": {

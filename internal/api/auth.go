@@ -34,10 +34,13 @@ type AuthCapabilities struct {
 // space registry has synced once from a sync node or a direct peer:
 // until then Authorized is false and every guarded route answers 503
 // auth.login_pending, DELETE /v1/account/deletion and
-// POST /v1/account/access-code excepted. The wait survives a restart
-// and ends on its own (including while Sync reads plan_required once
-// the registry exists on a sync node or syncs from another device of
-// the account); follow it with GET /v1/auth?wait=<revision>.
+// POST /v1/account/access-code excepted. The wait survives a restart.
+// Without a grant, a phrase login whose tech space already exists on a
+// sync node syncs it and opens on its own; when the tech space is
+// absent on sync nodes, the login waits in Sync "plan_required" until a
+// direct P2P peer syncs it, an access code is redeemed (opening with
+// whatever spaces the network/account holds), or DELETE /v1/auth/login
+// cancels. Follow it with GET /v1/auth?wait=<revision>.
 type LoginState struct {
 	// AccountId is the account being logged in.
 	AccountId string `json:"accountId"`

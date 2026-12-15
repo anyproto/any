@@ -464,7 +464,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 	if done {
 		return errResp
 	}
-	d.refreshGrantsOnManualAction()
+	d.refreshGrantsOnManualSync(sp.Id())
 	if err := sp.SyncHeads(c.Request().Context()); err != nil {
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
 	}
@@ -476,7 +476,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Tags			spaces
 // @Param			spaceId	path	string	true	"Space ID"
 // @Success		204
-// @Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — withdrawing a pending join requires a sync plan; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+// @Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — withdrawing a pending join requires a sync plan; acl.space_deleted — withdrawing a pending join while the network holds the space as deleted or in pending deletion; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
 // @Failure		500	{object}	api.ErrorEnvelope
 // @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns or whose owner this device does not know, or a row with no type yet that shows the account as the owner and names no parent: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
 // @Router			/spaces/{spaceId} [delete]
@@ -502,6 +502,10 @@ func (d *deps) spaceDeleteError(c echo.Context, err error, spaceId string) error
 	switch {
 	case errors.Is(err, space.ErrSpaceHasChildren):
 		return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), spaceId))
+	case errors.Is(err, space.ErrCoordinatorSpaceDeleted):
+		return writeError(c, http.StatusConflict, "acl.space_deleted",
+			"the network refuses ACL changes for this space: it is deleted there, or its owner's account deletion is pending",
+			map[string]any{"spaceId": spaceId})
 	// The coordinator gave no answer that settles the delete of an
 	// organization: nothing is written here, and the coordinator may
 	// have taken the delete. Matched before the context errors, which

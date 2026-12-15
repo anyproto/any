@@ -1004,8 +1004,12 @@ auth UI may offer. These rules are normative for every client:
    `POST /v1/account/access-code` answer `503 auth.login_pending`. Show
    a "waiting for sync" screen driven by `login.sync` and the peer
    counts — `offline` means nothing to sync from is connected, while
-   `plan_required` still completes on its own once the account's space
-   list syncs from a sync node or another device of the account — follow
+   `plan_required` completes on its own when the account's space list
+   already exists on a sync node, or when absent on sync nodes waits in
+   `plan_required` until a direct P2P peer syncs it, an access code is
+   redeemed (`POST /v1/account/access-code`, opening with whatever
+   spaces the network/account holds), or `DELETE /v1/auth/login`
+   cancels — follow
    `GET /v1/auth?wait=<revision>` (`03-api.md` § Auth) until
    `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
    while `login` is reported, discards the login and what it made on

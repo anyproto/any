@@ -41,7 +41,7 @@ curl -s -X PUT http://127.0.0.1:2046/v1/account/metadata \
 any account set-metadata --name "Alice" [--description "..."]
 ```
 
-At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of (when the account lacks a sync plan, the change saves locally right away and publishes to the identity repository once a sync grant arrives). Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
+At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of (identity-repository profile writes are ungated and publish immediately even without a sync plan; if refused for lack of a grant, the change still saves locally right away and republishes once a sync grant arrives). Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
 
 `iconCid` is read-only on this route (`400 request.invalid_field`): the avatar is an image you upload, below. A name update keeps the avatar you have.
 

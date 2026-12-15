@@ -47,7 +47,7 @@ and the client recipe in [`08-clients.md`](08-clients.md).
 | `durable` | a verified network-custody receipt (`networkSign`) is recorded on the row — or the file is inline |
 | `inflight` | registered in the CRDT; backup queued, running, or being driven by another device |
 | `limited` | the network refused backup because the charged storage pool reached its limit — the space owner's pool on non-1-1 spaces, or the uploader's own pool on 1-1 spaces (`GET /v1/account/limits` reads this account's pool); retried on a slow cadence and on `POST …/retry` |
-| `plan_required` | backup waits for a file-write sync grant; resumes automatically once the account holds one and on `POST …/retry` |
+| `plan_required` | backup waits for a file-write sync grant; resumes automatically once a grant is active (`POST …/retry` triggers an async receipt refresh, debounced to once per minute, and resumes upload once a grant is active) |
 
 Attach is **offline-first** and never waits on the network: the
 request registers the file in the CRDT, stores the bytes locally,

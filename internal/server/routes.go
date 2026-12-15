@@ -188,14 +188,14 @@ func buildEcho(d *deps) *echo.Echo {
 				}
 				return next(c)
 			}
-			if d.login.Load() != nil {
+			if w := d.login.Load(); w != nil {
 				// Account routes a waiting login serves: reverting a pending
 				// deletion, or redeeming an access code that grants a sync plan.
 				if c.Path() == "/v1/account/deletion" && c.Request().Method == http.MethodDelete {
-					return d.accountDeletionRevertWaiting(c)
+					return d.accountDeletionRevertWaiting(c, w)
 				}
 				if c.Path() == "/v1/account/access-code" && c.Request().Method == http.MethodPost {
-					return d.accountRedeemAccessCodeWaiting(c)
+					return d.accountRedeemAccessCodeWaiting(c, w)
 				}
 				return writeError(c, http.StatusServiceUnavailable, "auth.login_pending",
 					"the account is logging in: the server waits for its first sync from a sync node or another device of the account — follow GET /v1/auth?wait=<revision>", nil)

@@ -283,9 +283,14 @@ restart.
   not seen its first sync yet: it keeps waiting, however it is opened.
 
 So a client shows "waiting for sync" for a login, never an empty app.
-A phrase for an account that exists nowhere yet is a login too: with a
-network it opens once a sync node has acknowledged the new account;
-create accounts with `{}`.
+When the account's tech space already exists on a sync node, a phrase
+login syncs it and opens even without a sync plan. Without a grant, a
+phrase login whose tech space is absent on sync nodes (an account never
+pushed to sync nodes, or a phrase for an account that exists nowhere
+yet) waits in `login.sync: "plan_required"` until a direct P2P peer
+syncs it, an access code is redeemed via `POST /v1/account/access-code`
+(which opens with whatever spaces the network/account holds), or
+`DELETE /v1/auth/login` cancels; create new accounts with `{}`.
 
 **Ownership gates the verbs.** On a managed server (`02-server.md`
 § Modes) every `POST` and `DELETE /v1/auth` requires the
@@ -521,10 +526,11 @@ account's deletion state on the network (**Deletion** below).
 The SDK persists the bytes to the local tech-space and pushes them to
 identityRepo, so the new profile becomes visible in every space the
 caller is a member of without further per-space writes (read it back
-via `GET /v1/spaces/:id/members/me`). Without a sync plan on a
-grant-enforcing network, the local write still succeeds (`204`) and the
-SDK republishes the profile to identityRepo automatically once a sync
-grant is acquired. At least one of `name` /
+via `GET /v1/spaces/:id/members/me`). Identity-repo profile writes are
+ungated and publish immediately even without a sync plan; if a node
+refuses the push for lack of a grant, the local write still succeeds
+(`204`) and the SDK republishes the profile once a sync grant is
+acquired. At least one of `name` /
 `description` must be set; an all-empty body returns
 `400 request.missing_field`. The body replaces both fields (an absent
 one is cleared). `iconCid` is read-only on this route
@@ -856,10 +862,12 @@ account's derived space (below). On a later start the list is what the
 device held when it stopped: the account opens without waiting for the
 network, and a row another device created meanwhile arrives with the
 tech space's next sync. So a client offers the create only while the
-list has no such row and the tech space reads `state: "synced"`
+list has no such row and the tech space reads `state: "synced"` — or
+`state: "plan_required"`, where an ungranted account's tech space
+settles instead of `"synced"` —
 (`GET /v1/spaces/<techSpaceId>/sync-status`, § Sync status), and keeps
-watching the list: a row from a device that was offline can still
-arrive.
+watching the list: a row from a device that was offline (or had not
+pushed without a sync plan) can still arrive.
 
 An account that set up its agent space as the derived `bao` space keeps
 it (§ Derived spaces). The server writes the value on that space's row
@@ -1401,7 +1409,10 @@ A refused child is shared with nobody: no node holds it. On it
 the recorded refusal, the one `retry-push` answers, on every device of
 the account (the refusal is on the synced row; a device that does not
 store the child asks the nodes for it first, and with no node in reach
-it answers only when the request ends):
+it answers only when the request ends; on a device that stores the
+child, without a write plan the owner's call returns
+`409 account.plan_required` first, before shareability and refusal
+checks):
 `409 space.parent_not_available`, `409 space.parent_deleted`,
 `409 space.parent_invalid`, `403 space.parent_permission_denied`,
 `409 space.child_limit_reached`, or `409 acl.limit_reached` for
@@ -5386,7 +5397,9 @@ by `space.EncodeInvite`. Minted invites are request-to-join: a listed
 invite's `permission` is `"none"` — the role is chosen by the owner at
 `/acl/accept`, not carried by the invite. A space holds one such invite
 at a time: a mint while it exists is `409 invite.duplicate` and
-replaces nothing. Revoke the invite (`DELETE …/invites/:recordId`, or
+replaces nothing (without a write plan, `409 account.plan_required` is
+returned first, before shareability and duplicate-invite checks).
+Revoke the invite (`DELETE …/invites/:recordId`, or
 `DELETE …/invites`) to mint another. The check reads this device's copy
 of the ACL: a mint fails when another invite reaches the ACL while it
 runs, or has not reached this device yet, and is safe to repeat. Once

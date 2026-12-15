@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/anyproto/any-sync/app"
 	"github.com/anyproto/any-sync/app/ldiff"
+	"github.com/anyproto/any-sync/app/logger"
 	anyauth "github.com/anyproto/any-sync/auth"
 	"github.com/anyproto/any-sync/auth/authproto"
 	"github.com/anyproto/any-sync/commonspace/headsync"
@@ -550,7 +552,10 @@ type planTestNode struct {
 	syncSrv              *planSyncServer
 	gateDataPut          atomic.Bool
 	unimplementedReceipt atomic.Bool
+	receiptCalls         atomic.Int64
+	revertDeletionCalls  atomic.Int64
 	receipt              *coordinatorproto.GetSyncReceiptResponse
+	receiptQueue         []*coordinatorproto.GetSyncReceiptResponse
 	mu                   sync.Mutex
 }
 
@@ -579,7 +584,19 @@ func (n *planTestNode) Init(a *app.App) error {
 
 func (n *planTestNode) setReceipt(resp *coordinatorproto.GetSyncReceiptResponse) {
 	n.mu.Lock()
+	n.receiptQueue = nil
 	n.receipt = resp
+	n.mu.Unlock()
+}
+
+func (n *planTestNode) queueReceipts(first *coordinatorproto.GetSyncReceiptResponse, rest ...*coordinatorproto.GetSyncReceiptResponse) {
+	n.mu.Lock()
+	n.receiptQueue = append([]*coordinatorproto.GetSyncReceiptResponse{first}, rest...)
+	if len(rest) > 0 {
+		n.receipt = rest[len(rest)-1]
+	} else {
+		n.receipt = first
+	}
 	n.mu.Unlock()
 }
 
@@ -587,8 +604,14 @@ func (n *planTestNode) GetSyncReceipt(ctx context.Context, req *coordinatorproto
 	if n.unimplementedReceipt.Load() {
 		return n.DRPCCoordinatorUnimplementedServer.GetSyncReceipt(ctx, req)
 	}
+	n.receiptCalls.Add(1)
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if len(n.receiptQueue) > 0 {
+		resp := n.receiptQueue[0]
+		n.receiptQueue = n.receiptQueue[1:]
+		return resp, nil
+	}
 	if n.receipt == nil {
 		return &coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 60}, nil
 	}
@@ -631,6 +654,7 @@ func (n *planTestNode) AclAddRecord(ctx context.Context, req *coordinatorproto.A
 }
 
 func (n *planTestNode) AccountRevertDeletion(context.Context, *coordinatorproto.AccountRevertDeletionRequest) (*coordinatorproto.AccountRevertDeletionResponse, error) {
+	n.revertDeletionCalls.Add(1)
 	return &coordinatorproto.AccountRevertDeletionResponse{}, nil
 }
 
@@ -643,6 +667,19 @@ func (n *planTestNode) DataPut(ctx context.Context, _ *identityrepoproto.DataPut
 
 func (n *planTestNode) DataPull(context.Context, *identityrepoproto.DataPullRequest) (*identityrepoproto.DataPullResponse, error) {
 	return &identityrepoproto.DataPullResponse{}, nil
+}
+
+type blockingBodyReader struct {
+	entered chan struct{}
+	release chan struct{}
+	rest    *strings.Reader
+	once    sync.Once
+}
+
+func (r *blockingBodyReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.entered) })
+	<-r.release
+	return r.rest.Read(p)
 }
 
 func startPlanTestServer(t *testing.T) (d *deps, e *echo.Echo, node *planTestNode) {
@@ -1008,14 +1045,19 @@ func TestServer_PlanRequired_EndToEnd(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: fullReceipt, Enforced: true})
+	callsBefore := node.receiptCalls.Load()
+	node.queueReceipts(
+		&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600},
+		&coordinatorproto.GetSyncReceiptResponse{Receipt: fullReceipt, Enforced: true},
+	)
 
 	rec = doJSON(t, e, http.MethodPost, "/v1/account/access-code", `{"code":"PLAN-1234"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	require.Eventually(t, func() bool {
 		return !d.sdk.Account().Grants().PlanRequired
-	}, 5*time.Second, 20*time.Millisecond)
+	}, 20*time.Second, 50*time.Millisecond)
+	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+2)
 
 	// Sync-status SSE transitions org.Id out of "plan_required".
 	sawExitedPlanRequired := false
@@ -1261,7 +1303,11 @@ func TestLogin_SurfacesPlanRequired(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
+	callsBefore := node.receiptCalls.Load()
+	node.queueReceipts(
+		&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600},
+		&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true},
+	)
 
 	rec = doJSON(t, e, http.MethodPost, "/v1/account/access-code", `{"code":"WAIT-PLAN"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -1269,7 +1315,8 @@ func TestLogin_SurfacesPlanRequired(t *testing.T) {
 	require.Eventually(t, func() bool {
 		cur := d.login.Load()
 		return cur != nil && !cur.sdk.Account().Grants().PlanRequired
-	}, 5*time.Second, 50*time.Millisecond)
+	}, 20*time.Second, 50*time.Millisecond)
+	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+2)
 
 	require.Eventually(t, func() bool {
 		st := authStatusOf(t, e)
@@ -1466,15 +1513,18 @@ func TestPreGrantsNetwork_NeverSurfacesPlanRequired(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		r := doJSON(t, ePre, http.MethodGet, "/v1/spaces/"+sp.Id+"/sync-status", "")
+		require.Equal(t, http.StatusOK, r.Code, r.Body.String())
 		var st api.SpaceSyncStatusResponse
-		if json.Unmarshal(r.Body.Bytes(), &st) == nil {
-			require.NotEqual(t, "plan_required", st.State)
-		}
+		require.NoError(t, json.Unmarshal(r.Body.Bytes(), &st))
+		require.NotEmpty(t, st.State)
+		require.NotEqual(t, "plan_required", st.State)
+
 		r = doJSON(t, ePre, http.MethodGet, "/v1/spaces/"+sp.Id+"/files/"+finfo.FileId+"/status", "")
+		require.Equal(t, http.StatusOK, r.Code, r.Body.String())
 		var fst api.FileStatus
-		if json.Unmarshal(r.Body.Bytes(), &fst) == nil {
-			require.NotEqual(t, api.FileStatePlanRequired, fst.State)
-		}
+		require.NoError(t, json.Unmarshal(r.Body.Bytes(), &fst))
+		require.NotEmpty(t, fst.State)
+		require.NotEqual(t, api.FileStatePlanRequired, fst.State)
 		time.Sleep(50 * time.Millisecond)
 	}
 
@@ -1507,14 +1557,16 @@ func TestRedeemAccessCodeWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
 	require.NoError(t, err)
 	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
 
-	// Simulate routes.go dispatching to accountRedeemAccessCodeWaiting right before openEngine cleared d.login and set d.ready=true.
+	// Simulate routes.go dispatching to accountRedeemAccessCodeWaiting right before openEngine set w.opened=true, cleared d.login, and set d.ready=true.
+	w := newLoginWait(d.eng)
+	w.opened.Store(true)
 	req := httptest.NewRequest(http.MethodPost, "/v1/account/access-code", strings.NewReader(`{"code":"JUST-OPENED"}`))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	e := echo.New()
 	c := e.NewContext(req, rec)
 
-	require.NoError(t, d.accountRedeemAccessCodeWaiting(c))
+	require.NoError(t, d.accountRedeemAccessCodeWaiting(c, w))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Eventually(t, func() bool {
 		return !d.sdk.Account().Grants().PlanRequired
@@ -1524,12 +1576,14 @@ func TestRedeemAccessCodeWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
 func TestDeletionRevertWaiting_FallsThroughWhenLoginJustOpened(t *testing.T) {
 	d, _, _ := startPlanTestServer(t)
 
+	w := newLoginWait(d.eng)
+	w.opened.Store(true)
 	req := httptest.NewRequest(http.MethodDelete, "/v1/account/deletion", nil)
 	rec := httptest.NewRecorder()
 	e := echo.New()
 	c := e.NewContext(req, rec)
 
-	require.NoError(t, d.accountDeletionRevertWaiting(c))
+	require.NoError(t, d.accountDeletionRevertWaiting(c, w))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
@@ -1601,6 +1655,12 @@ func TestLogin_NeverGrantedAccountWaitsInPlanRequiredUntilRedeem(t *testing.T) {
 		cur := authStatusOf(t, e2)
 		return cur.Authorized && cur.AccountId == created.AccountId
 	}, 10*time.Second, 50*time.Millisecond)
+
+	listRec := doJSON(t, e2, http.MethodGet, "/v1/spaces", "")
+	require.Equal(t, http.StatusOK, listRec.Code, listRec.Body.String())
+	var listed api.SpaceListResponse
+	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &listed))
+	assert.Empty(t, listed.Spaces)
 }
 
 func TestManualRetry_PicksUpGrantIssuedElsewhere(t *testing.T) {
@@ -1655,6 +1715,9 @@ func TestManualRetry_PicksUpGrantIssuedElsewhere(t *testing.T) {
 
 		require.Eventually(t, func() bool {
 			r := doJSON(t, e, http.MethodGet, "/v1/spaces/"+sp.Id+"/files/"+finfo.FileId+"/status", "")
+			if r.Code != http.StatusOK {
+				return false
+			}
 			var fst api.FileStatus
 			return json.Unmarshal(r.Body.Bytes(), &fst) == nil && fst.State == api.FileStatePlanRequired
 		}, 5*time.Second, 20*time.Millisecond)
@@ -1679,10 +1742,233 @@ func TestManualRetry_PicksUpGrantIssuedElsewhere(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 		require.Eventually(t, func() bool {
 			r := doJSON(t, e, http.MethodGet, "/v1/spaces/"+sp.Id+"/files/"+finfo.FileId+"/status", "")
+			if r.Code != http.StatusOK {
+				return false
+			}
 			var fst api.FileStatus
 			return !d.sdk.Account().Grants().PlanRequired &&
 				json.Unmarshal(r.Body.Bytes(), &fst) == nil &&
+				fst.State != "" &&
 				fst.State != api.FileStatePlanRequired
 		}, 5*time.Second, 20*time.Millisecond)
 	})
+}
+
+func TestWaitingLogin_CancelledThenAccountBOpens_NeverFallsThroughToB(t *testing.T) {
+	d0, _, node := startPlanTestServer(t)
+	inviteSrv, seen := fakeInviteService(t, map[string]struct {
+		status int
+		body   string
+	}{
+		"CODE-FOR-A": {http.StatusAccepted, `{"status":"accepted","redemptionId":"r-a"}`},
+	})
+
+	phraseA, accountA := otherMnemonic(t)
+	off := false
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d.cfg.Access.RedeemUrl = inviteSrv.URL
+	d.cfg.P2P.Enabled = &off
+	d.cfg.Index.Enabled = false
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	e := buildEcho(d)
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phraseA)+`}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	wA := d.login.Load()
+	require.NotNil(t, wA)
+	require.Equal(t, accountA, wA.eng.account)
+
+	body := &blockingBodyReader{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		rest:    strings.NewReader(`{"code":"CODE-FOR-A"}`),
+	}
+	redeemDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/v1/account/access-code", body)
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, req)
+		redeemDone <- w
+	}()
+
+	select {
+	case <-body.entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for access-code handler to read slow body")
+	}
+
+	// Cancel login A and open account B while A's access-code request body is still arriving.
+	recCancel := doJSON(t, e, http.MethodDelete, "/v1/auth/login", "")
+	require.Equal(t, http.StatusNoContent, recCancel.Code, recCancel.Body.String())
+
+	createdB := postAuth(t, e, `{}`)
+	require.NotEqual(t, accountA, createdB.AccountId)
+	require.True(t, authStatusOf(t, e).Authorized)
+	require.Equal(t, createdB.AccountId, authStatusOf(t, e).AccountId)
+
+	close(body.release)
+	var redeemRec *httptest.ResponseRecorder
+	select {
+	case redeemRec = <-redeemDone:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for access-code response")
+	}
+	require.Equal(t, http.StatusServiceUnavailable, redeemRec.Code, redeemRec.Body.String())
+	assert.Equal(t, "server.unavailable", errCode(t, redeemRec.Body.Bytes()))
+	assert.Empty(t, *seen, "account B must never redeem login A's access code")
+
+	// Deletion revert dispatched on wA must likewise refuse with 503 rather than falling through to B.
+	revReq := httptest.NewRequest(http.MethodDelete, "/v1/account/deletion", nil)
+	revRec := httptest.NewRecorder()
+	c := echo.New().NewContext(revReq, revRec)
+	require.NoError(t, d.accountDeletionRevertWaiting(c, wA))
+	require.Equal(t, http.StatusServiceUnavailable, revRec.Code, revRec.Body.String())
+	assert.Equal(t, "server.unavailable", errCode(t, revRec.Body.Bytes()))
+	assert.Zero(t, node.revertDeletionCalls.Load())
+}
+
+func TestRedeemAccessCode_PersistsExpectGrantsAcrossRestart(t *testing.T) {
+	d0, _, node := startPlanTestServer(t)
+	inviteSrv, _ := fakeInviteService(t, map[string]struct {
+		status int
+		body   string
+	}{
+		"RESTART-CODE": {http.StatusAccepted, `{"status":"accepted","redemptionId":"r-restart"}`},
+	})
+
+	off := false
+	d1 := newUnauthorizedDeps(t)
+	d1.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d1.cfg.Access.RedeemUrl = inviteSrv.URL
+	d1.cfg.P2P.Enabled = &off
+	d1.cfg.Index.Enabled = false
+	d1.cfg.Mode = config.ModeManaged
+	d1.controlToken = "tok"
+	tok := map[string]string{api.ControlTokenHeader: "tok"}
+	e1 := buildEcho(d1)
+
+	rec := doJSONH(t, e1, http.MethodPost, "/v1/auth", `{}`, tok)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var created api.AuthResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	require.NotEmpty(t, created.Mnemonic)
+
+	require.Eventually(t, func() bool {
+		st := d1.sdk.Account().Grants()
+		return st.Fetched && st.Enforced && st.PlanRequired
+	}, 5*time.Second, 20*time.Millisecond)
+
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600})
+	rec = doJSON(t, e1, http.MethodPost, "/v1/account/access-code", `{"code":"RESTART-CODE"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	accountDir := config.AccountDir(d1.root, created.AccountId)
+	_, err := os.Stat(accessRedeemPath(accountDir))
+	require.NoError(t, err)
+
+	accountPub := d1.signKey.GetPublic()
+
+	// Log out before async grant provisioning finishes.
+	rec = doJSONH(t, e1, http.MethodDelete, "/v1/auth", "", tok)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	// On restore/restart, the initial fetch still gets an empty receipt (6h RetryAfter);
+	// resumed ExpectGrants() polling fetches again on the fast poll cadence and picks up the grant.
+	nowUnix := uint64(time.Now().Unix())
+	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
+		Account:    accountPub,
+		IssuedAt:   nowUnix,
+		ValidUntil: nowUnix + 3600,
+		Grants: []*authproto.Grant{{
+			Perms:      []authproto.Permission{authproto.Permission_SyncWrite, authproto.Permission_FileWrite},
+			ValidUntil: nowUnix + 3600,
+			Scope:      &authproto.Grant_AllSpaces{AllSpaces: true},
+		}},
+	})
+	require.NoError(t, err)
+	callsBefore := node.receiptCalls.Load()
+	node.queueReceipts(
+		&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 21600},
+		&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true},
+	)
+
+	d2 := newUnauthorizedDeps(t)
+	d2.root = d1.root
+	d2.cfg.DataDir = d1.root
+	d2.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d2.cfg.Access.RedeemUrl = inviteSrv.URL
+	d2.cfg.P2P.Enabled = &off
+	d2.cfg.Index.Enabled = false
+	d2.cfg.Mode = config.ModeManaged
+	d2.controlToken = "tok"
+	e2 := buildEcho(d2)
+	t.Cleanup(func() {
+		d2.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+	})
+
+	rec = doJSONH(t, e2, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(created.Mnemonic)+`}`, tok)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	require.Eventually(t, func() bool {
+		return d2.sdk != nil && !d2.sdk.Account().Grants().PlanRequired
+	}, 20*time.Second, 50*time.Millisecond)
+	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+2)
+
+	// A redeem record older than expectGrantsWindow is pruned on open.
+	expiredDir := t.TempDir()
+	now := time.Now()
+	recordAccessCodeRedeem(expiredDir, now.Add(-expectGrantsWindow))
+	resumePendingAccessRedeem(&engine{dir: expiredDir, sdk: d2.sdk}, now)
+	_, err = os.Stat(accessRedeemPath(expiredDir))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestManualSync_CanarySpaceDeniedWhileCoordinatorNotEnforcing(t *testing.T) {
+	// Node auth is enforcing (canary node), while coordinator initially reports Enforced: false.
+	d, e, node := startPlanTestServer(t)
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: false, RetryAfter: 21600})
+	d.sdk.Account().RefreshGrants()
+	require.Eventually(t, func() bool {
+		g := d.sdk.Account().Grants()
+		return g.Fetched && !g.Enforced && !g.PlanRequired
+	}, 5*time.Second, 20*time.Millisecond)
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/spaces", `{"name":"CanaryDenied"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var sp api.SpaceInfo
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
+
+	require.Eventually(t, func() bool {
+		return !d.sdk.Account().CanWrite(space.GrantPermSyncWrite, sp.Id)
+	}, 10*time.Second, 50*time.Millisecond)
+	require.False(t, d.sdk.Account().Grants().PlanRequired, "global PlanRequired remains false while coordinator is non-enforcing")
+
+	nowUnix := uint64(time.Now().Unix())
+	grantRaw, err := anyauth.IssueReceipt(node.netKey, anyauth.ReceiptParams{
+		Account:    d.signKey.GetPublic(),
+		IssuedAt:   nowUnix,
+		ValidUntil: nowUnix + 3600,
+		Grants: []*authproto.Grant{{
+			Perms:      []authproto.Permission{authproto.Permission_SyncWrite},
+			ValidUntil: nowUnix + 3600,
+			Scope:      &authproto.Grant_AllSpaces{AllSpaces: true},
+		}},
+	})
+	require.NoError(t, err)
+	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Receipt: grantRaw, Enforced: true})
+	time.Sleep(100 * time.Millisecond)
+	require.False(t, d.sdk.Account().CanWrite(space.GrantPermSyncWrite, sp.Id))
+
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/sync", "")
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Greater(t, d.lastManualGrantRefresh.Load(), int64(0))
+
+	require.Eventually(t, func() bool {
+		return d.sdk.Account().CanWrite(space.GrantPermSyncWrite, sp.Id)
+	}, 5*time.Second, 20*time.Millisecond)
 }

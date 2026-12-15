@@ -7,19 +7,29 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"go.uber.org/zap"
 
+	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
 )
 
-// accessPurpose pins the signed payload to the invite service so the
-// signature cannot be replayed against another signed-payload API.
-const accessPurpose = "any-invite/redeem"
+const (
+	// accessPurpose pins the signed payload to the invite service so the
+	// signature cannot be replayed against another signed-payload API.
+	accessPurpose = "any-invite/redeem"
+
+	accessRedeemFile    = "access_redeem.json"
+	accessRedeemVersion = 1
+	expectGrantsWindow  = 15 * time.Minute
+)
 
 // accessHTTP is the client for the invite service; the timeout bounds a
 // handler that would otherwise hang on an unreachable service.
@@ -44,6 +54,11 @@ type accessError struct {
 	code    string
 	msg     string
 	details map[string]any
+}
+
+type accessRedeemEnvelope struct {
+	RedeemedAt time.Time `json:"redeemedAt"`
+	Version    int       `json:"version"`
 }
 
 // accountRedeemAccessCode handles POST /v1/account/access-code.
@@ -71,32 +86,21 @@ func (d *deps) accountRedeemAccessCode(c echo.Context) error {
 	return d.redeemAccessCodeLive(c, code)
 }
 
-func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
+func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context, w *loginWait) error {
 	code, ok := d.parseAccessCode(c)
 	if !ok {
 		return nil
 	}
 	d.openMu.Lock()
-	w := d.login.Load()
-	if w != nil && w.eng.done.Load() {
-		w = nil
-	}
+	stillWaiting := w != nil && d.login.Load() == w && !w.eng.done.Load()
 	var signKey crypto.PrivKey
-	if w != nil {
+	if stillWaiting {
 		signKey = w.eng.signKey
 	}
 	d.openMu.Unlock()
-	if w == nil {
-		if h := d.enterGate(); h != nil {
-			defer d.gate.leave(h)
-			if engCtx := d.shutdownCtx; engCtx != nil {
-				ctx, cancel := context.WithCancel(c.Request().Context())
-				stop := context.AfterFunc(engCtx, cancel)
-				defer stop()
-				defer cancel()
-				c.SetRequest(c.Request().WithContext(ctx))
-			}
-			return d.redeemAccessCodeLive(c, code)
+	if !stillWaiting {
+		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.redeemAccessCodeLive(c, code) }); ran {
+			return err
 		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
 			"the login ended during the call — retry", nil)
@@ -104,15 +108,35 @@ func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context) error {
 	if signKey == nil {
 		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
 	}
-	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, time.Now())
+	callCtx, cancel := context.WithCancel(c.Request().Context())
+	defer cancel()
+	stop := context.AfterFunc(w.eng.ctx, cancel)
+	defer stop()
+	now := time.Now()
+	res, aerr := redeemAccessCode(callCtx, accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
 	if aerr != nil {
+		if w.eng.ctx.Err() != nil {
+			return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
+				"the login ended during the call — retry", nil)
+		}
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
+	var done chan struct{}
 	d.openMu.Lock()
-	if !w.eng.done.Load() && w.sdk != nil {
-		w.sdk.Account().ExpectGrants()
+	if !w.eng.done.Load() {
+		done = make(chan struct{})
+		w.eng.spawn(func(context.Context) {
+			defer close(done)
+			recordAccessCodeRedeem(w.eng.dir, now)
+			if w.sdk != nil {
+				w.sdk.Account().ExpectGrants()
+			}
+		})
 	}
 	d.openMu.Unlock()
+	if done != nil {
+		<-done
+	}
 	return c.JSON(http.StatusOK, res)
 }
 
@@ -138,10 +162,12 @@ func (d *deps) redeemAccessCodeLive(c echo.Context, code string) error {
 	if d.signKey == nil {
 		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
 	}
-	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, time.Now())
+	now := time.Now()
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, now)
 	if aerr != nil {
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
+	recordAccessCodeRedeem(d.accountDir, now)
 	if d.sdk != nil {
 		d.sdk.Account().ExpectGrants()
 	}
@@ -218,4 +244,90 @@ func redeemAccessCode(ctx context.Context, hc *http.Client, baseURL string, key 
 	}
 	return api.AccessCodeResponse{}, &accessError{status: http.StatusBadGateway, code: "access.unavailable",
 		msg: "invite service answered " + resp.Status, details: details}
+}
+
+func accessRedeemPath(dir string) string {
+	return filepath.Join(dir, accessRedeemFile)
+}
+
+func recordAccessCodeRedeem(dir string, now time.Time) {
+	if dir == "" {
+		return
+	}
+	body, err := json.Marshal(accessRedeemEnvelope{
+		Version:    accessRedeemVersion,
+		RedeemedAt: now.UTC(),
+	})
+	if err != nil {
+		return
+	}
+	if err := writeFileAtomic(accessRedeemPath(dir), body, 0o600); err != nil {
+		engineLog.Warn("access redeem timestamp not written", zap.Error(err))
+	}
+}
+
+func readAccessCodeRedeem(dir string) (time.Time, bool) {
+	if dir == "" {
+		return time.Time{}, false
+	}
+	raw, err := os.ReadFile(accessRedeemPath(dir))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var env accessRedeemEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Version < 1 || env.RedeemedAt.IsZero() {
+		return time.Time{}, false
+	}
+	return env.RedeemedAt, true
+}
+
+// resumePendingAccessRedeem restarts post-redeem grant polling when an
+// access code was redeemed within expectGrantsWindow and the account
+// still lacks write grants.
+func resumePendingAccessRedeem(eng *engine, now time.Time) {
+	if eng == nil || eng.sdk == nil {
+		return
+	}
+	redeemedAt, ok := readAccessCodeRedeem(eng.dir)
+	if !ok {
+		return
+	}
+	if now.Sub(redeemedAt) >= expectGrantsWindow {
+		_ = os.Remove(accessRedeemPath(eng.dir))
+		return
+	}
+	needsGrants := func() bool {
+		return !eng.sdk.Account().CanWrite(space.GrantPermSyncWrite, "") ||
+			!eng.sdk.Account().CanWrite(space.GrantPermFileWrite, "")
+	}
+	if needsGrants() {
+		eng.sdk.Account().ExpectGrants()
+		return
+	}
+	if g := eng.sdk.Account().Grants(); g.Fetched || g.Enforced {
+		_ = os.Remove(accessRedeemPath(eng.dir))
+		return
+	}
+	eng.spawn(func(ctx context.Context) {
+		ready := make(chan struct{}, 1)
+		unsub := eng.sdk.Account().SubscribeGrants(func(st space.GrantState) {
+			if st.Fetched {
+				select {
+				case ready <- struct{}{}:
+				default:
+				}
+			}
+		})
+		defer unsub()
+		if !eng.sdk.Account().Grants().Fetched {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ready:
+			}
+		}
+		if time.Since(redeemedAt) < expectGrantsWindow && needsGrants() {
+			eng.sdk.Account().ExpectGrants()
+		}
+	})
 }

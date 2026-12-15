@@ -105,7 +105,7 @@ func (d *deps) revertDeletionLive(c echo.Context) error {
 // login that waits for its first sync: the revert needs the account key
 // and the network, not the account's data. The call runs as a goroutine
 // of the waiting engine, so a teardown cancels and joins it.
-func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
+func (d *deps) accountDeletionRevertWaiting(c echo.Context, w *loginWait) error {
 	if !d.requireControl(c) {
 		return nil
 	}
@@ -119,11 +119,8 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
 	// clears the wait there before it joins the engine's goroutines and
 	// closes the SDK.
 	d.openMu.Lock()
-	w := d.login.Load()
-	if w != nil && w.eng.done.Load() {
-		w = nil
-	}
-	if w != nil {
+	stillWaiting := w != nil && d.login.Load() == w && !w.eng.done.Load()
+	if stillWaiting {
 		w.eng.spawn(func(ctx context.Context) {
 			// Bound by the engine and by the request, like a gated call.
 			ctx, cancel := context.WithCancel(ctx)
@@ -134,17 +131,9 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
 		})
 	}
 	d.openMu.Unlock()
-	if w == nil {
-		if h := d.enterGate(); h != nil {
-			defer d.gate.leave(h)
-			if engCtx := d.shutdownCtx; engCtx != nil {
-				ctx, cancel := context.WithCancel(reqCtx)
-				stop := context.AfterFunc(engCtx, cancel)
-				defer stop()
-				defer cancel()
-				c.SetRequest(c.Request().WithContext(ctx))
-			}
-			return d.revertDeletionLive(c)
+	if !stillWaiting {
+		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.revertDeletionLive(c) }); ran {
+			return err
 		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
 			"the login ended during the call — retry", nil)
