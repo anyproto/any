@@ -8437,7 +8437,7 @@
                                 }
                             }
                         },
-                        "description": "space.parent_permission_denied — the row of the parent shows the account's role below writer; nothing is created"
+                        "description": "space.parent_permission_denied — the parent's live ACL (when loaded) or row shows the account's role below writer; nothing is created"
                     },
                     "404": {
                         "content": {

@@ -1688,7 +1688,8 @@ func TestRedeemAccessCode_WhileLoginCancelledInFlight_StillReturns200(t *testing
 
 	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phrase)+`}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NotNil(t, d.login.Load())
+	w := d.login.Load()
+	require.NotNil(t, w)
 
 	redeemRec := doJSON(t, e, http.MethodPost, "/v1/account/access-code", `{"code":"INFLIGHT-200"}`)
 	require.Equal(t, http.StatusOK, redeemRec.Code, redeemRec.Body.String())
@@ -1696,9 +1697,51 @@ func TestRedeemAccessCode_WhileLoginCancelledInFlight_StillReturns200(t *testing
 	require.NoError(t, json.Unmarshal(redeemRec.Body.Bytes(), &out))
 	assert.Equal(t, "accepted", out.Status)
 	assert.Equal(t, "red-cancelled-inflight", out.RedemptionId)
+	assert.True(t, w.discarded.Load())
 
 	_, err := os.Stat(config.AccountDir(d.root, account))
 	assert.ErrorIs(t, err, os.ErrNotExist, "cancelled waiting login dir must remain discarded")
+}
+
+func TestRedeemAccessCode_WhileLoginShutdownInFlight_PersistsMarker(t *testing.T) {
+	d0, _, _ := startPlanTestServer(t)
+	phrase, account := otherMnemonic(t)
+	off := false
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: d0.cfg.Network.Nodeconf}
+	d.cfg.P2P.Enabled = &off
+	d.cfg.Index.Enabled = false
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	e := buildEcho(d)
+
+	inviteSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		// Graceful shutdown tears down the waiting engine (setting eng.done) without
+		// discarding its directory: the redeem marker must still be persisted for the next start.
+		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		assert.Nil(t, d.login.Load())
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusAccepted)
+		_, _ = rw.Write([]byte(`{"status":"accepted","redemptionId":"red-shutdown-inflight"}`))
+	}))
+	defer inviteSrv.Close()
+	d.cfg.Access.RedeemUrl = inviteSrv.URL
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(phrase)+`}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	w := d.login.Load()
+	require.NotNil(t, w)
+
+	redeemRec := doJSON(t, e, http.MethodPost, "/v1/account/access-code", `{"code":"SHUTDOWN-200"}`)
+	require.Equal(t, http.StatusOK, redeemRec.Code, redeemRec.Body.String())
+	assert.True(t, w.eng.done.Load())
+	assert.False(t, w.discarded.Load())
+
+	redeemedAt, ok := readAccessCodeRedeem(config.AccountDir(d.root, account))
+	require.True(t, ok, "graceful shutdown during in-flight waiting-login redeem must persist access_redeem.json")
+	assert.WithinDuration(t, time.Now(), redeemedAt, 10*time.Second)
 }
 
 func TestLogin_NeverGrantedAccountWaitsInPlanRequiredUntilRedeem(t *testing.T) {
@@ -2035,15 +2078,118 @@ func TestRedeemAccessCode_PersistsExpectGrantsAcrossRestart(t *testing.T) {
 	}, 35*time.Second, 50*time.Millisecond)
 	assert.GreaterOrEqual(t, node.receiptCalls.Load(), callsBefore+3)
 	_, err = os.Stat(accessRedeemPath(accountDir))
-	assert.NoError(t, err, "active redeem marker within expectGrantsWindow remains until window expires")
+	assert.NoError(t, err, "active redeem marker within expectGrantsWindow remains during active session")
 
-	// A redeem record older than expectGrantsWindow is pruned on open.
+	// Once an enforcing coordinator's receipt already covers both SyncWrite and FileWrite,
+	// a subsequent engine open prunes access_redeem.json and skips ExpectGrants().
+	resumePendingAccessRedeem(d2.eng, time.Now())
+	_, err = os.Stat(accessRedeemPath(accountDir))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	// A redeem record older than expectGrantsWindow is also pruned on open.
 	expiredDir := t.TempDir()
 	now := time.Now()
 	recordAccessCodeRedeem(expiredDir, now.Add(-expectGrantsWindow))
 	resumePendingAccessRedeem(&engine{dir: expiredDir, sdk: d2.sdk}, now)
 	_, err = os.Stat(accessRedeemPath(expiredDir))
 	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	t.Run("canary non-enforcing coordinator", func(t *testing.T) {
+		dc0, _, canaryNode := startPlanTestServer(t)
+		canaryNode.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: false, RetryAfter: 21600})
+		canaryInviteSrv, _ := fakeInviteService(t, map[string]struct {
+			status int
+			body   string
+		}{
+			"CANARY-RESTART": {http.StatusAccepted, `{"status":"accepted","redemptionId":"r-canary"}`},
+		})
+
+		dc1 := newUnauthorizedDeps(t)
+		dc1.cfg.Network = config.Network{Nodeconf: dc0.cfg.Network.Nodeconf}
+		dc1.cfg.Access.RedeemUrl = canaryInviteSrv.URL
+		dc1.cfg.P2P.Enabled = &off
+		dc1.cfg.Index.Enabled = false
+		dc1.cfg.Mode = config.ModeManaged
+		dc1.controlToken = "tok"
+		ec1 := buildEcho(dc1)
+
+		rec := doJSONH(t, ec1, http.MethodPost, "/v1/auth", `{}`, tok)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var canaryAcc api.AuthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &canaryAcc))
+
+		require.Eventually(t, func() bool {
+			g := dc1.sdk.Account().Grants()
+			return g.Fetched && !g.Enforced && !g.PlanRequired
+		}, 5*time.Second, 20*time.Millisecond)
+
+		spRec := doJSON(t, ec1, http.MethodPost, "/v1/spaces", `{"name":"CanaryRestartSpace"}`)
+		require.Equal(t, http.StatusCreated, spRec.Code, spRec.Body.String())
+		var sp api.SpaceInfo
+		require.NoError(t, json.Unmarshal(spRec.Body.Bytes(), &sp))
+
+		require.Eventually(t, func() bool {
+			return !dc1.sdk.Account().CanWrite(space.GrantPermSyncWrite, sp.Id)
+		}, 10*time.Second, 50*time.Millisecond)
+		require.False(t, dc1.sdk.Account().Grants().Enforced)
+
+		rec = doJSON(t, ec1, http.MethodPost, "/v1/account/access-code", `{"code":"CANARY-RESTART"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		canaryDir := config.AccountDir(dc1.root, canaryAcc.AccountId)
+		_, err := os.Stat(accessRedeemPath(canaryDir))
+		require.NoError(t, err)
+		canaryPub := dc1.signKey.GetPublic()
+
+		rec = doJSONH(t, ec1, http.MethodDelete, "/v1/auth", "", tok)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+		canaryNow := uint64(time.Now().Unix())
+		canaryGrant, err := anyauth.IssueReceipt(canaryNode.netKey, anyauth.ReceiptParams{
+			Account:    canaryPub,
+			IssuedAt:   canaryNow,
+			ValidUntil: canaryNow + 3600,
+			Grants: []*authproto.Grant{{
+				Perms:      []authproto.Permission{authproto.Permission_SyncWrite, authproto.Permission_FileWrite},
+				ValidUntil: canaryNow + 3600,
+				Scope:      &authproto.Grant_AllSpaces{AllSpaces: true},
+			}},
+		})
+		require.NoError(t, err)
+		canaryCallsBefore := canaryNode.receiptCalls.Load()
+		canaryNode.queueReceipts(
+			&coordinatorproto.GetSyncReceiptResponse{Enforced: false, RetryAfter: 21600},
+			&coordinatorproto.GetSyncReceiptResponse{Enforced: false, RetryAfter: 21600},
+			&coordinatorproto.GetSyncReceiptResponse{Receipt: canaryGrant, Enforced: false},
+		)
+
+		dc2 := newUnauthorizedDeps(t)
+		dc2.root = dc1.root
+		dc2.cfg.DataDir = dc1.root
+		dc2.cfg.Network = config.Network{Nodeconf: dc0.cfg.Network.Nodeconf}
+		dc2.cfg.Access.RedeemUrl = canaryInviteSrv.URL
+		dc2.cfg.P2P.Enabled = &off
+		dc2.cfg.Index.Enabled = false
+		dc2.cfg.Mode = config.ModeManaged
+		dc2.controlToken = "tok"
+		ec2 := buildEcho(dc2)
+		t.Cleanup(func() {
+			dc2.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		})
+
+		rec = doJSONH(t, ec2, http.MethodPost, "/v1/auth", `{"mnemonic":`+strconv.Quote(canaryAcc.Mnemonic)+`}`, tok)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		// Marker must NOT be deleted when coordinator Enforced is false, and ExpectGrants() must poll.
+		_, err = os.Stat(accessRedeemPath(canaryDir))
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			return canaryNode.receiptCalls.Load() >= canaryCallsBefore+3 &&
+				dc2.sdk != nil &&
+				dc2.sdk.Account().CanWrite(space.GrantPermSyncWrite, sp.Id)
+		}, 35*time.Second, 50*time.Millisecond)
+	})
 }
 
 func TestManualSync_CanarySpaceDeniedWhileCoordinatorNotEnforcing(t *testing.T) {

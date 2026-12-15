@@ -15,6 +15,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
+	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
@@ -112,22 +113,14 @@ func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context, w *loginWait) erro
 	if aerr != nil {
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
 	}
-	var done chan struct{}
 	d.openMu.Lock()
-	if !w.eng.done.Load() {
-		done = make(chan struct{})
-		w.eng.spawn(func(context.Context) {
-			defer close(done)
-			recordAccessCodeRedeem(w.eng.dir, now)
-			if w.sdk != nil {
-				w.sdk.Account().ExpectGrants()
-			}
-		})
+	if !w.discarded.Load() {
+		recordAccessCodeRedeem(w.eng.dir, now)
+		if !w.eng.done.Load() && w.sdk != nil {
+			w.sdk.Account().ExpectGrants()
+		}
 	}
 	d.openMu.Unlock()
-	if done != nil {
-		<-done
-	}
 	return c.JSON(http.StatusOK, res)
 }
 
@@ -276,7 +269,8 @@ func readAccessCodeRedeem(dir string) (time.Time, bool) {
 }
 
 // resumePendingAccessRedeem restarts post-redeem grant polling when an
-// access code was redeemed within expectGrantsWindow.
+// access code was redeemed within expectGrantsWindow, unless an
+// enforcing coordinator's receipt already covers both write permissions.
 func resumePendingAccessRedeem(eng *engine, now time.Time) {
 	if eng == nil || eng.sdk == nil {
 		return
@@ -289,5 +283,12 @@ func resumePendingAccessRedeem(eng *engine, now time.Time) {
 		_ = os.Remove(accessRedeemPath(eng.dir))
 		return
 	}
-	eng.sdk.Account().ExpectGrants()
+	acc := eng.sdk.Account()
+	if acc.Grants().Enforced &&
+		acc.CanWrite(space.GrantPermSyncWrite, "") &&
+		acc.CanWrite(space.GrantPermFileWrite, "") {
+		_ = os.Remove(accessRedeemPath(eng.dir))
+		return
+	}
+	acc.ExpectGrants()
 }

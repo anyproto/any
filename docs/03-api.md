@@ -867,9 +867,10 @@ list has no such row and the tech space has completed its initial read
 (`state: "synced"` on `GET /v1/spaces/<techSpaceId>/sync-status`,
 § Sync status — or, on an ungranted account where
 `state: "plan_required"` appears as soon as a peer connects, before
-pulling, and never reaches `"synced"`, only after the tech space list
-has completed its initial read/pull via
-`POST /v1/spaces/<techSpaceId>/sync` or a non-zero `lastSyncedAt`,
+pulling, and never reaches `"synced"`, only after waiting for a pull
+attempt via `POST /v1/spaces/<techSpaceId>/sync` (`204`) or a non-zero
+`lastSyncedAt`; both are best-effort readiness hints rather than strict
+proof the full list arrived if peers failed or updates are still queued,
 never merely on entering `"plan_required"`), and keeps watching the
 list: a row from a device that was offline (or had not pushed without a
 sync plan) can still arrive.
@@ -941,9 +942,10 @@ by itself once the coordinator reports the space deleted.
 
 The delete of any other space the account is a member of returns `204`
 with no network round trip on the call path: a space of type
-`any.space`, an organization whose row shows the account as an admin, a
-writer or a reader, a child, a one-to-one space, a guest copy. On a
-`joining` row the call is a withdrawal of the join request (§ Invites).
+`any.space`, an organization whose live ACL (when loaded) or row shows
+the account as an admin, a writer or a reader, a child, a one-to-one
+space, a guest copy. On a `joining` row the call is a withdrawal of the
+join request (§ Invites).
 
 **`GET /v1/spaces` defaults to active spaces only.** The tech-space row
 is never physically removed — it stays in `Service.List` with
@@ -1321,7 +1323,7 @@ refuses what that list already shows, and names the parent in
 | deleted | `409 space.deleted` |
 | a join or an invite not accepted yet | `409 space.not_accepted` |
 | not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space | `409 space.parent_invalid` |
-| the row shows the account's role below writer: `ownRole` is `reader` | `403 space.parent_permission_denied` |
+| the parent's live ACL (when loaded) or row shows the account's role below writer: `reader` | `403 space.parent_permission_denied` |
 
 Nothing is created on any of them.
 
@@ -1329,9 +1331,11 @@ A parent whose row has no type yet is not judged here: the coordinator
 refuses a child of a space that is not an organization when the child
 is first pushed (`refusal: "parent_invalid"`).
 
-A row with no role yet is not judged either: `ownRole` reads `none`
-until this device has loaded the parent, and stays `none` on a device
-that does not store it. The coordinator checks the role when the child
+An unloaded parent whose row has no role yet is not judged either:
+`ownRole` reads `none` until this device has loaded the parent, and
+stays `none` on a device that does not store it (when the parent is
+loaded on this device, its live ACL role is consulted directly). The
+coordinator checks the role when the child
 is first pushed: the account must then be a writer, an admin or the
 owner of the parent, and the parent's owner below its child-spaces
 limit. Offer the action when the parent's `SpaceInfo.ownRole` is
@@ -1889,7 +1893,8 @@ their own; this is for on-demand convergence (a "sync now" button,
 tests). A single round exchanges heads with the node; for a
 writer→reader handoff, sync the writer first (push to the node) then
 the reader (pull back). For a plan-gated space (where sync-write grants
-currently disallow pushing), the round is pull-only and the call also
+currently disallow pushing), the round is pull-only against hosted sync
+nodes (direct LAN/P2P peers still sync both ways) and the call also
 triggers an asynchronous sync-receipt refresh (debounced to at most
 once per minute).
 

@@ -682,6 +682,9 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 		d.openMu.Unlock()
 		return errLoginNotDiscardable
 	}
+	if w := d.login.Load(); w != nil && w.eng == eng {
+		w.discarded.Store(true)
+	}
 	eng.done.Store(true)
 	d.openMu.Unlock()
 
@@ -708,9 +711,10 @@ type loginWait struct {
 	sdk *anysyncsdk.SDK
 	// eng is the waiting engine, for the deletion revert: its call runs
 	// as one of the engine's goroutines.
-	eng    *engine
-	sync   atomic.Pointer[api.LoginState]
-	opened atomic.Bool
+	eng       *engine
+	sync      atomic.Pointer[api.LoginState]
+	opened    atomic.Bool
+	discarded atomic.Bool
 }
 
 func newLoginWait(eng *engine) *loginWait {
