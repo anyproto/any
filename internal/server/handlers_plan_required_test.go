@@ -24,6 +24,7 @@ import (
 	"github.com/anyproto/any-sync/auth/authproto"
 	"github.com/anyproto/any-sync/commonspace/headsync"
 	"github.com/anyproto/any-sync/commonspace/object/accountdata"
+	"github.com/anyproto/any-sync/commonspace/object/acl/list/listtest"
 	"github.com/anyproto/any-sync/commonspace/object/keyvalue"
 	"github.com/anyproto/any-sync/commonspace/object/tree/treechangeproto"
 	"github.com/anyproto/any-sync/commonspace/spacesyncproto"
@@ -114,11 +115,41 @@ type planTreeUpdate struct {
 type planSyncServer struct {
 	spacesyncproto.DRPCSpaceSyncUnimplementedServer
 
-	auth   anyauth.AuthService
-	pool   pool.Pool
-	mu     sync.Mutex
-	spaces map[string]*spacesyncproto.SpacePayload
-	trees  map[string]map[string]*planTestTree
+	auth       anyauth.AuthService
+	pool       pool.Pool
+	netKey     crypto.PrivKey
+	mu         sync.Mutex
+	spaces     map[string]*spacesyncproto.SpacePayload
+	aclRecords map[string][]*consensusproto.RawRecordWithId
+	trees      map[string]map[string]*planTestTree
+}
+
+func (s *planSyncServer) spacesWithNonEmptyTrees() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for _, spaceTrees := range s.trees {
+		for objId, tr := range spaceTrees {
+			if len(tr.heads) > 0 && !(len(tr.heads) == 1 && tr.heads[0] == objId) {
+				count++
+				break
+			}
+		}
+	}
+	return count
+}
+
+func (s *planSyncServer) acceptRecord(rec *consensusproto.RawRecord) (*consensusproto.RawRecordWithId, error) {
+	identity, err := s.netKey.GetPublic().Marshall()
+	if err != nil {
+		return nil, err
+	}
+	rec.AcceptorIdentity = identity
+	rec.AcceptorSignature, err = s.netKey.Sign(rec.Payload)
+	if err != nil {
+		return nil, err
+	}
+	return listtest.WrapAclRecord(rec), nil
 }
 
 func (s *planSyncServer) upsertTree(u planTreeUpdate) bool {
@@ -131,28 +162,48 @@ func (s *planSyncServer) upsertTree(u planTreeUpdate) bool {
 		s.trees[u.spaceId] = map[string]*planTestTree{}
 	}
 	tr := s.trees[u.spaceId][u.objectId]
-	if tr == nil {
-		tr = &planTestTree{}
-		s.trees[u.spaceId][u.objectId] = tr
+	root := u.root
+	var existing []*treechangeproto.RawTreeChangeWithId
+	if tr != nil {
+		if tr.root != nil {
+			root = tr.root
+		}
+		existing = tr.changes
 	}
-	if tr.root == nil && u.root != nil {
-		tr.root = u.root
+	merged := slices.Clone(existing)
+	have := make(map[string]struct{}, len(existing)+len(u.changes)+1)
+	if root != nil {
+		have[root.Id] = struct{}{}
 	}
-	have := make(map[string]struct{}, len(tr.changes)+1)
-	if tr.root != nil {
-		have[tr.root.Id] = struct{}{}
-	}
-	for _, ch := range tr.changes {
+	for _, ch := range merged {
 		have[ch.Id] = struct{}{}
 	}
-	if tr.root != nil && len(tr.changes) == 0 {
-		tr.changes = append(tr.changes, tr.root)
+	if root != nil && len(merged) == 0 {
+		merged = append(merged, root)
 	}
 	for _, ch := range u.changes {
 		if ch != nil {
 			if _, ok := have[ch.Id]; !ok {
-				tr.changes = append(tr.changes, ch)
+				merged = append(merged, ch)
 				have[ch.Id] = struct{}{}
+			}
+		}
+	}
+	for _, ch := range merged {
+		if ch == nil || (root != nil && ch.Id == root.Id) {
+			continue
+		}
+		var raw treechangeproto.RawTreeChange
+		if err := raw.UnmarshalVT(ch.GetRawChange()); err != nil {
+			return false
+		}
+		var tc treechangeproto.TreeChange
+		if err := tc.UnmarshalVT(raw.GetPayload()); err != nil {
+			return false
+		}
+		for _, pid := range tc.GetTreeHeadIds() {
+			if _, ok := have[pid]; !ok {
+				return false
 			}
 		}
 	}
@@ -161,6 +212,12 @@ func (s *planSyncServer) upsertTree(u planTreeUpdate) bool {
 			return false
 		}
 	}
+	if tr == nil {
+		tr = &planTestTree{}
+		s.trees[u.spaceId][u.objectId] = tr
+	}
+	tr.root = root
+	tr.changes = merged
 	if len(u.heads) > 0 {
 		tr.heads = slices.Clone(u.heads)
 	}
@@ -220,7 +277,16 @@ func (s *planSyncServer) SpacePush(ctx context.Context, req *spacesyncproto.Spac
 	if s.spaces == nil {
 		s.spaces = map[string]*spacesyncproto.SpacePayload{}
 	}
+	if s.aclRecords == nil {
+		s.aclRecords = map[string][]*consensusproto.RawRecordWithId{}
+	}
 	s.spaces[spaceId] = req.GetPayload()
+	if len(s.aclRecords[spaceId]) == 0 && req.GetPayload().GetAclPayloadId() != "" {
+		s.aclRecords[spaceId] = []*consensusproto.RawRecordWithId{{
+			Id:      req.GetPayload().GetAclPayloadId(),
+			Payload: req.GetPayload().GetAclPayload(),
+		}}
+	}
 	s.mu.Unlock()
 	if settingsId := req.GetPayload().GetSpaceSettingsPayloadId(); settingsId != "" {
 		root := &treechangeproto.RawTreeChangeWithId{
@@ -263,6 +329,12 @@ func (s *planSyncServer) ObjectSyncStream(stream spacesyncproto.DRPCSpaceSync_Ob
 			continue
 		}
 		if !s.auth.IsAllow(ctx, anyauth.Action{SpaceId: msg.GetSpaceId(), Op: "ObjectSyncStream", Perm: authproto.Permission_SyncWrite}) {
+			_ = stream.Send(&spacesyncproto.ObjectSyncMessage{
+				WriteDenied: &spacesyncproto.WriteDenied{
+					SpaceId: msg.GetSpaceId(),
+					Perm:    authproto.Permission_SyncWrite,
+				},
+			})
 			continue
 		}
 		var tsm treechangeproto.TreeSyncMessage
@@ -332,6 +404,7 @@ func (s *planSyncServer) HeadSync(ctx context.Context, req *spacesyncproto.HeadS
 
 	s.mu.Lock()
 	payload := s.spaces[req.GetSpaceId()]
+	recs := slices.Clone(s.aclRecords[req.GetSpaceId()])
 	var elems []ldiff.Element
 	for objId, tr := range s.trees[req.GetSpaceId()] {
 		if len(tr.heads) == 0 || (len(tr.heads) == 1 && tr.heads[0] == objId) {
@@ -352,7 +425,12 @@ func (s *planSyncServer) HeadSync(ctx context.Context, req *spacesyncproto.HeadS
 	for _, el := range elems {
 		d.Set(el)
 	}
-	if aclId := payload.GetAclPayloadId(); aclId != "" {
+	if len(recs) > 0 {
+		d.Set(ldiff.Element{
+			Id:   recs[0].Id,
+			Head: hasher.HashId(recs[len(recs)-1].Id),
+		})
+	} else if aclId := payload.GetAclPayloadId(); aclId != "" {
 		d.Set(ldiff.Element{
 			Id:   aclId,
 			Head: hasher.HashId(aclId),
@@ -380,25 +458,50 @@ func (s *planSyncServer) AclAddRecord(ctx context.Context, req *spacesyncproto.A
 	if !s.auth.IsAllow(ctx, anyauth.Action{SpaceId: req.GetSpaceId(), Op: "AclAddRecord", Perm: authproto.Permission_SyncWrite}) {
 		return nil, anyauth.ErrGrantRequired
 	}
-	return &spacesyncproto.AclAddRecordResponse{RecordId: "rec-1"}, nil
+	var rawRec consensusproto.RawRecord
+	if err := rawRec.UnmarshalVT(req.GetPayload()); err != nil {
+		return nil, err
+	}
+	accepted, err := s.acceptRecord(&rawRec)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.aclRecords == nil {
+		s.aclRecords = map[string][]*consensusproto.RawRecordWithId{}
+	}
+	s.aclRecords[req.GetSpaceId()] = append(s.aclRecords[req.GetSpaceId()], accepted)
+	s.mu.Unlock()
+	return &spacesyncproto.AclAddRecordResponse{
+		RecordId: accepted.Id,
+		Payload:  accepted.Payload,
+	}, nil
 }
 
 func (s *planSyncServer) AclGetRecords(_ context.Context, req *spacesyncproto.AclGetRecordsRequest) (*spacesyncproto.AclGetRecordsResponse, error) {
 	s.mu.Lock()
-	payload := s.spaces[req.GetSpaceId()]
+	recs := slices.Clone(s.aclRecords[req.GetSpaceId()])
 	s.mu.Unlock()
-	if payload != nil && req.GetAclHead() == "" && payload.GetAclPayloadId() != "" {
-		rec := &consensusproto.RawRecordWithId{
-			Id:      payload.GetAclPayloadId(),
-			Payload: payload.GetAclPayload(),
+	start := 0
+	if head := req.GetAclHead(); head != "" {
+		idx := slices.IndexFunc(recs, func(r *consensusproto.RawRecordWithId) bool {
+			return r.Id == head
+		})
+		if idx < 0 {
+			start = len(recs)
+		} else {
+			start = idx + 1
 		}
-		raw, err := rec.MarshalVT()
+	}
+	out := make([][]byte, 0, len(recs)-start)
+	for _, r := range recs[start:] {
+		raw, err := r.MarshalVT()
 		if err != nil {
 			return nil, err
 		}
-		return &spacesyncproto.AclGetRecordsResponse{Records: [][]byte{raw}}, nil
+		out = append(out, raw)
 	}
-	return &spacesyncproto.AclGetRecordsResponse{}, nil
+	return &spacesyncproto.AclGetRecordsResponse{Records: out}, nil
 }
 
 type planTestNode struct {
@@ -427,10 +530,12 @@ func (n *planTestNode) Init(a *app.App) error {
 		return err
 	}
 	n.syncSrv = &planSyncServer{
-		auth:   n.auth,
-		pool:   pl,
-		spaces: map[string]*spacesyncproto.SpacePayload{},
-		trees:  map[string]map[string]*planTestTree{},
+		auth:       n.auth,
+		pool:       pl,
+		netKey:     n.netKey,
+		spaces:     map[string]*spacesyncproto.SpacePayload{},
+		aclRecords: map[string][]*consensusproto.RawRecordWithId{},
+		trees:      map[string]map[string]*planTestTree{},
 	}
 	return spacesyncproto.DRPCRegisterSpaceSync(srv, n.syncSrv)
 }
@@ -1005,9 +1110,16 @@ func TestLogin_CompletesWithoutPlanWhenTechSpaceOnNode(t *testing.T) {
 		return d1.sdk.Account().CanWrite(space.GrantPermSyncWrite, "")
 	}, 5*time.Second, 20*time.Millisecond)
 
-	// Push d1's tech space to planSyncServer, then clear grants back to ungranted enforced mode.
+	// Create a space on d1, push d1's tech space and space trees to planSyncServer,
+	// then clear grants back to ungranted enforced mode.
+	createRec := doJSON(t, e1, http.MethodPost, "/v1/spaces", `{"name":"Restored Without Plan"}`)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var createdSpace api.SpaceInfo
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &createdSpace))
+
 	require.Eventually(t, func() bool {
-		return d1.sdk.Spaces().SyncSpaceList(context.Background()) == nil
+		_ = d1.sdk.Spaces().SyncSpaceList(context.Background())
+		return node.syncSrv.spacesWithNonEmptyTrees() >= 2
 	}, 5*time.Second, 50*time.Millisecond)
 
 	node.setReceipt(&coordinatorproto.GetSyncReceiptResponse{Enforced: true, RetryAfter: 60})
@@ -1027,6 +1139,14 @@ func TestLogin_CompletesWithoutPlanWhenTechSpaceOnNode(t *testing.T) {
 		return st.Authorized && st.AccountId == created.AccountId
 	}, 15*time.Second, 50*time.Millisecond)
 	assert.True(t, d2.sdk.Account().Grants().PlanRequired)
+
+	listRec := doJSON(t, e2, http.MethodGet, "/v1/spaces", "")
+	require.Equal(t, http.StatusOK, listRec.Code, listRec.Body.String())
+	var listed api.SpaceListResponse
+	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &listed))
+	assert.True(t, slices.ContainsFunc(listed.Spaces, func(sp api.SpaceInfo) bool {
+		return sp.Id == createdSpace.Id
+	}), "restored device must project device 1's space list without a grant")
 }
 
 // TestLogin_SurfacesPlanRequired verifies that a pending login waiting for
