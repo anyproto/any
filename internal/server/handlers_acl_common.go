@@ -123,6 +123,9 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
+	if errors.Is(err, space.ErrPlanRequired) {
+		return planRequiredError(c, details)
+	}
 	if errors.Is(err, space.ErrNotFound) {
 		return writeError(c, http.StatusNotFound, "members.not_found", err.Error(), details)
 	}

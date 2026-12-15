@@ -100,7 +100,7 @@ The parent is an organization of the account's own list, and the call refuses wh
 | 409 | `space.deleted` | the parent is deleted |
 | 409 | `space.not_accepted` | a join or an invite to the parent is not accepted yet |
 | 409 | `space.parent_invalid` | the parent is not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space |
-| 403 | `space.parent_permission_denied` | the row of the parent shows the account's role below writer: `ownRole` is `reader` |
+| 403 | `space.parent_permission_denied` | the parent's live ACL (when loaded) or row shows the account's role below writer: `reader` |
 
 Nothing is created on any of them.
 
@@ -110,7 +110,7 @@ Nothing is created on any of them.
 
 A parent whose row has no `type` yet, a joined space this account has opened on no device, is not judged by the create: the coordinator refuses the child when it is first pushed, with `refusal: "parent_invalid"`.
 
-A row with no role yet is not judged either: `ownRole` reads `none` until this device has loaded the parent. The coordinator checks the role when the child is first pushed. Read the role from the parent's `SpaceInfo.ownRole` and offer the action to a `writer`, an `admin` or the `owner`.
+An unloaded parent whose row has no role yet is not judged either: `ownRole` reads `none` until this device has loaded the parent (when the parent is loaded, its live ACL role is consulted directly). The coordinator checks the role when the child is first pushed. Read the role from the parent's `SpaceInfo.ownRole` (or its live members list when loaded) and offer the action to a `writer`, an `admin` or the `owner`.
 
 ## A refused child
 
@@ -139,6 +139,7 @@ any space retry-push $CHILD
 | `204` | accepted: `refusal` is cleared and the space is pushed to the nodes in the background |
 | `403 space.parent_permission_denied`, `409 space.child_limit_reached`, `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid` | refused again; `refusal` names that check |
 | `409 acl.limit_reached` | refused again for the account's limit of spaces; `refusal` reads `space_limit_reached`, and the message names that limit |
+| `409 account.plan_required` | a sync plan is required to write to the network; `refusal` is unchanged |
 | `409 account.deletion_pending`, `409 account.deleted` | the coordinator accepts no space of the account, and `refusal` is unchanged. `account.deletion_pending` when the [deletion state](../auth/accounts.html#deleting-the-account-from-the-network) this device keeps reads pending: revert the deletion, then call again. `account.deleted` otherwise: the account is deleted, or the device has not read a pending deletion yet, which it does every five minutes |
 | `409 space.parent_not_available` with `refusal` unchanged | the parent is the account's own, or one this device does not store, and no node holds it yet: the nodes answered that they do not hold it; the coordinator was not asked, and the server asks when one does |
 | `503 network.unreachable` | the coordinator could not be reached, or a node was out of reach or gave no answer about such a parent; nothing changed |
@@ -262,6 +263,7 @@ An account added with [`POST …/acl/add`](acl.html) is an `active` member in th
 | Status | Code | When |
 |--------|------|------|
 | 503 | `network.unreachable` | no node or coordinator could be reached; nothing changed |
+| 409 | `account.plan_required` | a sync plan is required to write to the network (`acl/remove`, `acl/ownership`) |
 | 403 | `space.parent_permission_denied` | the network does not accept the call from this account (the table above), or an admin of the parent removes an account that is an admin or the owner of the parent |
 | 409 | `acl.not_parent_member` | the new owner is no member of the parent |
 | 404 | `members.not_found` | an identity is no member of the child: one of the removed, or the new owner |
@@ -358,7 +360,7 @@ The delete of an organization the account owns, or whose owner this device does 
 {"error": {"code": "network.unreachable", "message": "the coordinator gave no answer that settles the delete: nothing is written on this device, and the deletion can be pending on the network; repeat the call", "details": {"spaceId": "bafyrei…"}}}
 ```
 
-On `409 space.has_children` nothing is changed, local or remote: make the call again once the children are gone. On `503 network.unreachable` nothing is written on this device: the row and the local copy stay. The deletion can be pending on the network all the same, when the coordinator took the delete and its answer was lost. Nothing repeats the call: repeat it. The next `204` means the delete is done: the coordinator took it, or answered that the space is in deletion already. Another `503 network.unreachable` means it still gave no answer. A delete the coordinator took that is not repeated completes by itself once the coordinator reports the space deleted. An organization whose row shows the account as an admin, a writer or a reader is deleted like any [space](../database/spaces.html) the account does not own, with no network: it is removed from the account alone.
+On `409 space.has_children` nothing is changed, local or remote: make the call again once the children are gone. On `503 network.unreachable` nothing is written on this device: the row and the local copy stay. The deletion can be pending on the network all the same, when the coordinator took the delete and its answer was lost. Nothing repeats the call: repeat it. The next `204` means the delete is done: the coordinator took it, or answered that the space is in deletion already. Another `503 network.unreachable` means it still gave no answer. A delete the coordinator took that is not repeated completes by itself once the coordinator reports the space deleted. An organization whose live ACL (when loaded) or row shows the account as an admin, a writer or a reader is deleted like any [space](../database/spaces.html) the account does not own, with no network: it is removed from the account alone.
 
 A refused delete changes nothing on the network: the parent stays an active space there. Only an account that is a writer or above in the parent and holds it as an active space creates children under it, and each new child is one more the delete waits for.
 

@@ -267,7 +267,8 @@ restart.
   from a sync node or from another device of the account reached
   directly. Until then `GET /v1/auth` reads `authorized: false` with a
   `login` object, and every guarded route but
-  `DELETE /v1/account/deletion` (§ Account → Deletion) answers
+  `DELETE /v1/account/deletion` (§ Account → Deletion) and
+  `POST /v1/account/access-code` (§ Account → Access codes) answers
   `503 auth.login_pending`. Nothing runs against the unsynced account:
   no device registration, no push subscription, no indexing. The call
   itself returns at once; follow the wait with `GET /v1/auth?wait=<revision>`
@@ -281,10 +282,16 @@ restart.
   So does `accountId`. The exception is an account whose own login has
   not seen its first sync yet: it keeps waiting, however it is opened.
 
-So a client shows "waiting for sync" for a login, never an empty app.
-A phrase for an account that exists nowhere yet is a login too: with a
-network it opens once a sync node has acknowledged the new account;
-create accounts with `{}`.
+So a client shows "waiting for sync" while a login waits, rather than
+opening before the first sync.
+When the account's tech space already exists on a sync node, a phrase
+login syncs it and opens even without a sync plan. Without a grant, a
+phrase login whose tech space is absent on sync nodes (an account never
+pushed to sync nodes, or a phrase for an account that exists nowhere
+yet) waits in `login.sync: "plan_required"` until a direct P2P peer
+syncs it, an access code is redeemed via `POST /v1/account/access-code`
+(which opens with whatever spaces the network/account holds), or
+`DELETE /v1/auth/login` cancels; create new accounts with `{}`.
 
 **Ownership gates the verbs.** On a managed server (`02-server.md`
 § Modes) every `POST` and `DELETE /v1/auth` requires the
@@ -311,7 +318,7 @@ a managed one allows.
 // GET /v1/auth while a login waits for its first sync
 { "revision": "…", "authorized": false,
   "login": { "accountId": "A8g1…",
-             "sync": "offline",                // the tech space: offline | syncing | synced | unknown | error
+             "sync": "offline",                // the tech space: offline | plan_required | syncing | synced | unknown | error
              "networkPeers": 0,                // sync nodes connected
              "localPeers": 0,                  // devices of the account on the local network
              "globalPeers": 0 },               // devices of the account over the internet
@@ -445,8 +452,9 @@ holds the dir) ends the login and leaves a dir that still reads as a
 waiting login, never as an open account.
 
 Errors: `503 auth.login_pending` (on every guarded route but
-`DELETE /v1/account/deletion` while a login waits for the account's
-first sync; `GET /v1/auth` reports the wait),
+`DELETE /v1/account/deletion` and `POST /v1/account/access-code` while
+a login waits for the account's first sync; `GET /v1/auth` reports the
+wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
 `400 request.invalid_field` (mnemonic+accountId together, index
 without mnemonic, `replace` without a credential, `accountId` on a
@@ -519,7 +527,11 @@ account's deletion state on the network (**Deletion** below).
 The SDK persists the bytes to the local tech-space and pushes them to
 identityRepo, so the new profile becomes visible in every space the
 caller is a member of without further per-space writes (read it back
-via `GET /v1/spaces/:id/members/me`). At least one of `name` /
+via `GET /v1/spaces/:id/members/me`). Identity-repo profile writes are
+ungated and publish immediately even without a sync plan; if a node
+refuses the push for lack of a grant, the local write still succeeds
+(`204`) and the SDK republishes the profile once a sync grant is
+acquired. At least one of `name` /
 `description` must be set; an all-empty body returns
 `400 request.missing_field`. The body replaces both fields (an absent
 one is cleared). `iconCid` is read-only on this route
@@ -572,10 +584,15 @@ the invite service configured as `access.redeemUrl` (docs/05-config.md;
 the production service by default on the embedded production network);
 the key never leaves the server and the client never talks to that
 service. `200 {"status": "accepted", "redemptionId": "…"}` means the
-limits grant is on its way; `"already_redeemed"` means this account
-redeemed a code before (nothing consumed). Refusals are relayed as
-`access.*` errors (docs/06-errors.md) with the service's own code in
-`details.code`; `409 access.disabled` when no `redeemUrl` is configured.
+limits grant is on its way (and prompts the SDK to poll for the new
+sync-grant receipt; the route also answers while a login waits for its
+first sync); `"already_redeemed"` means this account redeemed a code
+before (nothing consumed). Refusals are relayed as `access.*` errors
+(docs/06-errors.md) with the service's own code in `details.code`;
+`409 access.disabled` when no `redeemUrl` is configured;
+`503 server.unavailable` if a waiting login is cancelled before the invite
+service is called (if cancelled while the service call is in flight, the
+service's `200` answer is still returned without starting grant polling).
 
 > **Profiles are encrypted.** The bytes pushed to identityRepo are
 > encrypted with an account-derived key that is shared with a contact
@@ -846,10 +863,17 @@ account's derived space (below). On a later start the list is what the
 device held when it stopped: the account opens without waiting for the
 network, and a row another device created meanwhile arrives with the
 tech space's next sync. So a client offers the create only while the
-list has no such row and the tech space reads `state: "synced"`
-(`GET /v1/spaces/<techSpaceId>/sync-status`, § Sync status), and keeps
-watching the list: a row from a device that was offline can still
-arrive.
+list has no such row and the tech space has completed its initial read
+(`state: "synced"` on `GET /v1/spaces/<techSpaceId>/sync-status`,
+§ Sync status — or, on an ungranted account where
+`state: "plan_required"` appears as soon as a peer connects, before
+pulling, and never reaches `"synced"`, only after waiting for a pull
+attempt via `POST /v1/spaces/<techSpaceId>/sync` (`204`) or a non-zero
+`lastSyncedAt`; both are best-effort readiness hints rather than strict
+proof the full list arrived if peers failed or updates are still queued,
+never merely on entering `"plan_required"`), and keeps watching the
+list: a row from a device that was offline (or had not pushed without a
+sync plan) can still arrive.
 
 An account that set up its agent space as the derived `bao` space keeps
 it (§ Derived spaces). The server writes the value on that space's row
@@ -918,9 +942,10 @@ by itself once the coordinator reports the space deleted.
 
 The delete of any other space the account is a member of returns `204`
 with no network round trip on the call path: a space of type
-`any.space`, an organization whose row shows the account as an admin, a
-writer or a reader, a child, a one-to-one space, a guest copy. On a
-`joining` row the call is a withdrawal of the join request (§ Invites).
+`any.space`, an organization whose live ACL (when loaded) or row shows
+the account as an admin, a writer or a reader, a child, a one-to-one
+space, a guest copy. On a `joining` row the call is a withdrawal of the
+join request (§ Invites).
 
 **`GET /v1/spaces` defaults to active spaces only.** The tech-space row
 is never physically removed — it stays in `Service.List` with
@@ -1298,7 +1323,7 @@ refuses what that list already shows, and names the parent in
 | deleted | `409 space.deleted` |
 | a join or an invite not accepted yet | `409 space.not_accepted` |
 | not an organization: a space of type `any.space` or of any other type, a child, a derived space, a one-to-one space, the tech space | `409 space.parent_invalid` |
-| the row shows the account's role below writer: `ownRole` is `reader` | `403 space.parent_permission_denied` |
+| the parent's live ACL (when loaded) or row shows the account's role below writer: `reader` | `403 space.parent_permission_denied` |
 
 Nothing is created on any of them.
 
@@ -1306,9 +1331,11 @@ A parent whose row has no type yet is not judged here: the coordinator
 refuses a child of a space that is not an organization when the child
 is first pushed (`refusal: "parent_invalid"`).
 
-A row with no role yet is not judged either: `ownRole` reads `none`
-until this device has loaded the parent, and stays `none` on a device
-that does not store it. The coordinator checks the role when the child
+An unloaded parent whose row has no role yet is not judged either:
+`ownRole` reads `none` until this device has loaded the parent, and
+stays `none` on a device that does not store it (when the parent is
+loaded on this device, its live ACL role is consulted directly). The
+coordinator checks the role when the child
 is first pushed: the account must then be a writer, an admin or the
 owner of the parent, and the parent's owner below its child-spaces
 limit. Offer the action when the parent's `SpaceInfo.ownRole` is
@@ -1377,6 +1404,7 @@ coordinator's answer is on the row before the reply:
 | `204` | Accepted. `refusal` is cleared and the space is pushed to the nodes in the background. |
 | `409 space.parent_not_available`, `409 space.parent_deleted`, `409 space.parent_invalid`, `403 space.parent_permission_denied`, `409 space.child_limit_reached` | Refused again. `refusal` names that check. |
 | `409 acl.limit_reached` | Refused again for the account's limit of spaces: `refusal` reads `space_limit_reached`. The code is the one of the plan limits (§ ACL operations); the message names this limit. |
+| `409 account.plan_required` | A sync plan is required to write to the network; `refusal` is unchanged. |
 | `409 account.deletion_pending`, `409 account.deleted` | The coordinator accepts no space of the account (§ Account → Deletion), and `refusal` is unchanged. `account.deletion_pending` when the deletion state this device keeps (`GET /v1/account`) reads pending: revert the deletion, then call again. `account.deleted` otherwise: the account is deleted, or the device has not read a pending deletion yet, which it does every five minutes. |
 | `409 space.parent_not_available` with `refusal` unchanged | The parent is the account's own, or one this device does not store, and no node holds it yet: the call asked the nodes for it, and they answered that they do not hold it. The coordinator was not asked; the server asks when one does. |
 | `503 network.unreachable` | The coordinator could not be reached, or a node was out of reach or gave no answer about such a parent: a node that does not answer in its time, a request that is dropped. Nothing changed. A call whose own request ends first is `503 server.unavailable`. |
@@ -1390,7 +1418,10 @@ A refused child is shared with nobody: no node holds it. On it
 the recorded refusal, the one `retry-push` answers, on every device of
 the account (the refusal is on the synced row; a device that does not
 store the child asks the nodes for it first, and with no node in reach
-it answers only when the request ends):
+it answers only when the request ends; on a device that stores the
+child, without a write plan the owner's call returns
+`409 account.plan_required` first, before shareability and refusal
+checks):
 `409 space.parent_not_available`, `409 space.parent_deleted`,
 `409 space.parent_invalid`, `403 space.parent_permission_denied`,
 `409 space.child_limit_reached`, or `409 acl.limit_reached` for
@@ -1502,6 +1533,7 @@ is removed.
 | Error | Meaning |
 |-------|---------|
 | `503 network.unreachable` | No node or coordinator could be reached. Nothing changed. |
+| `409 account.plan_required` | A sync plan is required to write to the network (`acl/remove`, `acl/ownership`). |
 | `403 space.parent_permission_denied` | The network does not accept the call from this account (the table above), or an admin of the parent removes an account that is an admin or the owner of the parent. |
 | `409 acl.not_parent_member` | The new owner is no member of the parent. |
 | `404 members.not_found` | An identity is no member of the child: one of the removed, or the new owner. |
@@ -1860,7 +1892,11 @@ then returns `204`. Periodic and reactive sync keep a space current on
 their own; this is for on-demand convergence (a "sync now" button,
 tests). A single round exchanges heads with the node; for a
 writer→reader handoff, sync the writer first (push to the node) then
-the reader (pull back).
+the reader (pull back). For a plan-gated space (where sync-write grants
+currently disallow pushing), the round is pull-only against hosted sync
+nodes (direct LAN/P2P peers still sync both ways) and the call also
+triggers an asynchronous sync-receipt refresh (debounced to at most
+once per minute).
 
 #### POST /v1/spaces/:spaceId/search — local search index
 
@@ -5150,9 +5186,9 @@ Shapes: `FileInfo` is `{fileId, objectId, rootCid?, size, inline,
 durable, cached, name?, mime?, variant?, variantOf?}` (list:
 `{files: [FileInfo]}`); status is `{fileId, objectId, state, cached,
 attempts?, lastErr?}` with `state` one of `durable` / `inflight` /
-`limited` (also the payload of the `status` frames on
-`…/files/subscribe`); stats is `{total, durable, inflight, limited}`;
-`GET /v1/files/cache` is `{size}`.
+`limited` / `plan_required` (also the payload of the `status` frames on
+`…/files/subscribe`); stats is `{total, durable, inflight, limited,
+planRequired}`; `GET /v1/files/cache` is `{size}`.
 
 Errors use the `file.*` namespace (`docs/06-errors.md`): unknown
 fileId/objectId → `404 file.not_found`, offload of the only copy →
@@ -5374,7 +5410,11 @@ by `space.EncodeInvite`. Minted invites are request-to-join: a listed
 invite's `permission` is `"none"` — the role is chosen by the owner at
 `/acl/accept`, not carried by the invite. A space holds one such invite
 at a time: a mint while it exists is `409 invite.duplicate` and
-replaces nothing. Revoke the invite (`DELETE …/invites/:recordId`, or
+replaces nothing (without a write plan, `409 account.plan_required`
+precedes `invite.duplicate` for the space owner because shareability is
+checked first, whereas an admin minting on an already-shareable space
+hits `409 invite.duplicate` first).
+Revoke the invite (`DELETE …/invites/:recordId`, or
 `DELETE …/invites`) to mint another. The check reads this device's copy
 of the ACL: a mint fails when another invite reaches the ACL while it
 runs, or has not reached this device yet, and is safe to repeat. Once
@@ -5634,9 +5674,11 @@ account, a joiner or a new owner that is not a member of the parent. In
 an organization and in a child space `add`, `permissions` and `accept`
 answer `409 acl.no_guest_role` when they name the `guest` role, for the
 whole batch. Every ACL write — these routes, the invite and
-guest-key writes, and `POST /v1/spaces/join` with a member invite —
-answers `409 acl.space_deleted` while the network holds the space as
-deleted or in pending deletion (§ Account → Deletion).
+guest-key writes, `POST /v1/spaces/join` with a member invite, and
+`DELETE /v1/spaces/:spaceId` on a `joining` row — answers
+`409 account.plan_required` when a sync plan is required to write to the
+network, and `409 acl.space_deleted` while the network holds the space
+as deleted or in pending deletion (§ Account → Deletion).
 
 `cancel-join` is the one ACL op that never resolves the space: a
 pending join is never materialized, so the server posts the withdrawal
@@ -5696,6 +5738,7 @@ The two GETs are cheap; safe to call on a render tick. A space's
 
 - `error` — the network refuses this client's protocol version;
 - `offline` — no responsible node and no direct peer is connected;
+- `plan_required` — network writes require a sync plan the account lacks;
 - `syncing` — at least one object has heads no node or direct peer
   has confirmed;
 - `synced` — a responsible node or a direct peer confirmed this

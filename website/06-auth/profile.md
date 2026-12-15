@@ -41,7 +41,7 @@ curl -s -X PUT http://127.0.0.1:2046/v1/account/metadata \
 any account set-metadata --name "Alice" [--description "..."]
 ```
 
-At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of. Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
+At least one of `name` / `description` must be set; an all-empty body returns `400 request.missing_field`, and the body replaces both fields. The SDK persists the bytes to the local tech space and pushes them to the identity repository, so the new profile reaches every space you are a member of (identity-repository profile writes are ungated and publish immediately even without a sync plan; if refused for lack of a grant, the change still saves locally right away and republishes once a sync grant arrives). Read it back from a space's roster with `GET /v1/spaces/:id/members/me`.
 
 `iconCid` is read-only on this route (`400 request.invalid_field`): the avatar is an image you upload, below. A name update keeps the avatar you have.
 
@@ -61,7 +61,7 @@ any account delete-icon              # DELETE /v1/account/icon
 
 The reply's `iconCid` is the image's content address — what every directory row and members row shows for you once your profile resolves there, and what a client keys its avatar cache on: a new image is a new cid. `GET /v1/account/icon` streams the bytes back (`Range` supported; `404 account.icon_not_found` when none is set; `409 file.not_available` on another device of yours that has synced the profile but not yet the avatar's file row or its bytes).
 
-The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
+The image is stored as a file in your account's tech space, encrypted with its own key, and published to contacts only once its network backup is confirmed — a contact never holds a reference it cannot fetch. Until then (including while the account lacks a sync plan and the backup waits in `plan_required`) contacts see no avatar, so replacing one shows as a short gap rather than the old picture. The key is sealed inside your profile, so exactly the people who can read your name can see your picture; the sync nodes and the object store hold ciphertext.
 
 ## Who can see it
 
@@ -91,7 +91,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/account/access-code -H 'Content-Type: a
 any account redeem K7QX-4MDP-…
 ```
 
-`status` is `accepted` (the limits grant is on its way) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed.
+`status` is `accepted` (the limits grant is on its way, and the SDK begins polling for the new sync-grant receipt) or `already_redeemed` (this account redeemed a code before; nothing is consumed). The code is compared upper-cased with whitespace removed. The route is also served while a login waits for its first sync (`GET /v1/auth` reporting `login.sync: "plan_required"`), so an account can activate a sync plan before its initial sync completes.
 
 | Status | Code | When |
 |--------|------|------|
@@ -101,7 +101,9 @@ any account redeem K7QX-4MDP-…
 | 400 | `access.request_rejected` | the service refused the request (`details.code`) |
 | 401 | `access.signature_rejected` | the service could not verify the account's signature |
 | 429 | `access.rate_limited` | the service is throttling this client |
+| 500 | `internal` | account key unavailable or request encoding failed |
 | 502 | `access.unavailable` | the service is unreachable or answered unexpectedly |
+| 503 | `server.unavailable` | a waiting login was cancelled before the invite service was called |
 
 ## Reading the account's limits
 

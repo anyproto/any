@@ -1892,6 +1892,9 @@ const docTemplate = `{
                     "limited": {
                         "type": "integer"
                     },
+                    "planRequired": {
+                        "type": "integer"
+                    },
                     "total": {
                         "type": "integer"
                     }
@@ -1917,6 +1920,12 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "state": {
+                        "enum": [
+                            "durable",
+                            "inflight",
+                            "limited",
+                            "plan_required"
+                        ],
                         "type": "string"
                     }
                 },
@@ -2806,6 +2815,7 @@ const docTemplate = `{
                         "enum": [
                             "unknown",
                             "offline",
+                            "plan_required",
                             "syncing",
                             "synced",
                             "error"
@@ -4410,6 +4420,14 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "state": {
+                        "enum": [
+                            "unknown",
+                            "offline",
+                            "plan_required",
+                            "syncing",
+                            "synced",
+                            "error"
+                        ],
                         "type": "string"
                     },
                     "synced": {
@@ -4827,6 +4845,16 @@ const docTemplate = `{
                         },
                         "description": "Too Many Requests"
                     },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    },
                     "502": {
                         "content": {
                             "application/json": {
@@ -4836,6 +4864,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Gateway"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
                     }
                 },
                 "summary": "Redeem an alpha invite code",
@@ -5827,7 +5865,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
+                        "description": "account.plan_required — a sync plan is required to write to the network; space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; acl.not_parent_member — the new owner is no member of the parent; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
                     },
                     "503": {
                         "content": {
@@ -5915,7 +5953,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
+                        "description": "account.plan_required — a sync plan is required to write to the network; space.not_child — the account's space list shows the space has no parent; space.deleted — the coordinator holds the space as deleted or in deletion; space.parent_not_available — the ACL of the child's parent is not on the network yet; space.parent_deleted — the child's parent is deleted or in deletion"
                     },
                     "503": {
                         "content": {
@@ -8406,7 +8444,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.parent_permission_denied — the row of the parent shows the account's role below writer; nothing is created"
+                        "description": "space.parent_permission_denied — the parent's live ACL (when loaded) or row shows the account's role below writer; nothing is created"
                     },
                     "404": {
                         "content": {
@@ -8506,7 +8544,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.limit_reached — the plan of the space's owner allows at most one reader and one writer, and the join posts a new request: the network refuses it, and no row is written; a join whose request stands on the ACL already posts nothing and answers 202 (member token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
+                        "description": "account.plan_required — a sync plan is required to write to the network (member token); space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.limit_reached — the plan of the space's owner allows at most one reader and one writer, and the join posts a new request: the network refuses it, and no row is written; a join whose request stands on the ACL already posts nothing and answers 202 (member token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
                     },
                     "410": {
                         "content": {
@@ -8792,7 +8830,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+                        "description": "account.plan_required — withdrawing a pending join requires a sync plan; acl.space_deleted — withdrawing a pending join while the network holds the space as deleted or in pending deletion; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
                     },
                     "500": {
                         "content": {
@@ -8987,7 +9025,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
                     },
                     "500": {
                         "content": {
@@ -9072,7 +9110,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.already_member — an account of the batch holds a role in the space in this device's copy of the ACL, and nobody of the batch is added; acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached); space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion",
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.already_member — an account of the batch holds a role in the space in this device's copy of the ACL, and nobody of the batch is added; acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached); space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
@@ -9145,7 +9183,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.join_not_pending"
+                        "description": "account.plan_required — a sync plan is required to write to the network; space.join_not_pending"
                     },
                     "500": {
                         "content": {
@@ -9220,6 +9258,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
                     },
                     "500": {
                         "content": {
@@ -9303,7 +9351,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion"
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion"
                     },
                     "500": {
                         "content": {
@@ -9387,7 +9435,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.no_guest_role — a change to guest in an organization or one of its child spaces, and no change of the batch is made"
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.no_guest_role — a change to guest in an organization or one of its child spaces, and no change of the batch is made"
                     },
                     "500": {
                         "content": {
@@ -9463,6 +9511,16 @@ const docTemplate = `{
                         },
                         "description": "members.not_found — an identity the ACL holds no account of"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -9497,6 +9555,16 @@ const docTemplate = `{
                     "204": {
                         "description": "No Content"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -9530,6 +9598,16 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
                     },
                     "500": {
                         "content": {
@@ -12056,7 +12134,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
                     },
                     "500": {
                         "content": {
@@ -12116,7 +12194,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again",
+                        "description": "account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
@@ -12295,6 +12373,16 @@ const docTemplate = `{
                     "204": {
                         "description": "No Content"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -12392,7 +12480,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit, or allows at most one reader and one writer, which admits no invite; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)",
+                        "description": "account.plan_required — a sync plan is required to write to the network; invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit, or allows at most one reader and one writer, which admits no invite; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)",
                         "headers": {
                             "Retry-After": {
                                 "description": "With space.not_pushed: 30, the seconds between two tries of the first push",
@@ -12464,6 +12552,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "account.plan_required — a sync plan is required to write to the network"
                     },
                     "500": {
                         "content": {
@@ -16223,7 +16321,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.parent_not_available with the refusal unchanged — the nodes answered that they do not hold the child's parent, and the coordinator was not asked; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
+                        "description": "account.plan_required — a sync plan is required to write to the network, and the refusal on the row is unchanged; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — refused again; space.parent_not_available with the refusal unchanged — the nodes answered that they do not hold the child's parent, and the coordinator was not asked; acl.limit_reached — refused again: the account is at the network's limit of spaces for one account (refusal space_limit_reached); account.deletion_pending, account.deleted — the coordinator accepts no space of the account, and the refusal on the row is unchanged: account.deletion_pending when the deletion state this device keeps reads pending, account.deleted otherwise, for a deleted account or a pending deletion the device has not read yet; space.not_child — the account's space list shows the space has no parent; space.not_stored — this device holds no copy of the space; space.deleted; space.not_accepted"
                     },
                     "503": {
                         "content": {

@@ -21,7 +21,7 @@ Every membership change is a signed record appended to the space's access-contro
 | POST | `/v1/spaces/:spaceId/acl/cancel-join` | withdraw your own pending join request |
 | POST | `/v1/spaces/:spaceId/acl/stop-sharing` | drop everyone and rotate the key |
 
-Every successful operation returns `204 No Content`. `self-remove`, `cancel-join` and `stop-sharing` take no body. Unknown permission strings return `400 request.schema`.
+Every successful operation returns `204 No Content`. `self-remove`, `cancel-join` and `stop-sharing` take no body. Unknown permission strings return `400 request.schema`. When the network requires a sync plan the account lacks, every ACL write answers `409 account.plan_required`.
 
 ## Accepting a join request
 

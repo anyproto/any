@@ -295,8 +295,9 @@ data: { "reason": "server_shutdown" }
 
 `event: status` body shapes match the GET responses on
 `/v1/spaces/:id/sync-status` and `/v1/spaces/:id/sync-status/objects/:id`
-respectively — `state` is one of `unknown` / `offline` / `syncing` /
-`synced` / `error`.
+respectively — `state` is one of `unknown` / `offline` /
+`plan_required` / `syncing` / `synced` / `error` (`plan_required` on
+space status only).
 
 The per-stream forwarder uses a 16-deep buffered channel; overflow
 drops the event and bumps a counter, surfaced as `lagged` (`total` =
@@ -403,7 +404,7 @@ data: {}
 
 event: status
 data: { "fileId": "…", "objectId": "…",
-        "state": "durable" | "inflight" | "limited",
+        "state": "durable" | "inflight" | "limited" | "plan_required",
         "cached": true,
         "attempts": 2, "lastErr": "…" }   // attempts/lastErr only while work is pending
 

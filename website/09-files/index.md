@@ -53,7 +53,7 @@ CLI: the `any file …` group mirrors every endpoint (`attach`, `list`, `get`, `
 <div class="cards">
 <a href="uploading.html"><strong>Uploading</strong><span>Attach a raw body to an object; inline vs DAG tiers, names, mime, variants.</span></a>
 <a href="downloading.html"><strong>Downloading</strong><span>Stream verified plaintext as a normal HTTP resource with Range support; render by URL.</span></a>
-<a href="status-and-durability.html"><strong>Status and durability</strong><span>durable / inflight / limited, the status stream, and how a receiver learns a file is fetchable.</span></a>
+<a href="status-and-durability.html"><strong>Status and durability</strong><span>durable / inflight / limited / plan_required, the status stream, and how a receiver learns a file is fetchable.</span></a>
 <a href="cache.html"><strong>Cache</strong><span>Pin, offload, and reclaim local bytes; the account-wide cache controls.</span></a>
 <a href="deleting.html"><strong>Deleting</strong><span>Delete for every member, variant cascade, and what happens to the bytes.</span></a>
 </div>
