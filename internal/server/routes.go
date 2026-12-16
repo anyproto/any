@@ -92,6 +92,7 @@ func buildEcho(d *deps) *echo.Echo {
 		},
 	}))
 	e.Use(middleware.RequestID())
+	e.Use(serverTimingMiddleware)
 	// Desktop-shell webview origins (any-ui PR-095 / PR #162): the bundled
 	// SPA runs at a custom-scheme origin and must pass browser-side CORS to
 	// reach this loopback API (REST + SSE). Fixed allowlist — no remote web
