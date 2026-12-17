@@ -272,12 +272,34 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 	b.renewScope(ctx, nil, "s1")
 	b.resolve = resolve
 
+	// A subscriber that comes before the renewal renews the scope.
+	b.noteSpaces(row(space.StatusActive))
+	fake.dropAll()
 	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
+	assert.Equal(t, 1, fake.active[pattern])
+	assert.Empty(t, b.takeBack())
 	release()
 	assert.Equal(t, []string{pattern}, fake.activePatterns())
 	release2()
 	assert.Empty(t, fake.activePatterns())
+}
+
+// A subscriber whose space is deleted while it loads gets the error of a
+// deleted space, and no scope is left behind.
+func TestEventsBridgeDeletedWhileResolving(t *testing.T) {
+	b := newEventsBridge(&deps{})
+	calls := 0
+	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
+		if calls++; calls > 1 {
+			return nil, space.ErrSpaceDeleted
+		}
+		b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
+		return newFakePubSub(), nil
+	}
+	_, err := b.acquire(context.Background(), nil, false, []string{"s1"}, []string{"ev/test/>"})
+	require.ErrorIs(t, err, space.ErrSpaceDeleted)
+	assert.Empty(t, b.scopes)
 }
 
 func TestEventsBridgeDeliver(t *testing.T) {

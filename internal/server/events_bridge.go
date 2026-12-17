@@ -53,6 +53,8 @@ type eventsBridge struct {
 	// outside the lock; one that raced a detach must not seed the next
 	// engine's scope with the previous engine's handle.
 	gen uint64
+	// removals counts the spaces that left the account's list.
+	removals int
 }
 
 // errBridgeDetached: the engine went away between resolving a scope's
@@ -160,6 +162,7 @@ func (b *eventsBridge) followSpaces(eng *engine) {
 func (b *eventsBridge) noteSpaces(ev space.SpaceListEvent) (back bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.removals += len(ev.Removed)
 	for _, id := range ev.Removed {
 		if sc := b.scopes[id]; sc != nil {
 			sc.state = scopeDropped
@@ -228,6 +231,12 @@ func (b *eventsBridge) resubscribe(ctx context.Context, sdk *anysyncsdk.SDK, key
 	if sc == nil || sc.state != scopeRenewing {
 		return nil
 	}
+	return b.renewLocked(key, sc, ps)
+}
+
+// renewLocked replaces the stale subscriptions of a scope whose space is
+// back with ones on ps. Called with b.mu held.
+func (b *eventsBridge) renewLocked(key string, sc *bridgeScope, ps space.PubSubAPI) error {
 	stale := sc.active
 	sc.ps, sc.active = ps, make(map[string]func(), len(stale))
 	if err := b.resyncLocked(key, sc); err != nil {
@@ -297,19 +306,25 @@ func (b *eventsBridge) acquire(ctx context.Context, sdk *anysyncsdk.SDK, wantAcc
 // generation it was counted in.
 func (b *eventsBridge) acquireScope(ctx context.Context, sdk *anysyncsdk.SDK, key string, patterns []string) (uint64, error) {
 	b.mu.Lock()
-	gen := b.gen
-	b.mu.Unlock()
-	// Resolve the PubSub handle outside the lock — Spaces().Get can hit
-	// storage on first materialization.
-	ps, err := b.resolve(ctx, sdk, key)
-	if err != nil {
-		return 0, err
-	}
-
-	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.gen != gen {
-		return 0, errBridgeDetached
+	gen := b.gen
+	var ps space.PubSubAPI
+	for removals := b.removals - 1; removals != b.removals; {
+		// A space deleted while its handle resolved is asked for again: a
+		// scope made from that handle would count as live.
+		removals = b.removals
+		// Resolve the PubSub handle outside the lock — Spaces().Get can hit
+		// storage on first materialization.
+		b.mu.Unlock()
+		var err error
+		ps, err = b.resolve(ctx, sdk, key)
+		b.mu.Lock()
+		if err != nil {
+			return 0, err
+		}
+		if b.gen != gen {
+			return 0, errBridgeDetached
+		}
 	}
 	sc := b.scopes[key]
 	if sc == nil {
@@ -319,7 +334,11 @@ func (b *eventsBridge) acquireScope(ctx context.Context, sdk *anysyncsdk.SDK, ke
 	for _, p := range patterns {
 		sc.desired[p]++
 	}
-	if err := b.resyncLocked(key, sc); err != nil {
+	subscribe := b.resyncLocked
+	if sc.state == scopeBack || sc.state == scopeRenewing {
+		subscribe = func(key string, sc *bridgeScope) error { return b.renewLocked(key, sc, ps) }
+	}
+	if err := subscribe(key, sc); err != nil {
 		b.releaseLocked(key, patterns) // roll back, sweeping the scope if now empty
 		return 0, err
 	}
