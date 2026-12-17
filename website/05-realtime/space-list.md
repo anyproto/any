@@ -39,7 +39,7 @@ Fields worth knowing on a raw row:
 
 | Field | Notes |
 |---|---|
-| `remoteStatus` | the synced, account-wide lifecycle: absent or `active`, `joining` / `joinEnded`, `invitePending` / `inviteDeclined`, `deleted` (a sticky tombstone), … |
+| `remoteStatus` | the synced, account-wide lifecycle: absent or `active`, `joining` / `joinEnded`, `invitePending` / `inviteDeclined`, `deleted` (a tombstone; `joining` again after a re-join), … |
 | `localStatus` | the device-local lifecycle: absent means active; `oneToOnePending` marks an incoming one-to-one request |
 | `type` | the type in the space header, the field that tells an [organization](../collaboration/child-spaces.html) or a child space: `any.space`, `any.organization`, `any.organization.space`, `any.onetoone`; absent on a row whose join or invite is not accepted yet, so a filter on `type` leaves such a row out. A filter on `any.space` matches neither an organization nor a child space, so a list of all three names them: `{"type": {"$in": ["any.space", "any.organization", "any.organization.space"]}}` |
 | `spaceType` | the app-level tag: the header type on a created space, `any.onetoone` on a direct space, a tag its application chooses on a derived space |

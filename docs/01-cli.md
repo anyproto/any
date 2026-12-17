@@ -238,8 +238,9 @@ offline-first: the server writes the synced `deleted` tombstone and
 reclaims local storage (immediately in the normal case; a partial sweep
 failure keeps the storage file so the next boot retries), then drives
 the signed coordinator delete in the background. The row stays in the
-space list with `status:"deleted"` (sticky tombstone), so a subsequent
-`any space query` still shows it. The delete of an organization the
+space list with `status:"deleted"`, so a subsequent `any space query`
+still shows it; `any join` with a valid invite brings back a space
+another account owns. The delete of an organization the
 account owns, or whose owner this device does not know, needs the
 network: it is sent to the coordinator first, which is waited for at
 most five seconds. While a child space is left it fails with

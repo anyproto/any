@@ -108,7 +108,7 @@ Panics are converted to `500 internal` with a generic message.
 |---|---|---|
 | `space.not_found` | 404 | unknown space id; on `GET …/children` and the `/v1/children/:childId` routes, a space the coordinator does not know (`GET …/children` answers `space.not_pushed` for one the account holds as active) |
 | `space.not_accepted` | 409 | join pending approval; space not materialized |
-| `space.deleted` | 409 | the row is a tombstone; a declined or withdrawn join is re-requestable via `POST /v1/spaces/join`; on `GET …/children` and the `/v1/children/:childId` routes, a space the coordinator holds as deleted or in deletion |
+| `space.deleted` | 409 | the row is a tombstone; a space another account owns can be joined again via `POST /v1/spaces/join`; on `GET …/children` and the `/v1/children/:childId` routes, a space the coordinator holds as deleted or in deletion |
 | `space.join_not_pending` | 409 | `POST …/acl/cancel-join` with nothing to withdraw: the row is not `joining`, or the owner already accepted (the row settles to `active` on its own) |
 | `space.derived_exists` | 409 | create with an `anySpaceType` the account's derived space serves, on a device that holds that space; `details.spaceId` names it |
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
