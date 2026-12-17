@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,9 @@ type bridgeScope struct {
 	ps      space.PubSubAPI
 	desired map[string]int    // pattern → refcount across live SSE subscribers
 	active  map[string]func() // maximal cover actually subscribed → cancel
+	// dropped: the space left the account's list, and the SDK ended every
+	// subscription in active with it.
+	dropped bool
 	// retryScheduled dedups pending resync retries after a failed
 	// re-subscribe (see scheduleResyncRetryLocked).
 	retryScheduled bool
@@ -114,6 +118,43 @@ func newEventsBridge(d *deps) *eventsBridge {
 func (d *deps) eventsNet() *eventsBridge {
 	d.bridgeOnce.Do(func() { d.bridge = newEventsBridge(d) })
 	return d.bridge
+}
+
+// followSpaces applies the account's space list to the scopes until ctx
+// ends.
+func (b *eventsBridge) followSpaces(ctx context.Context, sdk *anysyncsdk.SDK) {
+	cancel := sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) { b.onSpaceList(ctx, ev) })
+	defer cancel()
+	<-ctx.Done()
+}
+
+// onSpaceList subscribes a scope again when its space is back: the SSE
+// subscribers of a deleted space stay connected, and the account can join
+// the space again.
+func (b *eventsBridge) onSpaceList(engCtx context.Context, ev space.SpaceListEvent) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, id := range ev.Removed {
+		if sc := b.scopes[id]; sc != nil {
+			sc.dropped = true
+		}
+	}
+	for _, info := range slices.Concat(ev.Added, ev.Updated) {
+		sc := b.scopes[info.Id]
+		if sc == nil || !sc.dropped || info.Status != space.StatusActive {
+			continue
+		}
+		sc.dropped = false
+		for _, cancel := range sc.active {
+			cancel()
+		}
+		clear(sc.active)
+		if err := b.resyncLocked(info.Id, sc); err != nil {
+			handlerLog.Warn("events bridge resubscribe failed; retrying",
+				zap.String("spaceId", info.Id), zap.Error(err))
+			b.scheduleResyncRetryLocked(info.Id, sc, engCtx)
+		}
+	}
 }
 
 // acquire registers patterns on the account scope (when wantAccount)

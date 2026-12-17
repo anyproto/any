@@ -4813,9 +4813,10 @@ owner revoked or replaced it) returns `410 invite.revoked`. The code also
 covers an invite that never existed: any-sync cannot tell the two apart.
 A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
-token for a deleted space the account owns returns `409 space.deleted`;
-so does a member token for a deleted guest space, and a guest token for a
-deleted joined one. A member token from an active member, or a guest token for a space this account tracks
+token for a deleted space the account owns returns `409 space.deleted` or
+`409 acl.space_deleted`.
+A member token for a deleted guest space, and a guest token for a deleted
+joined one, return `409 space.deleted`. A member token from an active member, or a guest token for a space this account tracks
 outside guest mode, is `409 space.already_member` with `details.spaceId`,
 also when the member's invite was revoked since; a guest token while the
 account's member request is pending answers `202` with the `joining`

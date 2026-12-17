@@ -557,6 +557,7 @@ func (d *deps) openEngine(eng *engine) {
 	d.authWatch.bump()
 	eng.spawn(func(context.Context) { d.holdProcessInterest(eng) })
 	if eng.sdk != nil {
+		eng.spawn(func(ctx context.Context) { d.eventsNet().followSpaces(ctx, eng.sdk) })
 		// Ends with the SDK; frames past the teardown are dropped.
 		eng.sdk.Account().SubscribeDeletion(d.accountDeletionFor(eng))
 	}

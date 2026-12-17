@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/space"
 )
@@ -16,6 +19,7 @@ type fakePubSub struct {
 	mu     sync.Mutex
 	active map[string]int // pattern → live subscription count
 	cbs    map[string][]func(space.PubSubMessage)
+	gen    int // counts dropAll calls
 	err    error
 }
 
@@ -33,11 +37,23 @@ func (f *fakePubSub) Subscribe(pattern string, cb func(space.PubSubMessage)) (fu
 	}
 	f.active[pattern]++
 	f.cbs[pattern] = append(f.cbs[pattern], cb)
+	gen := f.gen
 	return func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.active[pattern]--
+		if gen == f.gen {
+			f.active[pattern]--
+		}
 	}, nil
+}
+
+// dropAll ends every subscription, as the SDK does for a deleted space: a
+// cancel called later does nothing.
+func (f *fakePubSub) dropAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.active = map[string]int{}
+	f.gen++
 }
 
 func (f *fakePubSub) activePatterns() []string {
@@ -194,6 +210,40 @@ func TestEventsBridgeAcquireRollback(t *testing.T) {
 	if len(b.scopes) != 0 {
 		t.Fatalf("scopes not cleaned up: %v", b.scopes)
 	}
+}
+
+// A space that is deleted and joined again gets its subscriptions back,
+// for the subscriber that stayed connected and for a new one.
+func TestEventsBridgeSpaceBack(t *testing.T) {
+	fake := newFakePubSub()
+	b := testBridge(&deps{}, map[string]*fakePubSub{"s1": fake})
+	ctx := context.Background()
+	row := func(status space.Status) space.SpaceListEvent {
+		return space.SpaceListEvent{Updated: []space.SpaceInfo{{Id: "s1", Status: status}}}
+	}
+	const pattern = "ev/test/>"
+	release, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
+	require.NoError(t, err)
+
+	b.onSpaceList(ctx, row(space.StatusActive))
+	assert.Len(t, fake.cbs[pattern], 1, "a row change of a live space subscribes nothing")
+
+	fake.dropAll()
+	b.onSpaceList(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+	b.onSpaceList(ctx, row(space.StatusJoining))
+	assert.Empty(t, fake.activePatterns(), "nothing to subscribe before the space is active")
+
+	b.onSpaceList(ctx, row(space.StatusActive))
+	assert.Equal(t, []string{pattern}, fake.activePatterns())
+	b.onSpaceList(ctx, row(space.StatusActive))
+	assert.Len(t, fake.cbs[pattern], 2, "one subscription per return")
+
+	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
+	require.NoError(t, err)
+	release()
+	assert.Equal(t, []string{pattern}, fake.activePatterns())
+	release2()
+	assert.Empty(t, fake.activePatterns())
 }
 
 func TestEventsBridgeDeliver(t *testing.T) {
