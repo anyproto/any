@@ -81,9 +81,10 @@ func (b *eventsBridge) detach() {
 type scopeState uint8
 
 const (
-	scopeLive    scopeState = iota
-	scopeDropped            // the space was deleted: the SDK ends the subscriptions in active
-	scopeBack               // the space is active again, active is stale
+	scopeLive     scopeState = iota
+	scopeDropped             // the space was deleted: the SDK ends the subscriptions in active
+	scopeBack                // the space is active again, active is stale
+	scopeRenewing            // renewScope runs for it
 )
 
 type bridgeScope struct {
@@ -102,10 +103,6 @@ type bridgeScope struct {
 // interest, which has no reconnect path — with no active interest
 // until restart. Variable for tests.
 var bridgeResyncRetry = 5 * time.Second
-
-// bridgeLoadTimeout bounds the load of one space that is back, so that a
-// space no node serves does not hold up the others.
-const bridgeLoadTimeout = 30 * time.Second
 
 func newEventsBridge(d *deps) *eventsBridge {
 	b := &eventsBridge{d: d, scopes: make(map[string]*bridgeScope)}
@@ -132,11 +129,11 @@ func (d *deps) eventsNet() *eventsBridge {
 }
 
 // followSpaces subscribes the scope of a space again when the space is
-// back, until ctx ends: the SSE subscribers of a deleted space stay
+// back, until the engine ends: the SSE subscribers of a deleted space stay
 // connected, and the account can join the space again.
-func (b *eventsBridge) followSpaces(ctx context.Context, sdk *anysyncsdk.SDK) {
+func (b *eventsBridge) followSpaces(eng *engine) {
 	kick := make(chan struct{}, 1)
-	cancel := sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) {
+	cancel := eng.sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) {
 		if !b.noteSpaces(ev) {
 			return
 		}
@@ -146,17 +143,14 @@ func (b *eventsBridge) followSpaces(ctx context.Context, sdk *anysyncsdk.SDK) {
 		}
 	})
 	defer cancel()
-	var retry <-chan time.Time
 	for {
 		select {
-		case <-ctx.Done():
+		case <-eng.ctx.Done():
 			return
 		case <-kick:
-		case <-retry:
 		}
-		retry = nil
-		if !b.renewScopes(ctx, sdk) {
-			retry = time.After(bridgeResyncRetry)
+		for _, key := range b.takeBack() {
+			eng.spawn(func(ctx context.Context) { b.renewScope(ctx, eng.sdk, key) })
 		}
 	}
 }
@@ -181,41 +175,57 @@ func (b *eventsBridge) noteSpaces(ev space.SpaceListEvent) (back bool) {
 	return back
 }
 
-// renewScopes subscribes every scope whose space is back; false when one
-// is left to retry.
-func (b *eventsBridge) renewScopes(ctx context.Context, sdk *anysyncsdk.SDK) bool {
+// takeBack marks the scopes whose space is back as renewing and returns
+// their keys.
+func (b *eventsBridge) takeBack() (keys []string) {
 	b.mu.Lock()
-	var keys []string
+	defer b.mu.Unlock()
 	for key, sc := range b.scopes {
 		if sc.state == scopeBack {
+			sc.state = scopeRenewing
 			keys = append(keys, key)
 		}
 	}
-	b.mu.Unlock()
-	done := true
-	for _, key := range keys {
-		if err := b.renewScope(ctx, sdk, key); err != nil && ctx.Err() == nil {
-			handlerLog.Warn("events bridge resubscribe failed; will retry",
-				zap.String("spaceId", key), zap.Error(err))
-			done = false
-		}
-	}
-	return done
+	return keys
 }
 
-func (b *eventsBridge) renewScope(ctx context.Context, sdk *anysyncsdk.SDK, key string) error {
+// renewScope retries resubscribe until the scope is live, its space is
+// gone again, or ctx ends.
+func (b *eventsBridge) renewScope(ctx context.Context, sdk *anysyncsdk.SDK, key string) {
+	for b.renewing(key) {
+		err := b.resubscribe(ctx, sdk, key)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		handlerLog.Warn("events bridge resubscribe failed; will retry",
+			zap.String("spaceId", key), zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(bridgeResyncRetry):
+		}
+	}
+}
+
+func (b *eventsBridge) renewing(key string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sc := b.scopes[key]
+	return sc != nil && sc.state == scopeRenewing
+}
+
+func (b *eventsBridge) resubscribe(ctx context.Context, sdk *anysyncsdk.SDK, key string) error {
 	// Loading the space waits out its offload, which ends the
-	// subscriptions, and messages reach a loaded space only.
-	loadCtx, cancel := context.WithTimeout(ctx, bridgeLoadTimeout)
-	defer cancel()
-	ps, err := b.resolve(loadCtx, sdk, key)
+	// subscriptions, and messages reach a loaded space only. The load is
+	// shared with other callers, so it gets no deadline of its own.
+	ps, err := b.resolve(ctx, sdk, key)
 	if err != nil {
 		return err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	sc := b.scopes[key]
-	if sc == nil || sc.state != scopeBack {
+	if sc == nil || sc.state != scopeRenewing {
 		return nil
 	}
 	stale := sc.active

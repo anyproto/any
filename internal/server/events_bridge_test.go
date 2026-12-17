@@ -225,6 +225,8 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 	row := func(status space.Status) space.SpaceListEvent {
 		return space.SpaceListEvent{Updated: []space.SpaceInfo{{Id: "s1", Status: status}}}
 	}
+	defer func(d time.Duration) { bridgeResyncRetry = d }(bridgeResyncRetry)
+	bridgeResyncRetry = time.Millisecond
 	const pattern = "ev/test/>"
 	release, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
@@ -239,20 +241,36 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 		assert.False(t, b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}}))
 		assert.False(t, b.noteSpaces(row(space.StatusJoining)))
 		assert.True(t, b.noteSpaces(row(space.StatusActive)))
-		assert.False(t, b.noteSpaces(row(space.StatusActive)), "one renewal per return")
+		assert.False(t, b.noteSpaces(row(space.StatusActive)))
 
-		resolve := b.resolve
-		b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
-			return nil, space.ErrPubSubInvalidTopic
+		assert.Equal(t, []string{"s1"}, b.takeBack())
+		assert.Empty(t, b.takeBack(), "one renewal per return")
+		resolve, failures := b.resolve, 2
+		b.resolve = func(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
+			if failures--; failures >= 0 {
+				return nil, space.ErrPubSubInvalidTopic
+			}
+			return resolve(ctx, sdk, key)
 		}
-		assert.False(t, b.renewScopes(ctx, nil), "a space that does not load is retried")
+		b.renewScope(ctx, nil, "s1") // retries until the space loads
 		b.resolve = resolve
-		assert.True(t, b.renewScopes(ctx, nil))
-		assert.True(t, b.renewScopes(ctx, nil))
+		b.renewScope(ctx, nil, "s1") // a live scope: nothing to do
 		assert.Len(t, fake.cbs[pattern], subscribed+1)
 		assert.Equal(t, 1, fake.active[pattern], "one live subscription, also when the SDK kept the old one")
 		assert.Equal(t, []string{"subscribe", "cancel"}, fake.log, "the pattern is never without a subscription")
 	}
+
+	// Deleted again before the space loads: the renewal ends.
+	b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
+	b.noteSpaces(row(space.StatusActive))
+	b.takeBack()
+	resolve := b.resolve
+	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
+		b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
+		return nil, space.ErrSpaceDeleted
+	}
+	b.renewScope(ctx, nil, "s1")
+	b.resolve = resolve
 
 	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
