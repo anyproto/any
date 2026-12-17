@@ -10,7 +10,7 @@ require (
 	github.com/anyproto/any-store v1.0.4
 	github.com/anyproto/any-store/v2 v2.6.1
 	github.com/anyproto/any-sync v0.13.12
-	github.com/anyproto/any-sync-sdk v0.9.6-0.20261217170217-47f41f9d205c
+	github.com/anyproto/any-sync-sdk v0.9.6-0.20261217173430-ac91b97becaf
 	github.com/anyproto/anytype-push-server/pushclient v0.0.0-20261014142855-af71aa8b1662
 	github.com/anyproto/go-sqlite v1.4.2-any
 	github.com/anyproto/lexid v0.0.6

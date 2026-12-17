@@ -230,7 +230,7 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 	const pattern = "ev/test/>"
 	release, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
-	assert.False(t, b.noteSpaces(row(space.StatusActive)), "a row change of a live space renews nothing")
+	assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)), "a row change of a live space renews nothing")
 
 	for _, dropped := range []bool{true, false} {
 		subscribed := len(fake.cbs[pattern])
@@ -238,13 +238,13 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 		if dropped {
 			fake.dropAll()
 		}
-		assert.False(t, b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}}))
-		assert.False(t, b.noteSpaces(row(space.StatusJoining)))
-		assert.True(t, b.noteSpaces(row(space.StatusActive)))
-		assert.False(t, b.noteSpaces(row(space.StatusActive)))
+		assert.False(t, b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}}))
+		assert.False(t, b.noteSpaces(ctx, row(space.StatusJoining)))
+		assert.True(t, b.noteSpaces(ctx, row(space.StatusActive)))
+		assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)))
 
-		assert.Equal(t, []string{"s1"}, b.takeBack())
-		assert.Empty(t, b.takeBack(), "one renewal per return")
+		assert.Equal(t, []string{"s1"}, b.takeBack(ctx))
+		assert.Empty(t, b.takeBack(ctx), "one renewal per return")
 		resolve, failures := b.resolve, 2
 		b.resolve = func(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
 			if failures--; failures >= 0 {
@@ -261,24 +261,56 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 	}
 
 	// Deleted again before the space loads: the renewal ends.
-	b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
-	b.noteSpaces(row(space.StatusActive))
-	b.takeBack()
+	b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+	b.noteSpaces(ctx, row(space.StatusActive))
+	b.takeBack(ctx)
 	resolve := b.resolve
 	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
-		b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
+		b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
 		return nil, space.ErrSpaceDeleted
 	}
 	b.renewScope(ctx, nil, "s1")
 	b.resolve = resolve
 
-	// A subscriber that comes before the renewal renews the scope.
-	b.noteSpaces(row(space.StatusActive))
+	// Deleted and joined again while the space loads: it loads once more.
+	b.noteSpaces(ctx, row(space.StatusActive))
+	b.takeBack(ctx)
+	loads := 0
+	b.resolve = func(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
+		if loads++; loads == 1 {
+			b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+			b.noteSpaces(ctx, row(space.StatusActive))
+			b.takeBack(ctx)
+		}
+		return resolve(ctx, sdk, key)
+	}
+	b.renewScope(ctx, nil, "s1")
+	b.resolve = resolve
+	assert.Equal(t, 2, loads)
+	assert.Equal(t, 1, fake.active[pattern])
+
+	// An engine that ended touches no scope.
+	ended, end := context.WithCancel(ctx)
+	end()
+	b.noteSpaces(ended, space.SpaceListEvent{Removed: []string{"s1"}})
+	assert.Equal(t, scopeLive, b.scopes["s1"].state)
+
+	// While the space is gone, a subscriber that leaves subscribes nothing
+	// for the ones that stay.
+	releaseBroad, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{"ev/>"})
+	require.NoError(t, err)
+	b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
 	fake.dropAll()
+	releaseBroad()
+	assert.Empty(t, fake.activePatterns())
+
+	// A subscriber that comes before the space list tells that the space is
+	// back renews the scope.
 	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
 	assert.Equal(t, 1, fake.active[pattern])
-	assert.Empty(t, b.takeBack())
+	assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)))
+	assert.Empty(t, b.takeBack(ctx))
 	release()
 	assert.Equal(t, []string{pattern}, fake.activePatterns())
 	release2()
@@ -289,15 +321,16 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 // deleted space, and no scope is left behind.
 func TestEventsBridgeDeletedWhileResolving(t *testing.T) {
 	b := newEventsBridge(&deps{})
+	ctx := context.Background()
 	calls := 0
 	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
 		if calls++; calls > 1 {
 			return nil, space.ErrSpaceDeleted
 		}
-		b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}})
+		b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
 		return newFakePubSub(), nil
 	}
-	_, err := b.acquire(context.Background(), nil, false, []string{"s1"}, []string{"ev/test/>"})
+	_, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{"ev/test/>"})
 	require.ErrorIs(t, err, space.ErrSpaceDeleted)
 	assert.Empty(t, b.scopes)
 }

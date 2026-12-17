@@ -551,13 +551,16 @@ func (d *deps) openEngine(eng *engine) {
 		eng.startWork = nil
 	}
 	d.push = eng.push
+	if eng.sdk != nil {
+		// Before the first event stream: no delete goes unseen.
+		d.eventsNet().followSpaces(eng)
+	}
 	// ready before the wait is cleared: a request never finds neither.
 	d.ready.Store(true)
 	d.login.Store(nil)
 	d.authWatch.bump()
 	eng.spawn(func(context.Context) { d.holdProcessInterest(eng) })
 	if eng.sdk != nil {
-		eng.spawn(func(context.Context) { d.eventsNet().followSpaces(eng) })
 		// Ends with the SDK; frames past the teardown are dropped.
 		eng.sdk.Account().SubscribeDeletion(d.accountDeletionFor(eng))
 	}
