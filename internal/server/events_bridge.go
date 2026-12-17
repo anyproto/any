@@ -77,13 +77,20 @@ func (b *eventsBridge) detach() {
 	b.gen++
 }
 
+// scopeState follows the space of a scope through a delete and a re-join.
+type scopeState uint8
+
+const (
+	scopeLive    scopeState = iota
+	scopeDropped            // the space was deleted: the SDK ends the subscriptions in active
+	scopeBack               // the space is active again, active is stale
+)
+
 type bridgeScope struct {
 	ps      space.PubSubAPI
 	desired map[string]int    // pattern → refcount across live SSE subscribers
 	active  map[string]func() // maximal cover actually subscribed → cancel
-	// dropped: the space left the account's list, and the SDK ended every
-	// subscription in active with it.
-	dropped bool
+	state   scopeState
 	// retryScheduled dedups pending resync retries after a failed
 	// re-subscribe (see scheduleResyncRetryLocked).
 	retryScheduled bool
@@ -95,6 +102,10 @@ type bridgeScope struct {
 // interest, which has no reconnect path — with no active interest
 // until restart. Variable for tests.
 var bridgeResyncRetry = 5 * time.Second
+
+// bridgeLoadTimeout bounds the load of one space that is back, so that a
+// space no node serves does not hold up the others.
+const bridgeLoadTimeout = 30 * time.Second
 
 func newEventsBridge(d *deps) *eventsBridge {
 	b := &eventsBridge{d: d, scopes: make(map[string]*bridgeScope)}
@@ -120,41 +131,109 @@ func (d *deps) eventsNet() *eventsBridge {
 	return d.bridge
 }
 
-// followSpaces applies the account's space list to the scopes until ctx
-// ends.
+// followSpaces subscribes the scope of a space again when the space is
+// back, until ctx ends: the SSE subscribers of a deleted space stay
+// connected, and the account can join the space again.
 func (b *eventsBridge) followSpaces(ctx context.Context, sdk *anysyncsdk.SDK) {
-	cancel := sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) { b.onSpaceList(ctx, ev) })
+	kick := make(chan struct{}, 1)
+	cancel := sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) {
+		if !b.noteSpaces(ev) {
+			return
+		}
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	})
 	defer cancel()
-	<-ctx.Done()
+	var retry <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-kick:
+		case <-retry:
+		}
+		retry = nil
+		if !b.renewScopes(ctx, sdk) {
+			retry = time.After(bridgeResyncRetry)
+		}
+	}
 }
 
-// onSpaceList subscribes a scope again when its space is back: the SSE
-// subscribers of a deleted space stay connected, and the account can join
-// the space again.
-func (b *eventsBridge) onSpaceList(engCtx context.Context, ev space.SpaceListEvent) {
+// noteSpaces records which scopes lost their space and which got it back;
+// it reports whether one is to be renewed.
+func (b *eventsBridge) noteSpaces(ev space.SpaceListEvent) (back bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, id := range ev.Removed {
 		if sc := b.scopes[id]; sc != nil {
-			sc.dropped = true
+			sc.state = scopeDropped
 		}
 	}
 	for _, info := range slices.Concat(ev.Added, ev.Updated) {
 		sc := b.scopes[info.Id]
-		if sc == nil || !sc.dropped || info.Status != space.StatusActive {
-			continue
+		if sc != nil && sc.state == scopeDropped && info.Status == space.StatusActive {
+			sc.state = scopeBack
+			back = true
 		}
-		sc.dropped = false
+	}
+	return back
+}
+
+// renewScopes subscribes every scope whose space is back; false when one
+// is left to retry.
+func (b *eventsBridge) renewScopes(ctx context.Context, sdk *anysyncsdk.SDK) bool {
+	b.mu.Lock()
+	var keys []string
+	for key, sc := range b.scopes {
+		if sc.state == scopeBack {
+			keys = append(keys, key)
+		}
+	}
+	b.mu.Unlock()
+	done := true
+	for _, key := range keys {
+		if err := b.renewScope(ctx, sdk, key); err != nil && ctx.Err() == nil {
+			handlerLog.Warn("events bridge resubscribe failed; will retry",
+				zap.String("spaceId", key), zap.Error(err))
+			done = false
+		}
+	}
+	return done
+}
+
+func (b *eventsBridge) renewScope(ctx context.Context, sdk *anysyncsdk.SDK, key string) error {
+	// Loading the space waits out its offload, which ends the
+	// subscriptions, and messages reach a loaded space only.
+	loadCtx, cancel := context.WithTimeout(ctx, bridgeLoadTimeout)
+	defer cancel()
+	ps, err := b.resolve(loadCtx, sdk, key)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sc := b.scopes[key]
+	if sc == nil || sc.state != scopeBack {
+		return nil
+	}
+	stale := sc.active
+	sc.ps, sc.active = ps, make(map[string]func(), len(stale))
+	if err := b.resyncLocked(key, sc); err != nil {
 		for _, cancel := range sc.active {
 			cancel()
 		}
-		clear(sc.active)
-		if err := b.resyncLocked(info.Id, sc); err != nil {
-			handlerLog.Warn("events bridge resubscribe failed; retrying",
-				zap.String("spaceId", info.Id), zap.Error(err))
-			b.scheduleResyncRetryLocked(info.Id, sc, engCtx)
-		}
+		sc.active = stale
+		return err
 	}
+	sc.state = scopeLive
+	// After the new subscriptions: a cancel that leaves a pattern without
+	// one withdraws the interest from the peers.
+	for _, cancel := range stale {
+		cancel()
+	}
+	return nil
 }
 
 // acquire registers patterns on the account scope (when wantAccount)

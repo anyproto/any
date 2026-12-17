@@ -19,7 +19,8 @@ type fakePubSub struct {
 	mu     sync.Mutex
 	active map[string]int // pattern → live subscription count
 	cbs    map[string][]func(space.PubSubMessage)
-	gen    int // counts dropAll calls
+	gen    int      // counts dropAll calls
+	log    []string // "subscribe" and "cancel", in call order
 	err    error
 }
 
@@ -37,10 +38,12 @@ func (f *fakePubSub) Subscribe(pattern string, cb func(space.PubSubMessage)) (fu
 	}
 	f.active[pattern]++
 	f.cbs[pattern] = append(f.cbs[pattern], cb)
+	f.log = append(f.log, "subscribe")
 	gen := f.gen
 	return func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		f.log = append(f.log, "cancel")
 		if gen == f.gen {
 			f.active[pattern]--
 		}
@@ -213,7 +216,8 @@ func TestEventsBridgeAcquireRollback(t *testing.T) {
 }
 
 // A space that is deleted and joined again gets its subscriptions back,
-// for the subscriber that stayed connected and for a new one.
+// for the subscriber that stayed connected and for a new one, once the
+// space loads.
 func TestEventsBridgeSpaceBack(t *testing.T) {
 	fake := newFakePubSub()
 	b := testBridge(&deps{}, map[string]*fakePubSub{"s1": fake})
@@ -224,19 +228,31 @@ func TestEventsBridgeSpaceBack(t *testing.T) {
 	const pattern = "ev/test/>"
 	release, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
+	assert.False(t, b.noteSpaces(row(space.StatusActive)), "a row change of a live space renews nothing")
 
-	b.onSpaceList(ctx, row(space.StatusActive))
-	assert.Len(t, fake.cbs[pattern], 1, "a row change of a live space subscribes nothing")
+	for _, dropped := range []bool{true, false} {
+		subscribed := len(fake.cbs[pattern])
+		fake.log = nil
+		if dropped {
+			fake.dropAll()
+		}
+		assert.False(t, b.noteSpaces(space.SpaceListEvent{Removed: []string{"s1"}}))
+		assert.False(t, b.noteSpaces(row(space.StatusJoining)))
+		assert.True(t, b.noteSpaces(row(space.StatusActive)))
+		assert.False(t, b.noteSpaces(row(space.StatusActive)), "one renewal per return")
 
-	fake.dropAll()
-	b.onSpaceList(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
-	b.onSpaceList(ctx, row(space.StatusJoining))
-	assert.Empty(t, fake.activePatterns(), "nothing to subscribe before the space is active")
-
-	b.onSpaceList(ctx, row(space.StatusActive))
-	assert.Equal(t, []string{pattern}, fake.activePatterns())
-	b.onSpaceList(ctx, row(space.StatusActive))
-	assert.Len(t, fake.cbs[pattern], 2, "one subscription per return")
+		resolve := b.resolve
+		b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
+			return nil, space.ErrPubSubInvalidTopic
+		}
+		assert.False(t, b.renewScopes(ctx, nil), "a space that does not load is retried")
+		b.resolve = resolve
+		assert.True(t, b.renewScopes(ctx, nil))
+		assert.True(t, b.renewScopes(ctx, nil))
+		assert.Len(t, fake.cbs[pattern], subscribed+1)
+		assert.Equal(t, 1, fake.active[pattern], "one live subscription, also when the SDK kept the old one")
+		assert.Equal(t, []string{"subscribe", "cancel"}, fake.log, "the pattern is never without a subscription")
+	}
 
 	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
 	require.NoError(t, err)
