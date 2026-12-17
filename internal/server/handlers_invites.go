@@ -241,7 +241,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
 //	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
+//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the account deleted this space and owns it, or the token does not fit the deleted row (a member token for a guest space, a guest token for a joined one); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Router		/spaces/join [post]
@@ -321,9 +321,8 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if errors.Is(err, space.ErrInvalidInvite) {
 		return inviteDecodeError(c)
 	}
-	// A synced tombstone is sticky: the SDK refuses before posting a
-	// request nothing local could complete. (A declined or withdrawn
-	// join is NOT this — that row re-requests fine.)
+	// The account owns the space it deleted, or the row is a guest one.
+	// A joined space the account deleted is joined again instead.
 	if errors.Is(err, space.ErrSpaceDeleted) {
 		return writeError(c, http.StatusConflict, "space.deleted",
 			"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})

@@ -49,9 +49,16 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/join \
 any join --token <invite> [--name Bob] [--icon-cid CID]
 ```
 
-The join is a **request**: the SDK posts it, writes a `joining` row into the joiner's space list, and returns `202`. The row is synced, so every device of the joiner's account lists the space as `joining` and none loads it — anything that would open the space answers `409 space.not_accepted` until the verdict. Watch `GET /v1/spaces/:id` or the [live space list](../realtime/space-list.html) for `status` to flip to `active` once the owner accepts with [`POST …/acl/accept`](acl.html); a decline turns the row `deleted`. `metadata` seeds the name other members see until the joiner's encrypted [profile](../auth/profile.html) resolves. A malformed or unrecognized token returns `400 invite.invalid`; an invite token the owner revoked or replaced returns `410 invite.revoked` (a revoked guest key is not refused here); a token for a space this account deleted returns `409 space.deleted` (a declined or withdrawn join is not deleted in that sense — the same call re-requests); a token from an active member, revoked or not, returns `409 space.already_member` with `details.spaceId`.
+The join is a **request**: the SDK posts it, writes a `joining` row into the joiner's space list, and returns `202`. The row is synced, so every device of the joiner's account lists the space as `joining` and none loads it — anything that would open the space answers `409 space.not_accepted` until the verdict. Watch `GET /v1/spaces/:id` or the [live space list](../realtime/space-list.html) for `status` to flip to `active` once the owner accepts with [`POST …/acl/accept`](acl.html); a decline turns the row `deleted`. `metadata` seeds the name other members see until the joiner's encrypted [profile](../auth/profile.html) resolves. A malformed or unrecognized token returns `400 invite.invalid`; an invite token the owner revoked or replaced returns `410 invite.revoked` (a revoked guest key is not refused here); a token for a deleted space this account owns returns `409 space.deleted`; a token from an active member, revoked or not, returns `409 space.already_member` with `details.spaceId`.
 
 Until accepted, the joiner can withdraw from any device of the account with `POST /v1/spaces/:spaceId/acl/cancel-join` (or `DELETE /v1/spaces/:spaceId`, which on a `joining` row is a withdrawal, not a tombstone): the row then reads `deleted` everywhere and a later join with a valid token re-requests. If the owner accepted first, or the row is no longer `joining`, the call answers `409 space.join_not_pending` — re-read `GET /v1/spaces/:id` instead of retrying.
+
+### Join again
+
+A space another account owns can be joined again after `DELETE /v1/spaces/:spaceId`: post a valid invite token to `POST /v1/spaces/join`. The call answers `202` with the `joining` row, on every device of the account.
+
+- **Still a member** — deleting a joined space does not leave it, so the space loads and turns `active` with nothing for the owner to approve.
+- **Removed by the owner, declined or withdrawn** — the join is a new request, and the owner accepts or declines it.
 
 ## List and revoke
 

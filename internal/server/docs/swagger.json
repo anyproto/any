@@ -8025,7 +8025,7 @@
                                 }
                             }
                         },
-                        "description": "space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
+                        "description": "space.deleted — the account deleted this space and owns it, or the token does not fit the deleted row (a member token for a guest space, a guest token for a joined one); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
                     },
                     "410": {
                         "content": {

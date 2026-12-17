@@ -39,7 +39,7 @@ Fields worth knowing on a raw row:
 
 | Field | Notes |
 |---|---|
-| `remoteStatus` | the synced, account-wide lifecycle: absent or `active`, `joining` / `joinEnded`, `invitePending` / `inviteDeclined`, `deleted` (a sticky tombstone), … |
+| `remoteStatus` | the synced, account-wide lifecycle: absent or `active`, `joining` / `joinEnded`, `invitePending` / `inviteDeclined`, `deleted` (a tombstone; `joining` again after a re-join), … |
 | `localStatus` | the device-local lifecycle: absent means active; `oneToOnePending` marks an incoming one-to-one request |
 | `spaceType` | `any.space`, `any.onetoone`, … |
 | `settings.anySpaceType` | what the account uses the space for, such as `bao` for its [agent space](../database/spaces.html#the-accounts-agent-space); absent on a space the account gave no use. Filter with `{"settings.anySpaceType": "bao"}` |

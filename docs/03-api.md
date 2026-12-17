@@ -843,8 +843,9 @@ deleted a space you joined) are offloaded locally on the next poll.
 
 **`GET /v1/spaces` defaults to active spaces only.** The tech-space row
 is never physically removed — it stays in `Service.List` with
-`status:"deleted"` as a **sticky tombstone** — so the raw list
-accumulates dead rows even though their storage is reclaimed. Pass
+`status:"deleted"` as a **tombstone** — so the raw list accumulates
+dead rows even though their storage is reclaimed. A joined space leaves
+that state when the account joins it again (§ Invites). Pass
 `?status=all` for every status, or `?status=<value>` for one (e.g.
 `deleted`). `POST /v1/spaces/query[/subscribe]` is unaffected — it
 returns the raw tech-index rows. Consumers that keep derived per-space
@@ -4812,16 +4813,22 @@ owner revoked or replaced it) returns `410 invite.revoked`. The code also
 covers an invite that never existed: any-sync cannot tell the two apart.
 A revoked guest key is not refused here; the joined copy reads
 `guest_revoked` (§ Guest key). A
-token for a space this account deleted returns `409 space.deleted` before
-anything reaches the network — the tombstone is sticky. A member token
-from an active member, or a guest token for a space this account tracks
+token for a deleted space the account owns returns `409 space.deleted`;
+so does a member token for a deleted guest space, and a guest token for a
+deleted joined one. A member token from an active member, or a guest token for a space this account tracks
 outside guest mode, is `409 space.already_member` with `details.spaceId`,
 also when the member's invite was revoked since; a guest token while the
 account's member request is pending answers `202` with the `joining`
-row. A join
-that merely ended (the owner declined, or the joiner withdrew it with
-`cancel-join`) is not a tombstone: the same call re-requests and the row
-returns to `joining`.
+row.
+
+**Joining again.** A member token brings back a `deleted` row of a space
+another account owns, on every device of the joiner's account. The answer
+is `202` with the `joining` row:
+
+- the account deleted the space and is still a member → the space loads
+  and turns `active` with nothing for the owner to approve;
+- the owner removed the account, declined the request, or the joiner
+  withdrew it with `cancel-join` → a new request for the owner.
 
 For a request-to-join the SDK posts the join request and writes a
 `joining` row; the joiner watches the row (`GET /v1/spaces/:id`, or the
