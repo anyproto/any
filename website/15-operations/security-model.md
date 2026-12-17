@@ -25,7 +25,7 @@ Browsers enforce CORS on top of the socket. The server allows exactly the origin
 | `http://tauri.localhost` | the same on Windows |
 | `http://localhost:5173`, `http://127.0.0.1:5173` | the desktop app's dev server |
 
-Custom schemes are unclaimable by web content and `.localhost` is pinned to loopback, so no remote web page can present these origins. Allowed headers are `Content-Type`, `Accept`, `Range` (ranged file downloads) and `X-Any-Control-Token` (the webview logging in a managed server). Requests without an `Origin` header — curl, the CLI, same-origin — are unaffected. The allowlist does not widen the trust model: local processes were never gated by CORS in the first place.
+Custom schemes are unclaimable by web content and `.localhost` is pinned to loopback, so no remote web page can present these origins. Allowed headers are `Content-Type`, `Accept`, `Range` (ranged file downloads) and `X-Any-Control-Token` (the webview logging in a managed server). One response header is exposed to these origins, `Retry-After`, which `409 space.not_pushed` carries on the [sharing routes](../collaboration/invites.html). Requests without an `Origin` header — curl, the CLI, same-origin — are unaffected. The allowlist does not widen the trust model: local processes were never gated by CORS in the first place.
 
 ## The data: end-to-end encryption
 

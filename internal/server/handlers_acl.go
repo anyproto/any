@@ -21,7 +21,7 @@ import (
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of readers or writers for the space"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/accept [post]
 func (d *deps) aclAccept(c echo.Context) error {
@@ -57,6 +57,7 @@ func (d *deps) aclAccept(c echo.Context) error {
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/decline [post]
 func (d *deps) aclDecline(c echo.Context) error {
@@ -86,7 +87,8 @@ func (d *deps) aclDecline(c echo.Context) error {
 //	@Param		body	body	api.ACLChangePermissionsRequest	true	"Permission changes"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of readers or writers for the space"
+//	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — an identity the ACL holds no account of"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.no_guest_role — a change to guest in an organization or one of its child spaces, and no change of the batch is made"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/permissions [post]
 func (d *deps) aclChangePermissions(c echo.Context) error {
@@ -128,7 +130,9 @@ func (d *deps) aclChangePermissions(c echo.Context) error {
 //	@Param		spaceId	path	string				true	"Space ID"
 //	@Param		body	body	api.ACLRemoveRequest	true	"Identities to remove"
 //	@Success	204
-//	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	400	{object}	api.ErrorEnvelope	"request.missing_field — identities is empty; request.invalid_field — an identity is listed more than once or is malformed"
+//	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — an identity the ACL holds no account of"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/remove [post]
 func (d *deps) aclRemove(c echo.Context) error {
@@ -138,6 +142,9 @@ func (d *deps) aclRemove(c echo.Context) error {
 	}
 	if len(req.Identities) == 0 {
 		return writeError(c, http.StatusBadRequest, "request.missing_field", "identities must be non-empty", nil)
+	}
+	if resp, done := duplicateIdentityError(c, req.Identities, "identities"); done {
+		return resp
 	}
 	sp, errResp, done := d.resolveSpace(c)
 	if done {
@@ -152,14 +159,18 @@ func (d *deps) aclRemove(c echo.Context) error {
 // aclAdd handles POST /v1/spaces/:spaceId/acl/add.
 //
 //	@Summary	Add members directly (bypasses invite flow)
+//	@Description	The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call goes on whatever becomes of the request, for one minute at most. A logout or a shutdown does not cancel it, and its reply can be lost. It can outlast the caller's own timeout: a client whose connection ended reads GET /v1/spaces/{spaceId}/members before it repeats the add, and adds only the accounts that list does not show. A batch that names an account that holds a role in the space is 409 acl.already_member: nothing is sent, the space is not shared by the call, and nobody of the batch is added. A batch that names one account twice, none of its accounts holding a role, is 400 request.invalid_field, with nothing sent either.
 //	@Tags		acl
 //	@Accept		json
 //	@Param		spaceId	path	string			true	"Space ID"
 //	@Param		body	body	api.ACLAddRequest	true	"Accounts to add"
 //	@Success	204
-//	@Failure	400	{object}	api.ErrorEnvelope
-//	@Failure	409	{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; space.derived_unshareable — a derived space"
+//	@Failure	400	{object}	api.ErrorEnvelope	"request.missing_field — accounts is empty, or an account has no identity; request.schema — an unknown permission; request.invalid_field — an identity is malformed, or the batch names one account twice and none of its accounts holds a role in the space"
+//	@Failure	403	{object}	api.ErrorEnvelope	"space.parent_permission_denied — a child the coordinator refused for the role in its parent"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.already_member — an account of the batch holds a role in the space in this device's copy of the ACL, and nobody of the batch is added; acl.limit_reached — the owner's plan is at its limit of shared spaces, or of readers or writers for the space; acl.not_parent_member — in a child space, an added account is not a member of the parent; acl.no_guest_role — an account added as guest in an organization or one of its child spaces, and nobody of the batch is added; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached); space.parent_not_available, space.parent_deleted — also in a child space, when the parent's ACL is not on the network yet, or the parent is deleted or in deletion"
+//	@Header		409	{integer}	Retry-After		"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — past the wait for the first push, a request that publishes the record was not answered within 30 seconds, or the call did not end within its one minute"
 //	@Router		/spaces/{spaceId}/acl/add [post]
 func (d *deps) aclAdd(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAddRequest](c, "")
@@ -190,15 +201,17 @@ func (d *deps) aclAdd(c echo.Context) error {
 			},
 		})
 	}
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	if err := sp.ACL().AddAccounts(c.Request().Context(), out); err != nil {
-		return aclIdentityOpError(c, err, "accounts", map[string]any{"spaceId": sp.Id()})
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	if err := sp.ACL().AddAccounts(ctx, out); err != nil {
+		return shareError(c, sp, err, "accounts")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -209,9 +222,11 @@ func (d *deps) aclAdd(c echo.Context) error {
 //	@Tags		acl
 //	@Accept		json
 //	@Param		spaceId	path	string					true	"Space ID"
-//	@Param		body	body	api.ACLOwnershipRequest	true	"New owner + old owner permission"
+//	@Param		body	body	api.ACLOwnershipRequest	true	"New owner + the role the previous owner keeps: reader, writer or admin"
 //	@Success	204
-//	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	400	{object}	api.ErrorEnvelope	"request.missing_field — newOwner or oldOwnerPerm is missing; request.invalid_field — oldOwnerPerm is none, guest or owner; request.schema — an unknown permission"
+//	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — the new owner is no member of the space"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/ownership [post]
 func (d *deps) aclOwnership(c echo.Context) error {
@@ -222,10 +237,9 @@ func (d *deps) aclOwnership(c echo.Context) error {
 	if req.NewOwner == "" {
 		return writeError(c, http.StatusBadRequest, "request.missing_field", "newOwner required", nil)
 	}
-	perm, ok := parsePermission(req.OldOwnerPerm)
-	if !ok {
-		return writeError(c, http.StatusBadRequest, "request.schema",
-			"unknown permission", map[string]any{"got": req.OldOwnerPerm})
+	perm, errResp, done := parseOldOwnerPerm(c, req.OldOwnerPerm)
+	if done {
+		return errResp
 	}
 	sp, errResp, done := d.resolveSpace(c)
 	if done {
@@ -243,6 +257,7 @@ func (d *deps) aclOwnership(c echo.Context) error {
 //	@Tags		acl
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/self-remove [post]
 func (d *deps) aclSelfRemove(c echo.Context) error {
@@ -272,7 +287,7 @@ func (d *deps) aclSelfRemove(c echo.Context) error {
 //	@Param			spaceId	path	string	true	"Space ID"
 //	@Success		204
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
-//	@Failure		409	{object}	api.ErrorEnvelope	"space.join_not_pending"
+//	@Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; space.join_not_pending"
 //	@Failure		500	{object}	api.ErrorEnvelope
 //	@Router			/spaces/{spaceId}/acl/cancel-join [post]
 func (d *deps) aclCancelJoin(c echo.Context) error {
@@ -306,6 +321,7 @@ func (d *deps) aclCancelJoin(c echo.Context) error {
 //	@Tags		acl
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/acl/stop-sharing [post]
 func (d *deps) aclStopSharing(c echo.Context) error {

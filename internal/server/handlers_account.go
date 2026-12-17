@@ -56,12 +56,12 @@ func (d *deps) accountGet(c echo.Context) error {
 // The request changes nothing on this device and does not sign out.
 //
 //	@Summary		Request deletion of the account from the network
-//	@Description	Asks the network to delete the account: every space the account owns enters pending deletion until deleteAt, and the network may stop syncing them. Revertible with DELETE /v1/account/deletion until then. Nothing changes on the device. A managed server requires the control token.
+//	@Description	Asks the network to delete the account: every space the account owns enters pending deletion until deleteAt, and the network may stop syncing them. Revertible with DELETE /v1/account/deletion until then. Nothing changes on the device. The network refuses the request, and takes nothing, while a space the account owns holds a child space of another account: 409 space.has_children. A managed server requires the control token.
 //	@Tags			account
 //	@Produce		json
 //	@Success		200	{object}	api.AccountDeletion
 //	@Failure		403	{object}	api.ErrorEnvelope
-//	@Failure		409	{object}	api.ErrorEnvelope
+//	@Failure		409	{object}	api.ErrorEnvelope	"account.deletion_pending, account.deleted, account.not_on_network; space.has_children — a space the account owns holds a child space of another account, and nothing is changed: delete those children, or hand their organizations to another owner, then ask again"
 //	@Failure		503	{object}	api.ErrorEnvelope
 //	@Router			/account/deletion [post]
 func (d *deps) accountDeletionRequest(c echo.Context) error {
@@ -90,6 +90,10 @@ func (d *deps) accountDeletionRevert(c echo.Context) error {
 	if !d.requireControl(c) {
 		return nil
 	}
+	return d.revertDeletionLive(c)
+}
+
+func (d *deps) revertDeletionLive(c echo.Context) error {
 	st, err := d.sdk.Account().RevertDeletion(c.Request().Context())
 	if err != nil {
 		return accountDeletionError(c, err)
@@ -101,7 +105,7 @@ func (d *deps) accountDeletionRevert(c echo.Context) error {
 // login that waits for its first sync: the revert needs the account key
 // and the network, not the account's data. The call runs as a goroutine
 // of the waiting engine, so a teardown cancels and joins it.
-func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
+func (d *deps) accountDeletionRevertWaiting(c echo.Context, w *loginWait) error {
 	if !d.requireControl(c) {
 		return nil
 	}
@@ -115,11 +119,8 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
 	// clears the wait there before it joins the engine's goroutines and
 	// closes the SDK.
 	d.openMu.Lock()
-	w := d.login.Load()
-	if w != nil && w.eng.done.Load() {
-		w = nil
-	}
-	if w != nil {
+	stillWaiting := w != nil && d.login.Load() == w && !w.eng.done.Load()
+	if stillWaiting {
 		w.eng.spawn(func(ctx context.Context) {
 			// Bound by the engine and by the request, like a gated call.
 			ctx, cancel := context.WithCancel(ctx)
@@ -130,7 +131,10 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context) error {
 		})
 	}
 	d.openMu.Unlock()
-	if w == nil {
+	if !stillWaiting {
+		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.revertDeletionLive(c) }); ran {
+			return err
+		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
 			"the login ended during the call — retry", nil)
 	}
@@ -178,6 +182,10 @@ func accountDeletionError(c echo.Context, err error) error {
 	case errors.Is(err, space.ErrNetworkUnavailable):
 		return writeError(c, http.StatusServiceUnavailable, api.ErrAccountNetworkUnavailable,
 			"the network did not complete the call, but may have taken it — read the deletion state before retrying", nil)
+	// The coordinator's refusal of a request: it took nothing.
+	case errors.Is(err, space.ErrSpaceHasChildren):
+		return writeError(c, http.StatusConflict, "space.has_children",
+			"a space the account owns holds a child space of another account: delete those children, or hand their organizations to another owner, then request the deletion again; nothing was changed", nil)
 	}
 	return sdkOpError(c, err, nil)
 }
@@ -188,7 +196,7 @@ func accountDeletionError(c echo.Context, err error) error {
 // last answer, and is omitted when there never was one.
 //
 //	@Summary		Network limits of the account
-//	@Description	The file-storage pool with its usage and the shared-spaces limit. Each part is the network's last answer, kept on the device (see fetchedAt), and omitted when the network never answered. A request waits for the network at most five seconds; an unreachable network is a 200.
+//	@Description	The file-storage pool with its usage, the shared-spaces limit and the child-spaces limit. Each part is the network's last answer, kept on the device (see fetchedAt), and omitted when the network never answered. A request waits for the network at most five seconds; an unreachable network is a 200.
 //	@Tags			account
 //	@Produce		json
 //	@Success		200	{object}	api.AccountLimitsResponse
@@ -199,6 +207,12 @@ func (d *deps) accountLimits(c echo.Context) error {
 	if err != nil {
 		return sdkOpError(c, err, nil)
 	}
+	return c.JSON(http.StatusOK, accountLimitsToAPI(limits))
+}
+
+// accountLimitsToAPI shapes the SDK's limits onto the wire; a part the
+// network never answered for stays out.
+func accountLimitsToAPI(limits space.AccountLimits) api.AccountLimitsResponse {
 	var resp api.AccountLimitsResponse
 	if s := limits.Storage; s != nil {
 		resp.Storage = &api.AccountStorageLimits{LimitBytes: s.LimitBytes, UsageBytes: s.UsageBytes, FetchedAt: s.FetchedAt}
@@ -206,7 +220,10 @@ func (d *deps) accountLimits(c echo.Context) error {
 	if s := limits.SharedSpaces; s != nil {
 		resp.SharedSpaces = &api.AccountSharedSpacesLimits{Limit: s.Limit, FetchedAt: s.FetchedAt}
 	}
-	return c.JSON(http.StatusOK, resp)
+	if s := limits.ChildSpaces; s != nil {
+		resp.ChildSpaces = &api.AccountChildSpacesLimits{Limit: s.Limit, FetchedAt: s.FetchedAt}
+	}
+	return resp
 }
 
 // accountUpdateMetadata handles PUT /v1/account/metadata.
@@ -245,7 +262,7 @@ func (d *deps) accountUpdateMetadata(c echo.Context) error {
 		Name:        req.Name,
 		Description: req.Description,
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, space.ErrPlanRequired) {
 		if errors.Is(err, space.ErrProfileFieldInvalid) {
 			return writeError(c, http.StatusBadRequest, "request.invalid_field",
 				"name and description must not contain NUL", nil)

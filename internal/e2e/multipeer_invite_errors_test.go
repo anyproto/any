@@ -7,15 +7,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
 )
 
-// TestE2E_MultipeerInviteRefusals covers the invite refusals that carry
-// a typed 4xx. An admin's mint is allowed by the ACL; the coordinator's
-// make-shareable refuses it.
+// TestE2E_MultipeerInviteRefusals: a join with an invite the owner
+// revoked is 410 invite.revoked and posts no request. A guest token
+// over a pending member request answers with the joining row, and any
+// token from an active member is 409 space.already_member. A space
+// holds one request-to-join invite, so an admin's mint is 409
+// invite.duplicate while the owner's exists. The admin revokes it and
+// mints its own: the ACL lets an admin do both, and only the owner's
+// mint asks the coordinator to make the space shareable.
 func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -125,16 +132,20 @@ func TestE2E_MultipeerInviteRefusals(t *testing.T) {
 		t.Fatalf("join by an active member: %+v, want space.already_member for %s", env.Error, sp.Id)
 	}
 
-	mustStatus(t, http.MethodDelete,
-		owner.base+"/v1/spaces/"+sp.Id+"/invites/"+invs.Invites[0].RecordId,
-		"", http.StatusNoContent)
-	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/join",
-		string(body), http.StatusConflict); code != "space.already_member" {
-		t.Fatalf("join by an active member with a revoked invite: code = %q, want space.already_member", code)
-	}
+	// The join left the owner's invite in place.
+	require.Equal(t, "invite.duplicate", mustErrorCode(t, http.MethodPost,
+		joiner.base+"/v1/spaces/"+sp.Id+"/invites", "", http.StatusConflict),
+		"admin invite create beside the owner's invite")
 
-	if code := mustErrorCode(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
-		"", http.StatusForbidden); code != "acl.forbidden" {
-		t.Fatalf("admin invite create: code = %q, want acl.forbidden", code)
-	}
+	mustStatus(t, http.MethodDelete, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
+		"", http.StatusNoContent)
+	require.Equal(t, "space.already_member", mustErrorCode(t, http.MethodPost,
+		joiner.base+"/v1/spaces/join", string(body), http.StatusConflict),
+		"join by an active member with a revoked invite")
+
+	var byAdmin api.InviteCreateResponse
+	mustJSON(t, http.MethodPost, joiner.base+"/v1/spaces/"+sp.Id+"/invites",
+		"", http.StatusCreated, &byAdmin)
+	require.Equal(t, sp.Id, byAdmin.SpaceId, "admin invite create after the revoke")
+	require.NotEmpty(t, byAdmin.InviteToken, "admin invite create after the revoke")
 }

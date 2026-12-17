@@ -75,6 +75,31 @@ func TestCORS_GetCarriesACAOForDesktopOrigin(t *testing.T) {
 	}
 }
 
+// The webview reads Retry-After off a reply only when the server
+// exposes it: the allowed origins get it exposed, and no other origin.
+func TestCORS_ExposesRetryAfter(t *testing.T) {
+	e := buildEcho(newUnauthorizedDeps(t))
+	for origin, want := range map[string]string{
+		desktopOrigin:            "Retry-After",
+		"http://tauri.localhost": "Retry-After",
+		"https://evil.example":   "",
+		"":                       "",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("origin %q: health status = %d", origin, rec.Code)
+		}
+		if got := rec.Header().Get("Access-Control-Expose-Headers"); got != want {
+			t.Errorf("origin %q: Access-Control-Expose-Headers = %q, want %q", origin, got, want)
+		}
+	}
+}
+
 func TestCORS_NoOriginGetsNoACAO(t *testing.T) {
 	d, teardown := newTestDeps(t)
 	defer teardown()

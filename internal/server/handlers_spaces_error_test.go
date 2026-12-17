@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
 )
@@ -35,15 +37,20 @@ func TestSpaceError_Mapping(t *testing.T) {
 			e := echo.New()
 			rec := httptest.NewRecorder()
 			c := e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)
-			if err := spaceError(c, tc.err, "s1"); err != nil {
-				t.Fatalf("spaceError returned %v", err)
-			}
-			if rec.Code != tc.wantHTTP {
-				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.wantHTTP, rec.Body.String())
-			}
-			if got := errEnvCode(t, rec.Body.Bytes()); got != tc.wantCode {
-				t.Errorf("code = %q, want %q", got, tc.wantCode)
-			}
+			require.NoError(t, spaceError(c, tc.err, "s1"))
+			require.Equal(t, tc.wantHTTP, rec.Code, rec.Body.String())
+			assert.Equal(t, tc.wantCode, errEnvCode(t, rec.Body.Bytes()))
 		})
 	}
+}
+
+func TestSpaceDeleteError_CoordinatorSpaceDeleted(t *testing.T) {
+	var d deps
+	e := echo.New()
+	rec := httptest.NewRecorder()
+	c := e.NewContext(httptest.NewRequest(http.MethodDelete, "/v1/spaces/s1", nil), rec)
+	err := fmt.Errorf("cancel join: %w", space.ErrCoordinatorSpaceDeleted)
+	require.NoError(t, d.spaceDeleteError(c, err, "s1"))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Equal(t, "acl.space_deleted", errEnvCode(t, rec.Body.Bytes()))
 }

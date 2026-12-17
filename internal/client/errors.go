@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/anyproto/any/internal/api"
 )
@@ -66,6 +68,10 @@ func (b streamBody) Read(p []byte) (int, error) {
 type ServerError struct {
 	Status int
 	API    api.APIError
+	// RetryAfter is the reply's Retry-After: how long to wait before
+	// repeating the same call (409 space.not_pushed on the routes that
+	// share a space). Zero when the reply carries none.
+	RetryAfter time.Duration
 }
 
 func (e *ServerError) Error() string {
@@ -80,7 +86,7 @@ func (e *ServerError) IsServer() bool { return e.Status >= 500 }
 
 func parseServerError(resp *http.Response) error {
 	raw, _ := io.ReadAll(resp.Body)
-	out := &ServerError{Status: resp.StatusCode}
+	out := &ServerError{Status: resp.StatusCode, RetryAfter: retryAfter(resp.Header)}
 	if len(raw) > 0 {
 		var env api.ErrorEnvelope
 		if err := json.Unmarshal(raw, &env); err == nil {
@@ -92,4 +98,14 @@ func parseServerError(resp *http.Response) error {
 		out.API.Message = http.StatusText(resp.StatusCode)
 	}
 	return out
+}
+
+// retryAfter reads a Retry-After header given in seconds, the form the
+// server sends; zero for any other value.
+func retryAfter(h http.Header) time.Duration {
+	secs, err := strconv.ParseUint(h.Get("Retry-After"), 10, 31)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(secs) * time.Second
 }
