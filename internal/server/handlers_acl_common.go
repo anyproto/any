@@ -120,7 +120,10 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if networkUnreachable(c, err) {
+		return writeNetworkUnreachable(c, err, details)
+	}
+	if requestCancelled(c, err) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
 	if errors.Is(err, space.ErrPlanRequired) {

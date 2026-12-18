@@ -16,6 +16,7 @@ import (
 	"github.com/anyproto/any-sync-sdk/space"
 
 	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/errkind"
 )
 
 // Version-history surface over SDK Space.History() (SDK
@@ -341,7 +342,7 @@ func historyError(c echo.Context, err error) error {
 		return writeError(c, http.StatusNotFound, "history.truncated",
 			"earlier changes are not available on this device", nil)
 	default:
-		handlerLog.Error("unclassified history error", zap.Error(err))
+		handlerLog.Error("unclassified history error", zap.Error(err), errkind.Field(err))
 		return writeError(c, http.StatusInternalServerError, "internal", "internal error", nil)
 	}
 }

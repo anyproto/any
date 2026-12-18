@@ -23,6 +23,7 @@ import (
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.not_parent_member — in a child space, the joiner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion; acl.no_guest_role — permission guest in an organization or one of its child spaces"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/accept [post]
 func (d *deps) aclAccept(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLAcceptRequest](c, "")
@@ -59,6 +60,7 @@ func (d *deps) aclAccept(c echo.Context) error {
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/decline [post]
 func (d *deps) aclDecline(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLDeclineRequest](c, "")
@@ -90,6 +92,7 @@ func (d *deps) aclDecline(c echo.Context) error {
 //	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — an identity the ACL holds no account of"
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.limit_reached — the owner's plan is at its limit of readers or writers for the space; acl.no_guest_role — a change to guest in an organization or one of its child spaces, and no change of the batch is made"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/permissions [post]
 func (d *deps) aclChangePermissions(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLChangePermissionsRequest](c, "")
@@ -134,6 +137,7 @@ func (d *deps) aclChangePermissions(c echo.Context) error {
 //	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — an identity the ACL holds no account of"
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/remove [post]
 func (d *deps) aclRemove(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLRemoveRequest](c, "")
@@ -228,6 +232,7 @@ func (d *deps) aclAdd(c echo.Context) error {
 //	@Failure	404	{object}	api.ErrorEnvelope	"members.not_found — the new owner is no member of the space"
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.not_parent_member — in a child space, the new owner is not a member of the parent; space.parent_not_available — in a child space, the parent's ACL is not on the network yet; space.parent_deleted — in a child space, the parent is deleted or in deletion"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/ownership [post]
 func (d *deps) aclOwnership(c echo.Context) error {
 	req, ok := bindBodyStrict[api.ACLOwnershipRequest](c, "")
@@ -259,6 +264,7 @@ func (d *deps) aclOwnership(c echo.Context) error {
 //	@Success	204
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/self-remove [post]
 func (d *deps) aclSelfRemove(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)
@@ -289,6 +295,7 @@ func (d *deps) aclSelfRemove(c echo.Context) error {
 //	@Failure		404	{object}	api.ErrorEnvelope	"space.not_found"
 //	@Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; space.join_not_pending"
 //	@Failure		500	{object}	api.ErrorEnvelope
+//	@Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router			/spaces/{spaceId}/acl/cancel-join [post]
 func (d *deps) aclCancelJoin(c echo.Context) error {
 	id := c.Param("spaceId")
@@ -323,6 +330,7 @@ func (d *deps) aclCancelJoin(c echo.Context) error {
 //	@Success	204
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/acl/stop-sharing [post]
 func (d *deps) aclStopSharing(c echo.Context) error {
 	sp, errResp, done := d.resolveSpace(c)

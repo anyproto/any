@@ -36,7 +36,7 @@ Every error response — regardless of status code — has the same body:
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
-| 503    | Request cancelled or the engine tearing down (`server.unavailable`); embedder unreachable (`index.embedder_unavailable`); the any-sync network out of reach for a call that needs its answer (`network.unreachable`); a login waits for the account's first sync (`auth.login_pending`) |
+| 503    | Request cancelled or the engine tearing down (`server.unavailable`); embedder unreachable (`index.embedder_unavailable`); the any-sync network out of reach for a call that needs its answer (`network.unreachable`, `account.network_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
 No caller authentication in v1 (loopback is the trust boundary). The
@@ -51,6 +51,10 @@ authentication.
 
 Handler errors and recovered panics log at `error` on the server
 (panics with their stack). Clients receive the sanitized body only.
+An unclassified error and `space.not_available` also log `errorKind`: the
+error's types, sentinels and errno or SQLite codes, outermost first,
+joined by `/` (`space.ErrSpaceNotAvailable/sqlite:SQLITE_NOTADB`). It
+holds no error text, so it carries no paths or user data.
 
 ## Error code namespace
 
@@ -87,6 +91,7 @@ shutdown.not_managed             # 403 — standalone server refuses POST /v1/sh
 
 space.not_found                  # 404 — the account has no such space; on GET …/children and the /v1/children/:childId routes, which ask the network: the coordinator does not know the space. GET …/children answers space.not_pushed instead for a space the account holds as active; the /v1/children/:childId routes answer space.not_found for the account's own child that has not reached the network yet too
 space.not_accepted               # 409 — join pending approval; space not materialized yet
+space.not_available              # 409 — the space is known but does not open on this device: its local storage fails to open, or its pull from the nodes fails (details.spaceId). Not permanent: retry on a user action or a space-list update, not in a loop
 space.deleted                    # 409 — space is deleted (row is a tombstone); 1-1s re-creatable via one-to-one start; a space of another account joinable again via POST /v1/spaces/join; on GET …/children and on the members and acl routes under /v1/children/:childId: the coordinator holds the space as deleted or in deletion
 space.already_member             # 409 — POST /v1/spaces/join by an active member, or with a guest token for a space tracked outside guest mode
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
@@ -106,7 +111,7 @@ space.not_child                  # 409 — POST …/retry-push or a /v1/children
 space.not_stored                 # 409 — POST …/retry-push on a device that holds no copy of the space; a device that holds it retries the push
 space.not_pushed                 # 409 — POST …/invites, …/guest-key or …/acl/add by the owner of a space the coordinator does not know yet: the first push of the account's own space has not landed within the call's wait of 20 seconds. The reply carries Retry-After: 30, the seconds between two tries of the push: the space is in the account's list and reaches the network by itself, so repeat the call after that time. Also GET …/children, at once and with no Retry-After, for a space the account holds as active and the coordinator does not know yet: a parent created a moment ago. Only a row with no refusal answers it: a refused child answers the code of its refusal
 
-members.not_found                # 404 — the member a members / ACL operation names is unknown: GET …/members/:identity, or an identity the space's ACL holds no account of on POST …/acl/remove, …/acl/permissions and …/acl/ownership, under /v1/spaces/:spaceId and /v1/children/:childId alike
+members.not_found                # 404 — the member a members / ACL operation names is unknown: GET …/members/:identity, or an identity the space's ACL holds no account of on POST …/acl/remove, …/acl/permissions and …/acl/ownership, under /v1/spaces/:spaceId and /v1/children/:childId alike; on remove also one removed already, so a repeated remove reads as done, or a pending joiner, whose request is declined instead
 acl.forbidden                    # 403 — the ACL refuses the operation for this account's permissions (invite create and direct add take an admin or the owner; giving the admin role on an accept, a direct add or a permission change, and changing or removing an admin, take the owner), or the coordinator refuses the owner's make-shareable for an account it does not hold as the owner
 acl.limit_reached                # 409 — the coordinator refuses an ACL operation for the space owner's plan, whoever calls: the owner's shared spaces on the first share of a space (invite create, guest key, direct add), or the space's readers or writers (accept, change permissions, direct add, guest key). A plan that allows at most one reader and one writer refuses every record that lets an account in, whatever role it leaves the account with (accept, direct add, guest key, invite create, and a new request of the joiner's POST /v1/spaces/join, which writes no row; a join whose request stands on the ACL already posts nothing and answers 202), and takes removals, read-key changes, ownership changes and cancel-join. One code for both limits; GET /v1/account/limits reads the shared-spaces limit. Also the limit of spaces for one account, at the push of a child space: POST …/retry-push when the coordinator refuses the child again because the account that created it is at that limit (refusal space_limit_reached on the row), and POST …/invites, …/acl/add and GET …/children on that child. The message names the limit; no route reads its number
 acl.record_not_found             # 404 — the ACL record the operation names does not exist
@@ -197,7 +202,7 @@ device.pruned                    # 409 — this device was pruned: PUT /me is ab
 
 file.not_found                   # 404 — unknown fileId / objectId, or files query before the first attach
 file.not_durable                 # 409 — offload refused: local bytes are the only copy (not backed up yet)
-file.not_available               # 409 — the first byte asked for is not local and not fetchable yet (no reachable peer holds it, and it is not durable yet or there is no public read base); retry after the row gains networkSign. Also an avatar download whose bytes the network cannot serve yet
+file.not_available               # 409 — the first byte asked for is not local and not fetchable yet (no reachable peer holds it, and it is not durable yet, there is no public read base, or the public read cannot reach its host or gets a 429 or 5xx); retry after the row gains networkSign, or once the network is back. Also an avatar download whose bytes the network cannot serve yet
 file.variant_invalid             # 400 — variant/variantOf pairing broken, or original on a different object
 
 history.version_not_found        # 404 — unknown version (ChangeId), or not in this object's DAG
@@ -275,7 +280,7 @@ sdk.store_corrupt                # 500 — the account's SDK store (sdk.db) has 
 
 storage.no_space                 # 507 — the device has no disk space left: POST /v1/auth could not create the account dir, write the device key or open a store; free space and retry
 
-network.unreachable              # 503 — a call that needs an answer from the any-sync network reached no coordinator or node: POST …/retry-push, GET …/children and the /v1/children/:childId routes; nothing was changed, retry when the network is back. On retry-push also a node that was reached and gave no answer about the child's own parent in its time; a call whose own request ended first is 503 server.unavailable. Also DELETE /v1/spaces/:spaceId on an organization this account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete (not reached, none within five seconds, or a failure): nothing is written on this device, and the deletion can be pending on the network when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer. Also POST …/invites, …/guest-key and …/acl/add when no coordinator or node could be reached
+network.unreachable              # 503 — a call that needs an answer from the any-sync network reached no coordinator or node: POST …/retry-push, GET …/children and the /v1/children/:childId routes; nothing was changed, retry when the network is back. On retry-push also a node that was reached and gave no answer about the child's own parent in its time; a call whose own request ended first is 503 server.unavailable. Also DELETE /v1/spaces/:spaceId on an organization this account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete (not reached, none within five seconds, or a failure): nothing is written on this device, and the deletion can be pending on the network when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer. Also the ACL routes, invite and guest-key writes, join, cancel join and DELETE of a joining space when the coordinator or the space's nodes could not be reached or did not complete the call. An ACL write cut mid-way may have landed: read the state before retrying it; a join and a cancel join are safe to retry
 server.unavailable               # 503 — request cancelled / engine tearing down; POST …/invites, …/guest-key or …/acl/add, past the wait for the space's first push, when a request that publishes the record is not answered within 30 seconds or the call does not end within its one minute (the record may stand). A logout or a shutdown does not cancel such a call, and its reply can be lost
 server.internal                  # 500 — the embedded usecase catalog failed to compile (catalog routes, and every write the catalog handles gate: type and collection create, a bundle install, an xkey rename)
 internal                         # 500 — catch-all

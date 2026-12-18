@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,6 +31,10 @@ func TestSpaceError_Mapping(t *testing.T) {
 			"s1", space.ErrSpaceDeleted), http.StatusConflict, "space.deleted"},
 		{"unknown", fmt.Errorf("spaceimpl: %w %q",
 			space.ErrSpaceUnknown, "s1"), http.StatusNotFound, "space.not_found"},
+		{"unavailable", fmt.Errorf("%w: %w", space.ErrSpaceNotAvailable,
+			errors.New(`open "/private/var/s1.db": file is not a database`)), http.StatusConflict, "space.not_available"},
+		{"unavailable on a dial timeout", fmt.Errorf("%w: %w", space.ErrSpaceNotAvailable,
+			context.DeadlineExceeded), http.StatusConflict, "space.not_available"},
 		{"fallback", errors.New("boom"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tc := range cases {
@@ -39,7 +44,10 @@ func TestSpaceError_Mapping(t *testing.T) {
 			c := e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)
 			require.NoError(t, spaceError(c, tc.err, "s1"))
 			require.Equal(t, tc.wantHTTP, rec.Code, rec.Body.String())
-			assert.Equal(t, tc.wantCode, errEnvCode(t, rec.Body.Bytes()))
+			env := decodeErrEnvelope(t, rec.Body.Bytes())
+			assert.Equal(t, tc.wantCode, env.Code)
+			assert.Equal(t, "s1", env.Details["spaceId"])
+			assert.NotContains(t, rec.Body.String(), "/private/var", "no path on the wire")
 		})
 	}
 }
