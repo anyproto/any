@@ -346,8 +346,8 @@ func writeRefused(err error) bool {
 // the canonical envelope. Conservative mirror of spaceError until
 // the SDK exports comparable sentinels.
 func sdkOpError(c echo.Context, err error, details map[string]any) error {
-	if networkUnavailable(c, err) {
-		return writeNetworkUnavailable(c, err, details)
+	if networkUnreachable(c, err) {
+		return writeNetworkUnreachable(c, err, details)
 	}
 	if requestCancelled(c, err) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
@@ -631,17 +631,17 @@ func requestCancelled(c echo.Context, err error) bool {
 	return c.Request().Context().Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// networkUnavailable reports a call the network could not take while the
+// networkUnreachable reports a call the network could not take while the
 // request is alive. Checked before the context case: a timeout in the
 // cause matches context.DeadlineExceeded too.
-func networkUnavailable(c echo.Context, err error) bool {
-	return errors.Is(err, space.ErrNetworkUnavailable) && c.Request().Context().Err() == nil
+func networkUnreachable(c echo.Context, err error) bool {
+	return errors.Is(err, space.ErrOffline) && c.Request().Context().Err() == nil
 }
 
-// writeNetworkUnavailable answers 503 network.unavailable. The message is
+// writeNetworkUnreachable answers 503 network.unreachable. The message is
 // fixed: the cause names hosts and addresses.
-func writeNetworkUnavailable(c echo.Context, err error, details map[string]any) error {
-	handlerLog.Warn("network unavailable", zap.Error(err), errkind.Field(err))
-	return writeError(c, http.StatusServiceUnavailable, "network.unavailable",
+func writeNetworkUnreachable(c echo.Context, err error, details map[string]any) error {
+	handlerLog.Warn("network unreachable", zap.Error(err), errkind.Field(err))
+	return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
 		"the network could not be reached or did not complete the call; a call cut mid-way may have landed, so read the state before retrying", details)
 }

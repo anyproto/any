@@ -444,7 +444,7 @@ func (d *deps) spaceSync(c echo.Context) error {
 // @Success	204
 // @Failure	409	{object}	api.ErrorEnvelope
 // @Failure	500	{object}	api.ErrorEnvelope
-// @Failure	503	{object}	api.ErrorEnvelope	"network.unavailable — the network could not be reached or did not complete the call"
+// @Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 // @Router		/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")
@@ -693,8 +693,8 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 		return writeError(c, http.StatusConflict, "space.not_available",
 			"the space cannot be opened on this device", udet)
 	}
-	if networkUnavailable(c, err) {
-		return writeNetworkUnavailable(c, err, udet)
+	if networkUnreachable(c, err) {
+		return writeNetworkUnreachable(c, err, udet)
 	}
 	if requestCancelled(c, err) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)

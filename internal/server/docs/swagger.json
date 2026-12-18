@@ -8055,7 +8055,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Join a space via invite token",
@@ -8340,7 +8340,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Delete a space",
@@ -8535,7 +8535,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Accept a join request",
@@ -8619,7 +8619,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Add members directly (bypasses invite flow)",
@@ -8684,7 +8684,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Cancel your pending join request",
@@ -8768,7 +8768,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Decline a join request",
@@ -8842,7 +8842,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Transfer ownership",
@@ -8936,7 +8936,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Change member permissions (batch)",
@@ -9020,7 +9020,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove members (rotates read key)",
@@ -9064,7 +9064,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove yourself from a space",
@@ -9108,7 +9108,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Stop sharing (removes all non-owners)",
@@ -11553,7 +11553,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke the space's guest key",
@@ -11623,7 +11623,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Create (or return) the space's guest key — public read-only access",
@@ -11792,7 +11792,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke all invites",
@@ -11900,7 +11900,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Create an invite",
@@ -11963,7 +11963,7 @@
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke a single invite",

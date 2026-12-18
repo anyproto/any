@@ -36,7 +36,7 @@ Every error response — regardless of status code — has the same body:
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
-| 503    | Request cancelled or the engine tearing down (`server.unavailable`); the network could not be reached (`network.unavailable`, `account.network_unavailable`); embedder unreachable (`index.embedder_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
+| 503    | Request cancelled or the engine tearing down (`server.unavailable`); the network could not be reached (`network.unreachable`, `account.network_unavailable`); embedder unreachable (`index.embedder_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
 No caller authentication in v1 (loopback is the trust boundary). The
@@ -267,7 +267,7 @@ sdk.store_corrupt                # 500 — the account's SDK store (sdk.db) has 
 
 storage.no_space                 # 507 — the device has no disk space left: POST /v1/auth could not create the account dir, write the device key or open a store; free space and retry
 
-network.unavailable              # 503 — the coordinator or the space's nodes could not be reached or did not complete the call: ACL operations, join, cancel join, and DELETE of a joining space. An ACL write cut mid-way may have landed: read the state before retrying it; a join and a cancel join are safe to retry
+network.unreachable              # 503 — the coordinator or the space's nodes could not be reached or did not complete the call: ACL operations, join, cancel join, and DELETE of a joining space. An ACL write cut mid-way may have landed: read the state before retrying it; a join and a cancel join are safe to retry
 server.unavailable               # 503 — request cancelled / engine tearing down
 server.internal                  # 500 — the embedded usecase catalog failed to compile (catalog routes, and every write the catalog handles gate: type and collection create, a bundle install, an xkey rename)
 internal                         # 500 — catch-all

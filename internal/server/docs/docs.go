@@ -8062,7 +8062,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Join a space via invite token",
@@ -8347,7 +8347,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Delete a space",
@@ -8542,7 +8542,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Accept a join request",
@@ -8626,7 +8626,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Add members directly (bypasses invite flow)",
@@ -8691,7 +8691,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Cancel your pending join request",
@@ -8775,7 +8775,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Decline a join request",
@@ -8849,7 +8849,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Transfer ownership",
@@ -8943,7 +8943,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Change member permissions (batch)",
@@ -9027,7 +9027,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove members (rotates read key)",
@@ -9071,7 +9071,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove yourself from a space",
@@ -9115,7 +9115,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Stop sharing (removes all non-owners)",
@@ -11560,7 +11560,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke the space's guest key",
@@ -11630,7 +11630,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Create (or return) the space's guest key — public read-only access",
@@ -11799,7 +11799,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke all invites",
@@ -11907,7 +11907,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Create an invite",
@@ -11970,7 +11970,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unavailable — the network could not be reached or did not complete the call"
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke a single invite",

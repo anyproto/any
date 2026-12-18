@@ -76,14 +76,18 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 	if err == nil {
 		return nil
 	}
-	if networkUnavailable(c, err) {
-		return writeNetworkUnavailable(c, err, details)
+	if networkUnreachable(c, err) {
+		return writeNetworkUnreachable(c, err, details)
 	}
 	if requestCancelled(c, err) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
 	if errors.Is(err, space.ErrNotFound) {
 		return writeError(c, http.StatusNotFound, "members.not_found", err.Error(), details)
+	}
+	if errors.Is(err, space.ErrAccountNotFound) {
+		return writeError(c, http.StatusNotFound, "members.not_found",
+			"the space's ACL holds no account of this identity", details)
 	}
 	if errors.Is(err, space.ErrAclRecordNotFound) {
 		return writeError(c, http.StatusNotFound, "acl.record_not_found",

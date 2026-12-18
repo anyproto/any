@@ -5915,7 +5915,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Delete a space
       tags:
@@ -6034,7 +6034,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Accept a join request
       tags:
@@ -6087,7 +6087,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Add members directly (bypasses invite flow)
       tags:
@@ -6134,7 +6134,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Cancel your pending join request
       tags:
@@ -6185,7 +6185,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Decline a join request
       tags:
@@ -6230,7 +6230,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Transfer ownership
       tags:
@@ -6288,7 +6288,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Change member permissions (batch)
       tags:
@@ -6339,7 +6339,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Remove members (rotates read key)
       tags:
@@ -6367,7 +6367,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Remove yourself from a space
       tags:
@@ -6395,7 +6395,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Stop sharing (removes all non-owners)
       tags:
@@ -7886,7 +7886,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Revoke the space's guest key
       tags:
@@ -7934,7 +7934,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Create (or return) the space's guest key — public read-only access
       tags:
@@ -8038,7 +8038,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Revoke all invites
       tags:
@@ -8107,7 +8107,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Create an invite
       tags:
@@ -8147,7 +8147,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Revoke a single invite
       tags:
@@ -11909,7 +11909,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: network.unavailable — the network could not be reached or did
+          description: network.unreachable — the network could not be reached or did
             not complete the call
       summary: Join a space via invite token
       tags:

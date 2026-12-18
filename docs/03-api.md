@@ -4943,7 +4943,7 @@ the owner accepts. Every ACL write — these routes, the invite and
 guest-key writes, and `POST /v1/spaces/join` with a member invite —
 answers `409 acl.space_deleted` while the network holds the space as
 deleted or in pending deletion (§ Account → Deletion), and
-`503 network.unavailable` when the coordinator or the space's nodes
+`503 network.unreachable` when the coordinator or the space's nodes
 cannot be reached or do not complete the call. An ACL write cut mid-way
 may have landed: read the state before retrying it; a join and a
 cancel-join are safe to retry.

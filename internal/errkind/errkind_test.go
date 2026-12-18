@@ -34,7 +34,7 @@ func TestOf(t *testing.T) {
 		{"plain text", fmt.Errorf("open %s: broken", secret), Unknown},
 		{"path errno", fmt.Errorf("load: %w", &fs.PathError{Op: "open", Path: secret, Err: syscall.EACCES}), "fs.PathError/EACCES"},
 		{"dns", fmt.Errorf("%w: %w", space.ErrFileNotAvailable, dns), "space.ErrFileNotAvailable/url.Error/net.OpError:dial/net.DNSError:not_found"},
-		{"no node", fmt.Errorf("%w: acl: %w", space.ErrNetworkUnavailable, syncnet.ErrUnableToConnect), "space.ErrNetworkUnavailable/net.ErrUnableToConnect"},
+		{"no node", fmt.Errorf("%w: acl: %w", space.ErrOffline, syncnet.ErrUnableToConnect), "space.ErrOffline/net.ErrUnableToConnect"},
 		{"cancelled", fmt.Errorf("query %q: %w", secret, context.Canceled), "context.Canceled"},
 		{"joined", errors.Join(errors.New(secret), syscall.ENOSPC), "ENOSPC"},
 	}
