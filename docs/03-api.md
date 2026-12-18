@@ -5434,6 +5434,10 @@ keeps the QUIC listener down.
 
 - `middleware.Recover` — catch panics, log the stack, return 500.
 - `middleware.RequestID` — generate an id per request for the logs.
+- **Server-Timing**: every response carries `Server-Timing: app;dur=<ms>`,
+  the time from the request reaching the server to its response
+  headers, in milliseconds. For a JSON body that includes encoding it;
+  for a stream (SSE, file content) it is the time to the first byte.
 - **Logger middleware** wired to `any-sync/app/logger` — one line per
   request (path, status, duration).
 - `middleware.BodyLimit("1M")` — reject bodies over 1 MB (1,000,000
