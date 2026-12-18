@@ -5647,7 +5647,9 @@ the owner's, and `403 acl.forbidden` for an admin. SDK refusals map to
 `403 acl.forbidden` (insufficient permissions),
 `404 acl.record_not_found` (no such ACL record),
 `404 members.not_found` (`remove`, `permissions` or `ownership` names
-an identity the ACL holds no account of) and
+an identity the ACL holds no account of; for `remove` also one removed
+already, so a repeated remove reads as done, or a pending joiner, whose
+request is declined instead) and
 `409 acl.limit_reached` (the owner's plan is at its limit of readers or
 writers for the space, or of shared spaces). A join request counts
 against neither limit: the space takes it, and the refusal comes when

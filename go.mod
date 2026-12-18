@@ -34,6 +34,7 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
+	storj.io/drpc v1.1.1
 )
 
 require (
@@ -172,7 +173,6 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 	modernc.org/sqlite v1.37.1 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
-	storj.io/drpc v1.1.1 // indirect
 )
 
 tool github.com/swaggo/swag/v2/cmd/swag
