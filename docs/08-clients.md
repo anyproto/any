@@ -659,12 +659,14 @@ on the network — it registers the file, queues the backup and returns
 backed up in the space); a persistent queue uploads in the background.
 Treat the 201 as done and don't block the UI on `durable`. For a
 "not backed up" badge, hold `GET …/files/stats` and refresh it on
-`GET …/files/subscribe` events (state `inflight`/`limited` →
+`GET …/files/subscribe` events (state `inflight`/`limited`/`plan_required` →
 `durable`). `limited` means the network refused for quota on the charged
 storage pool — the space owner's pool on non-1-1 spaces, or each
 uploader's own pool on 1-1 spaces — offer a retry
 (`POST …/files/:fileId/retry`) once the charged pool has room again
-(`GET /v1/account/limits` reads this account's pool).
+(`GET /v1/account/limits` reads this account's pool). `plan_required`
+means file backup waits for a sync plan and resumes automatically once
+the account holds one.
 
 **Receiving a file another member sent.** There is no push
 notification channel to build — the file IS space data. Subscribe to
@@ -998,11 +1000,18 @@ auth UI may offer. These rules are normative for every client:
    Logging in to an existing account on a device that holds nothing of
    it does not open until the account has synced once: the reply and
    `GET /v1/auth` carry `login`, `authorized` stays false, and guarded
-   routes but `DELETE /v1/account/deletion` answer
-   `503 auth.login_pending`. Show a "waiting for sync"
-   screen driven by `login.sync` and the peer counts — `offline` means
-   nothing to sync from is connected — follow `GET /v1/auth?wait=<revision>`
-   (`03-api.md` § Auth) until `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
+   routes but `DELETE /v1/account/deletion` and
+   `POST /v1/account/access-code` answer `503 auth.login_pending`. Show
+   a "waiting for sync" screen driven by `login.sync` and the peer
+   counts — `offline` means nothing to sync from is connected, while
+   `plan_required` completes on its own when the account's space list
+   already exists on a sync node, or when absent on sync nodes waits in
+   `plan_required` until a direct P2P peer syncs it, an access code is
+   redeemed (`POST /v1/account/access-code`, opening with whatever
+   spaces the network/account holds), or `DELETE /v1/auth/login`
+   cancels — follow
+   `GET /v1/auth?wait=<revision>` (`03-api.md` § Auth) until
+   `authorized`, and offer a cancel: `DELETE /v1/auth/login`, called
    while `login` is reported, discards the login and what it made on
    the device, so forget the account after it. Start nothing that works
    on the account before then. The wait can outlast the app: a login
@@ -1135,6 +1144,276 @@ Call patterns:
   unbounded stream holds every record of the dataset.
 - **Retention is deleting objects.** Deleting an object removes its
   records; a live stream sees them leave as `removed`.
+
+## 17. Child spaces: read the row, govern by the child's id
+
+A child space is a full space created under a parent: its own members,
+its own read key. Membership in the parent gives no access to it; the
+parent's owner and admins govern it, and read it only as members of it.
+The parent is an **organization**: a space of type `any.organization`,
+created as one, and otherwise a space like any other. Full contract:
+`03-api.md` § Child spaces.
+
+**Create** the organization with its type, and a child with the
+parent's id. Offer the child when the row's `type` is
+`any.organization` and its `SpaceInfo.ownRole` is `writer`, `admin` or
+`owner`. The call is local: it answers `403
+space.parent_permission_denied` and creates nothing when the row shows
+`reader`, and does not judge a row whose role reads `none`, as on a
+device that has not loaded the parent.
+
+```json
+POST /v1/spaces
+{ "name": "Acme", "spaceType": "any.organization" }    // → 201 SpaceInfo, type any.organization
+
+POST /v1/spaces
+{ "name": "Design", "parentSpaceId": "<parent id>" }   // → 201 SpaceInfo, type any.organization.space, parentSpaceId set
+```
+
+A space of another type never becomes an organization, and
+`409 space.parent_invalid` answers a parent that is not one. Tell an
+organization and a child by `type`, not by `spaceType`, which on a
+derived space is a tag its application chooses. A space list filtered
+on `type: "any.space"` shows neither organizations nor their children:
+name the three types in the filter,
+`{"type": {"$in": ["any.space", "any.organization", "any.organization.space"]}}`.
+The operator of a network switches organizations on with a
+child-spaces limit above zero, and only once its nodes do not accept
+protocol 13, the protocol a release that does not know the two types
+speaks: a device on such a release then syncs nothing through the
+network's nodes.
+
+Such a device still syncs directly with another device of its account,
+over the local network or p2p. With rows it gets that way, or got while
+the nodes still accepted it, it lists and opens organizations and their
+children as ordinary spaces and creates neither. It keeps neither
+`parentSpaceId` nor `refusal` of the rows it receives (an update of
+that device alone does not bring them back: `parentSpaceId` returns
+when the space is next opened on an updated device, `refusal` at the
+coordinator's next answer about that child, which a push from a device
+that holds it gets), and it can delete an organization with no answer
+from the coordinator (**Delete**, below). Every device of an account
+runs a release that knows organizations before the account uses them.
+
+**List** from two sides. A member reads the children it belongs to off
+its own space list, live, by `parentSpaceId`:
+
+```json
+POST /v1/spaces/query/subscribe
+{ "filter": { "parentSpaceId": "<parent id>" }, "sort": ["-createdAt", "-id"], "limit": 100 }
+```
+
+An admin or the owner of the parent reads every child, the ones they
+are no member of included, from the coordinator:
+`GET /v1/spaces/:parentId/children` → `{children: [{id, status}]}`,
+`status` being `active` or `deletion_pending`.
+That call needs the network and stores nothing, so read it when the
+screen opens, not on a timer. For a parent created a moment ago it
+answers `409 space.not_pushed`, then `409 space.parent_not_available`,
+until the parent is on the network: show no children and read again.
+A refused child has no children, and the list answers the code of its
+refusal for it until the refusal clears.
+
+**A refused child.** The network accepts a child when it is first
+pushed. Until then, and after a refusal, it is a working local space
+that no node holds: its content is on this device alone. Read `refusal`
+off the row (it is synced to every device of the account) and offer:
+
+| `refusal` | Offer |
+|-----------|-------|
+| `parent_permission_denied` | Ask an admin of the parent for the writer role, then retry. |
+| `child_limit_reached` | Tell the owner of the parent: the limit is theirs (`GET /v1/account/limits` → `childSpaces` on their account). Retry once they have room. |
+| `space_limit_reached` | Tell the user: the limit is their own account's, the number of spaces the network lets one account hold. No route reads it. Retry once the account holds fewer spaces; the server also asks again by itself. |
+| `parent_not_available` | The parent is not on the network yet. Wait: the server asks again by itself. Retry to ask at once. |
+| `parent_deleted` | The parent is deleted, or its deletion is under way. Delete the child, keep it as a local space, or retry once the owner of the parent has taken the deletion back: the deletion of that owner's account holds the parent in deletion for a period and can be reverted. The server does not ask again by itself. |
+| `parent_invalid` | Final. Delete the child or keep it as a local space. |
+
+Retry with `POST /v1/spaces/:spaceId/retry-push`: `204` means accepted,
+and the row's `refusal` clears; a refusal answers the code of the
+failed check (`409 acl.limit_reached` for `space_limit_reached`), and
+the row holds the same answer. The server also asks
+again by itself, except after `parent_invalid` and `parent_deleted`, so
+the button is for "the cause is gone, ask now", not a requirement.
+After `parent_deleted` it is the only way back: a child refused while
+the deletion of its parent was pending stays refused after that
+deletion is taken back, until a retry.
+`503 network.unreachable` changed nothing, and neither did
+`409 account.plan_required`, `409 account.deletion_pending` or
+`409 account.deleted`: without a sync plan, or when the account is
+deleted or its deletion is pending, the coordinator accepts no space of
+it. On `account.deletion_pending` offer the revert of the
+deletion, not another retry. `account.deleted` also covers a pending
+deletion this device has not read yet, which it does every five
+minutes: `deletion` on `GET /v1/account` then says which. A refused
+child is on no node, so sharing it (invite, direct add) answers the
+refusal's code at once: clear the refusal first. A device of the
+account that does not store the child asks the nodes for it before it
+answers that code, and with no node in reach it answers only when the
+request ends.
+
+**Members.** Only a member of the parent becomes a member of a child. A
+direct add of an outsider, an accept of a joiner who left the parent
+and the join request of an outsider answer `409 acl.not_parent_member`:
+the account joins the parent first. The same calls answer
+`409 space.parent_not_available` while the parent's ACL is not on the
+network yet, which passes by itself, and `409 space.parent_deleted`
+when the parent is deleted or in deletion.
+
+An organization and its children have no guest role: on a space whose
+`type` is `any.organization` or `any.organization.space` the guest key
+routes, and a direct add, a permission change and an accept at `guest`,
+answer `409 acl.no_guest_role`. Offer neither the guest key nor the
+`guest` permission there, and give read-only access with the `reader`
+role.
+
+**Govern from the parent** by the child's id, under `/v1/children`. The
+caller need not be a member of the child; each call needs the network.
+
+```
+GET    /v1/children/:childId/members                                   // {members: [{identity, permission, status}], rotationPending}
+POST   /v1/children/:childId/acl/remove     { "identities": [...] }    // admin or owner of the parent, nobody else
+POST   /v1/children/:childId/acl/ownership  { "newOwner": "...", "oldOwnerPerm": "writer" }   // owner of the parent, or the child's own owner
+DELETE /v1/children/:childId                                           // owner of the parent, or the child's own owner; for every member
+```
+
+Offer the removal to the parent's admins and owner, and the hand-over
+and the delete to the parent's owner. The network also takes those two
+from the child's own owner, whatever its role in the parent. The new
+owner is a member of the parent (`409 acl.not_parent_member`
+otherwise), and an admin of the parent does not remove an account that
+is an admin or the owner of the parent
+(`403 space.parent_permission_denied`).
+
+The members read has no names: the caller holds no key of the child.
+Resolve them through the parent's roster or the identities directory
+(§ 8), and render an identity alone when neither knows it. Take the
+identities to remove and the new owner (an `active` member) from this
+read. The two ACL routes fail when the child's ACL changes while they
+run, and are safe to repeat.
+
+The read does not tell a member who accepted the direct-add invite from
+one who declined it: both are `active`, and the hand-over to either
+goes through. An owner that has not accepted holds the child on no
+device until it accepts the invite. The read answers for any space the
+account does not hold, a top-level one included: whoever knows the id
+of a space reads the identities and roles of its accounts.
+
+A removal from the parent side does not change the read key. The child
+shows `rotationPending: true` on `GET /v1/spaces/:childId/members` to
+its members until a device of an admin or the owner of the child
+changes the key. Such a device does it by itself once it holds the
+child: when its server starts, and while it runs. Show the state to the
+child's admins; no call ends it. The parent side reads the same
+flag on `GET /v1/children/:childId/members`: read it again after a
+removal to see whether the child rotated. A child that stays pending
+has no key-holder left to change the key, and deleting the child is the
+only lever. The network accepts a change of the removed member that
+names an ACL record from before the removal, and the child's members
+read it; that member's own device stops writing once its copy of the
+ACL shows the removal.
+
+**Delete.** `DELETE /v1/spaces/:spaceId` on a child removes the
+account's own copy, and deletes the child on the network only for its
+owner. `DELETE /v1/children/:childId` is the delete for everyone, by
+the parent's owner or the child's own owner.
+
+A parent is deleted after its children, and a deleted child counts
+until the coordinator has finished deleting it. Delete the children,
+delete the parent once the list is empty, and remove each child the
+delete then names:
+
+```
+GET    /v1/spaces/:parentId/children     // DELETE /v1/children/:childId each "active" one
+GET    /v1/spaces/:parentId/children     // later, until {"children": []}
+DELETE /v1/spaces/:parentId              // 204: done
+                                         // 409 space.has_children with details.childSpaceId:
+                                         //   DELETE /v1/spaces/:childSpaceId, then the parent again
+                                         // 409 space.has_children without it: read the list again
+                                         // 503 network.unreachable: nothing written here; call again
+```
+
+A child in deletion stays in the list as `deletion_pending` and leaves
+it when its deletion is final. Until then the parent's delete answers
+`409 space.has_children` and changes nothing: wait for the empty list
+instead of retrying the delete.
+
+The list is the coordinator's, and a child that no node holds is not in
+it: one the coordinator refused, or one not pushed yet. Such a child is
+in the account's own space list alone, and it blocks the delete as
+well: the parent's delete answers `409 space.has_children` with its id
+in `details.childSpaceId`. Remove it with
+`DELETE /v1/spaces/:spaceId`, the delete of a space of the account's
+own list, and delete the parent again; the answer names the next one,
+if there is one. `409 space.has_children` with no
+`details.childSpaceId` is the coordinator's: a child is left on the
+network, so read the list again.
+
+The delete of a parent the account owns, or whose owner this device
+does not know, needs the network. On `503 network.unreachable` nothing
+is written on this device, and the deletion can be pending on the
+network: the coordinator may have taken it and its answer was lost.
+Keep the parent on screen as it is and make the call again: `204` says
+the delete is done, by this call or the one before, and another `503`
+that the coordinator still gave no answer. A deleted parent
+whose row reads `refusal: "has_children"` was deleted with no answer
+from the coordinator about its children, in one of three ways: by a
+device on a release that does not know the two types; on this release
+while its row had no type yet and showed no role; or while a deletion
+of the account itself was pending and was then taken back. It waits
+for its children too, and the server sends its delete again by itself.
+While a delete waits, the parent is an active space on the network:
+only an account that is a writer or above in it and holds it as an
+active space creates children under it, and each new child is one more
+to delete first.
+
+## 18. Sharing a space: repeat the same call, after the time the reply gives
+
+Invite create (`POST …/invites`), the guest key (`POST …/guest-key`)
+and a direct add (`POST …/acl/add`) need the space on the network. Two
+of their answers mean "not yet", not "refused". Full contract:
+`03-api.md` § Invites.
+
+| Reply | Cause | The client |
+|-------|-------|------------|
+| `409 space.not_pushed`, header `Retry-After: 30` | the coordinator does not know the space yet: its first push has not landed within the call's 20 seconds | waits the seconds of `Retry-After`, then repeats the same call with the same body |
+| `503 network.unreachable`, no `Retry-After` | no coordinator or node could be reached | keeps the action, and repeats the same call when the device is online again |
+
+**`409 space.not_pushed`.** Nothing is shared and nothing is wrong: the
+space is the account's own, and the server pushes it again every 30
+seconds, the time the header carries. Show "the space is still reaching
+the network", not an error. Take the wait from the header: a webview
+origin reads it through CORS, and the Go client (`internal/client`)
+carries it as `ServerError.RetryAfter`. Repeat the call that was made.
+The three share this one condition, so another of them in its place
+answers the same code.
+
+**`503 network.unreachable`.** The reply has no time to wait for: the
+network is out of reach, at once or after the call's 20 seconds. Do not
+loop on it. Repeat the call when the device is online again: on the
+user's next try, or once the space's `sync-status` shows a sync node
+connected (`networkPeers` above zero).
+
+**A repeat is safe.** A repeated guest key answers the same token. A
+repeated mint that answers `409 invite.duplicate` means the invite is
+there: read it on `GET …/invites`, and revoke it and mint again when
+its row carries no `inviteToken`. Before a repeated direct add, read
+`GET …/members` and add only the accounts it does not show: a batch
+that names a member answers `409 acl.already_member`, and nobody of it
+is added. That answer comes before any network request, so it is not a
+reason to wait: drop the members from the batch and send the rest.
+
+**A call the client gave up on can still be running.** Past the wait
+for the first push the call goes on on the server for up to one minute,
+whatever becomes of the request: a logout or a shutdown does not cancel
+it, and its reply can then be lost. After a client timeout, a lost
+connection or a reply that never came, read the result as above before
+repeating the call.
+`503 server.unavailable` from one of the three means the same: the
+record may stand, without its token or its notifications.
+
+A child the coordinator refused answers neither code: the mint and the
+add answer the code of its refusal at once (§ 17), and waiting does not
+clear it.
 
 ## See also
 

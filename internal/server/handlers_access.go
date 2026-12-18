@@ -7,19 +7,29 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"go.uber.org/zap"
 
+	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
 )
 
-// accessPurpose pins the signed payload to the invite service so the
-// signature cannot be replayed against another signed-payload API.
-const accessPurpose = "any-invite/redeem"
+const (
+	// accessPurpose pins the signed payload to the invite service so the
+	// signature cannot be replayed against another signed-payload API.
+	accessPurpose = "any-invite/redeem"
+
+	accessRedeemFile    = "access_redeem.json"
+	accessRedeemVersion = 1
+	expectGrantsWindow  = 15 * time.Minute
+)
 
 // accessHTTP is the client for the invite service; the timeout bounds a
 // handler that would otherwise hang on an unreachable service.
@@ -46,6 +56,11 @@ type accessError struct {
 	details map[string]any
 }
 
+type accessRedeemEnvelope struct {
+	RedeemedAt time.Time `json:"redeemedAt"`
+	Version    int       `json:"version"`
+}
+
 // accountRedeemAccessCode handles POST /v1/account/access-code.
 //
 //	@Summary	Redeem an alpha invite code
@@ -59,27 +74,89 @@ type accessError struct {
 //	@Failure	404		{object}	api.ErrorEnvelope
 //	@Failure	409		{object}	api.ErrorEnvelope
 //	@Failure	429		{object}	api.ErrorEnvelope
+//	@Failure	500		{object}	api.ErrorEnvelope
 //	@Failure	502		{object}	api.ErrorEnvelope
+//	@Failure	503		{object}	api.ErrorEnvelope
 //	@Router		/account/access-code [post]
 func (d *deps) accountRedeemAccessCode(c echo.Context) error {
-	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	code, ok := d.parseAccessCode(c)
 	if !ok {
 		return nil
 	}
-	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
-	if code == "" {
-		return writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
+	return d.redeemAccessCodeLive(c, code)
+}
+
+func (d *deps) accountRedeemAccessCodeWaiting(c echo.Context, w *loginWait) error {
+	code, ok := d.parseAccessCode(c)
+	if !ok {
+		return nil
 	}
-	if d.cfg.Access.RedeemUrl == "" {
-		return writeError(c, http.StatusConflict, "access.disabled",
-			"no invite service configured (access.redeemUrl)", nil)
+	d.openMu.Lock()
+	stillWaiting := w != nil && d.login.Load() == w && !w.eng.done.Load()
+	var signKey crypto.PrivKey
+	if stillWaiting {
+		signKey = w.eng.signKey
 	}
-	if d.signKey == nil {
+	d.openMu.Unlock()
+	if !stillWaiting {
+		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.redeemAccessCodeLive(c, code) }); ran {
+			return err
+		}
+		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",
+			"the login ended during the call — retry", nil)
+	}
+	if signKey == nil {
 		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
 	}
-	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, d.signKey, code, time.Now())
+	now := time.Now()
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
 	if aerr != nil {
 		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
+	}
+	d.openMu.Lock()
+	if !w.discarded.Load() {
+		recordAccessCodeRedeem(w.eng.dir, now)
+		if !w.eng.done.Load() && w.sdk != nil {
+			w.sdk.Account().ExpectGrants()
+		}
+	}
+	d.openMu.Unlock()
+	return c.JSON(http.StatusOK, res)
+}
+
+func (d *deps) parseAccessCode(c echo.Context) (string, bool) {
+	req, ok := bindBodyStrict[api.AccessCodeRequest](c, "")
+	if !ok {
+		return "", false
+	}
+	code := strings.Join(strings.Fields(strings.ToUpper(req.Code)), "")
+	if code == "" {
+		_ = writeError(c, http.StatusBadRequest, "request.missing_field", "code is required", nil)
+		return "", false
+	}
+	if d.cfg.Access.RedeemUrl == "" {
+		_ = writeError(c, http.StatusConflict, "access.disabled",
+			"no invite service configured (access.redeemUrl)", nil)
+		return "", false
+	}
+	return code, true
+}
+
+func (d *deps) redeemAccessCodeLive(c echo.Context, code string) error {
+	signKey := d.signKey
+	sdk := d.sdk
+	dir := d.accountDir
+	if signKey == nil {
+		return writeError(c, http.StatusInternalServerError, "internal", "account key unavailable", nil)
+	}
+	now := time.Now()
+	res, aerr := redeemAccessCode(c.Request().Context(), accessHTTP, d.cfg.Access.RedeemUrl, signKey, code, now)
+	if aerr != nil {
+		return writeError(c, aerr.status, aerr.code, aerr.msg, aerr.details)
+	}
+	recordAccessCodeRedeem(dir, now)
+	if sdk != nil {
+		sdk.Account().ExpectGrants()
 	}
 	return c.JSON(http.StatusOK, res)
 }
@@ -154,4 +231,64 @@ func redeemAccessCode(ctx context.Context, hc *http.Client, baseURL string, key 
 	}
 	return api.AccessCodeResponse{}, &accessError{status: http.StatusBadGateway, code: "access.unavailable",
 		msg: "invite service answered " + resp.Status, details: details}
+}
+
+func accessRedeemPath(dir string) string {
+	return filepath.Join(dir, accessRedeemFile)
+}
+
+func recordAccessCodeRedeem(dir string, now time.Time) {
+	if dir == "" {
+		return
+	}
+	body, err := json.Marshal(accessRedeemEnvelope{
+		Version:    accessRedeemVersion,
+		RedeemedAt: now.UTC(),
+	})
+	if err != nil {
+		return
+	}
+	if err := writeFileAtomic(accessRedeemPath(dir), body, 0o600); err != nil {
+		engineLog.Warn("access redeem timestamp not written", zap.Error(err))
+	}
+}
+
+func readAccessCodeRedeem(dir string) (time.Time, bool) {
+	if dir == "" {
+		return time.Time{}, false
+	}
+	raw, err := os.ReadFile(accessRedeemPath(dir))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var env accessRedeemEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Version < 1 || env.RedeemedAt.IsZero() {
+		return time.Time{}, false
+	}
+	return env.RedeemedAt, true
+}
+
+// resumePendingAccessRedeem restarts post-redeem grant polling when an
+// access code was redeemed within expectGrantsWindow, unless an
+// enforcing coordinator's receipt already covers both write permissions.
+func resumePendingAccessRedeem(eng *engine, now time.Time) {
+	if eng == nil || eng.sdk == nil {
+		return
+	}
+	redeemedAt, ok := readAccessCodeRedeem(eng.dir)
+	if !ok {
+		return
+	}
+	if now.Sub(redeemedAt) >= expectGrantsWindow {
+		_ = os.Remove(accessRedeemPath(eng.dir))
+		return
+	}
+	acc := eng.sdk.Account()
+	if acc.Grants().Enforced &&
+		acc.CanWrite(space.GrantPermSyncWrite, "") &&
+		acc.CanWrite(space.GrantPermFileWrite, "") {
+		_ = os.Remove(accessRedeemPath(eng.dir))
+		return
+	}
+	acc.ExpectGrants()
 }

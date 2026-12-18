@@ -32,6 +32,7 @@ func registerSpaceRoutes(g *echo.Group, d *deps) {
 	g.PATCH("/spaces/:spaceId/settings", d.spaceSettingsPatch)
 	g.DELETE("/spaces/:spaceId", d.spaceDelete)
 	g.POST("/spaces/:spaceId/sync", d.spaceSync)
+	registerChildSpaceRoutes(g, d)
 	g.POST("/spaces/:spaceId/search", d.search)
 
 	g.POST("/spaces/join", d.spaceJoin)
@@ -253,16 +254,19 @@ func registerSpaceRoutes(g *echo.Group, d *deps) {
 // anySpaceTypeRe is the shape of SpaceCreateRequest.AnySpaceType.
 var anySpaceTypeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
-// @Summary	Create a space
-// @Tags		spaces
-// @Accept		json
-// @Produce	json
-// @Param		body	body		api.SpaceCreateRequest	true	"Space params"
-// @Success	201		{object}	api.SpaceInfo
-// @Failure	400		{object}	api.ErrorEnvelope
-// @Failure	409		{object}	api.ErrorEnvelope	"space.derived_exists — the account holds a derived space for this anySpaceType"
-// @Failure	500		{object}	api.ErrorEnvelope
-// @Router		/spaces [post]
+// @Summary		Create a space
+// @Description	spaceType names the type of the space: any.space, also when empty, or any.organization, a space that can have child spaces. With parentSpaceId the space is created as a child of that organization, of type any.organization.space. Creation is local either way; the network accepts a child when it is first pushed, and SpaceInfo.refusal names a check it failed. anySpaceType says what the account uses the space for and is read back on the space, a child's included: a child takes none from its organization.
+// @Tags			spaces
+// @Accept			json
+// @Produce		json
+// @Param			body	body		api.SpaceCreateRequest	true	"Space params"
+// @Success		201		{object}	api.SpaceInfo
+// @Failure		400		{object}	api.ErrorEnvelope	"request.invalid_field — spaceType is not any.space or any.organization, or with parentSpaceId not any.organization.space; parentSpaceId is not a space id; anySpaceType is not a lowercase slug of at most 64 characters"
+// @Failure		403		{object}	api.ErrorEnvelope	"space.parent_permission_denied — the parent's live ACL (when loaded) or row shows the account's role below writer; nothing is created"
+// @Failure		404		{object}	api.ErrorEnvelope	"space.not_found — the account has no space parentSpaceId"
+// @Failure		409		{object}	api.ErrorEnvelope	"space.derived_exists — the account holds a derived space for this anySpaceType; space.parent_invalid — the parent is not an organization; space.deleted, space.not_accepted — the parent is not an accepted space of the account"
+// @Failure		500		{object}	api.ErrorEnvelope
+// @Router			/spaces [post]
 func (d *deps) spaceCreate(c echo.Context) error {
 	req, ok := bindBodyStrict[api.SpaceCreateRequest](c, "")
 	if !ok {
@@ -272,6 +276,13 @@ func (d *deps) spaceCreate(c echo.Context) error {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"anySpaceType must be a lowercase slug of at most 64 characters",
 			map[string]any{"field": "anySpaceType"})
+	}
+	// A child has one type, so spaceType beside parentSpaceId names that
+	// type or nothing.
+	if req.ParentSpaceId != "" && req.SpaceType != "" && req.SpaceType != space.SpaceTypeOrganizationSpace {
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"unsupported spaceType with a parentSpaceId (allowed: any.organization.space or empty)",
+			map[string]any{"spaceType": req.SpaceType})
 	}
 	// A derived space the account holds for this use is the space for
 	// it. Its row is marked here too, so the refusal holds before the
@@ -287,6 +298,9 @@ func (d *deps) spaceCreate(c echo.Context) error {
 				map[string]any{"anySpaceType": req.AnySpaceType, "spaceId": def.SpaceId})
 		}
 	}
+	if req.ParentSpaceId != "" {
+		return d.spaceCreateChild(c, req)
+	}
 	sp, err := d.sdk.Spaces().Create(c.Request().Context(), space.CreateRequest{
 		Name:         req.Name,
 		Description:  req.Description,
@@ -299,10 +313,29 @@ func (d *deps) spaceCreate(c echo.Context) error {
 		// sending the pre-rename "anytype.space" literal.
 		if errors.Is(err, space.ErrBadSpaceType) {
 			return writeError(c, http.StatusBadRequest, "request.invalid_field",
-				"unsupported spaceType (allowed: any.space or empty)",
+				"unsupported spaceType (allowed: any.space, any.organization or empty; any.organization.space with a parentSpaceId)",
 				map[string]any{"spaceType": req.SpaceType})
 		}
 		return spaceError(c, err, "")
+	}
+	return c.JSON(http.StatusCreated, d.spaceToAPI(c.Request().Context(), sp))
+}
+
+// spaceCreateChild serves POST /v1/spaces with a parentSpaceId —
+// Service.CreateChild. spaceCreate has checked spaceType.
+func (d *deps) spaceCreateChild(c echo.Context, req *api.SpaceCreateRequest) error {
+	sp, err := d.sdk.Spaces().CreateChild(c.Request().Context(), space.CreateChildRequest{
+		ParentSpaceId: req.ParentSpaceId,
+		Name:          req.Name,
+		Description:   req.Description,
+		IconCID:       req.IconCID,
+		AnySpaceType:  req.AnySpaceType,
+	})
+	if err != nil {
+		if errors.Is(err, space.ErrBadSpaceId) {
+			return badSpaceIdError(c, "parentSpaceId")
+		}
+		return spaceErrorDetails(c, err, map[string]any{"parentSpaceId": req.ParentSpaceId})
 	}
 	return c.JSON(http.StatusCreated, d.spaceToAPI(c.Request().Context(), sp))
 }
@@ -432,20 +465,22 @@ func (d *deps) spaceSync(c echo.Context) error {
 	if done {
 		return errResp
 	}
+	d.refreshGrantsOnManualSync(sp.Id())
 	if err := sp.SyncHeads(c.Request().Context()); err != nil {
 		return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
 	}
 	return c.NoContent(http.StatusNoContent)
 }
 
-// @Summary	Delete a space
-// @Tags		spaces
-// @Param		spaceId	path	string	true	"Space ID"
-// @Success	204
-// @Failure	409	{object}	api.ErrorEnvelope
-// @Failure	500	{object}	api.ErrorEnvelope
-// @Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
-// @Router		/spaces/{spaceId} [delete]
+// @Summary		Delete a space
+// @Description	Offline-first: the row reads deleted and the local copy is removed with no network, and the network delete, the owner's alone, follows. The delete takes an answer of the coordinator first for an organization the account owns, for an organization whose owner this device does not know, and for a row with no type yet that shows the account as the owner and names no parent: it is sent to the coordinator, which is waited for at most five seconds, and nothing is written without an answer that settles it. A row with no type and no role is deleted with no answer.
+// @Tags			spaces
+// @Param			spaceId	path	string	true	"Space ID"
+// @Success		204
+// @Failure		409	{object}	api.ErrorEnvelope	"account.plan_required — withdrawing a pending join requires a sync plan; acl.space_deleted — withdrawing a pending join while the network holds the space as deleted or in pending deletion; space.has_children — the space still has child spaces; details.childSpaceId names one when the account's own space list holds a child of the space; space.derived_undeletable — a derived space"
+// @Failure		500	{object}	api.ErrorEnvelope
+// @Failure		503	{object}	api.ErrorEnvelope	"network.unreachable — an organization the account owns or whose owner this device does not know, or a row with no type yet that shows the account as the owner and names no parent: the coordinator gave no answer that settles the delete; or a joining row whose withdrawal reached no coordinator or node. Nothing is written on this device; the deletion can be pending on the network, when the network took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the network still gave no answer"
+// @Router			/spaces/{spaceId} [delete]
 func (d *deps) spaceDelete(c echo.Context) error {
 	id := c.Param("spaceId")
 	// Registry pre-check: catches derived ids with no tech-space row
@@ -454,9 +489,33 @@ func (d *deps) spaceDelete(c echo.Context) error {
 		return spaceError(c, space.ErrIsDerivedSpace, id)
 	}
 	if err := d.sdk.Spaces().Delete(c.Request().Context(), id); err != nil {
-		return spaceError(c, err, id)
+		return d.spaceDeleteError(c, err, id)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// unsettledDeleteMessage is the message of 503 network.unreachable on
+// the delete of an organization or the withdrawal of a joining row.
+const unsettledDeleteMessage = "the network gave no answer that settles the delete: nothing is written on this device, and the deletion can be pending on the network; repeat the call"
+
+// spaceDeleteError maps the errors of Service.Delete.
+func (d *deps) spaceDeleteError(c echo.Context, err error, spaceId string) error {
+	switch {
+	case errors.Is(err, space.ErrSpaceHasChildren):
+		return spaceErrorDetails(c, err, d.hasChildrenDetails(c.Request().Context(), spaceId))
+	case errors.Is(err, space.ErrCoordinatorSpaceDeleted):
+		return writeError(c, http.StatusConflict, "acl.space_deleted",
+			"the network refuses ACL changes for this space: it is deleted there, or its owner's account deletion is pending",
+			map[string]any{"spaceId": spaceId})
+	// The network gave no answer that settles the delete of an
+	// organization or the withdrawal of a joining row: nothing is written
+	// here, and the network may have taken it. Matched before the context
+	// errors, which the SDK's own wait for that answer ends with.
+	case errors.Is(err, space.ErrOffline):
+		return writeError(c, http.StatusServiceUnavailable, "network.unreachable",
+			unsettledDeleteMessage, map[string]any{"spaceId": spaceId})
+	}
+	return spaceError(c, err, spaceId)
 }
 
 // spaceOneToOne handles POST /v1/spaces/one-to-one — Service.OneToOne.
@@ -682,71 +741,56 @@ func oneToOneError(c echo.Context, err error, field string) error {
 // everything else. As the SDK grows more sentinels we should grow this
 // map (e.g. ErrSpaceExists → 409 space.exists).
 func spaceError(c echo.Context, err error, spaceID string) error {
-	var udet map[string]any
+	var details map[string]any
 	if spaceID != "" {
-		udet = map[string]any{"spaceId": spaceID}
+		details = map[string]any{"spaceId": spaceID}
 	}
+	return spaceErrorDetails(c, err, details)
+}
+
+// spaceErrorDetails is spaceError with the details given: the id under
+// the name the request carried it by.
+func spaceErrorDetails(c echo.Context, err error, details map[string]any) error {
 	// Before the context case: a dial timeout in the cause matches
 	// context.DeadlineExceeded too.
 	if errors.Is(err, space.ErrSpaceNotAvailable) && c.Request().Context().Err() == nil {
-		handlerLog.Warn("space not available", zap.String("spaceId", spaceID), zap.Error(err), errkind.Field(err))
+		handlerLog.Warn("space not available", zap.Any("details", details), zap.Error(err), errkind.Field(err))
 		return writeError(c, http.StatusConflict, "space.not_available",
-			"the space cannot be opened on this device", udet)
+			"the space cannot be opened on this device", details)
 	}
 	if networkUnreachable(c, err) {
-		return writeNetworkUnreachable(c, err, udet)
+		return writeNetworkUnreachable(c, err, details)
 	}
 	if requestCancelled(c, err) {
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable", "request cancelled", nil)
 	}
-	if resp, done := unsupportedError(c, err, udet); done {
+	if errors.Is(err, space.ErrPlanRequired) {
+		return planRequiredError(c, details)
+	}
+	if resp, done := unsupportedError(c, err, details); done {
+		return resp
+	}
+	if resp, done := childSpaceError(c, err, details); done {
 		return resp
 	}
 	if errors.Is(err, space.ErrSpaceUnknown) {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
 		return writeError(c, http.StatusNotFound, "space.not_found",
 			"space not found", details)
 	}
 	if errors.Is(err, space.ErrSpaceNotAccepted) {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
 		return writeError(c, http.StatusConflict, "space.not_accepted",
 			"space join is pending approval; not materialized on this device", details)
 	}
 	if errors.Is(err, space.ErrSpaceDeleted) {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
 		return writeError(c, http.StatusConflict, "space.deleted",
 			"space is deleted", details)
 	}
 	if errors.Is(err, space.ErrIsDerivedSpace) {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
 		return writeError(c, http.StatusConflict, "space.derived_undeletable",
 			"derived spaces are permanent and cannot be deleted", details)
 	}
 	if errors.Is(err, space.ErrCRDTVersionNewer) {
-		var details map[string]any
-		if spaceID != "" {
-			details = map[string]any{"spaceId": spaceID}
-		}
 		return crdtVersionNewerError(c, err, details)
-	}
-	details := map[string]any{}
-	if spaceID != "" {
-		details["spaceId"] = spaceID
-	}
-	if len(details) == 0 {
-		details = nil
 	}
 	handlerLog.Error("unclassified space error", zap.Error(err), errkind.Field(err))
 	return writeError(c, http.StatusInternalServerError, "internal", "internal error", details)
@@ -754,19 +798,22 @@ func spaceError(c echo.Context, err error, spaceID string) error {
 
 func spaceInfoToAPI(info space.SpaceInfo) api.SpaceInfo {
 	out := api.SpaceInfo{
-		Id:              info.Id,
-		Type:            info.Type,
-		SpaceType:       info.SpaceType,
-		AnySpaceType:    info.AnySpaceType,
-		Author:          info.Author,
-		Name:            info.Name,
-		Description:     info.Description,
-		IconCID:         info.IconCID,
-		Status:          spaceStatusString(info.Status),
-		OwnRole:         spacePermissionString(info.OwnRole),
-		CreatedAt:       info.CreatedAt,
-		Settings:        info.Settings,
-		Derived:         info.Derived,
+		Id:           info.Id,
+		Type:         info.Type,
+		SpaceType:    info.SpaceType,
+		AnySpaceType: info.AnySpaceType,
+		Author:       info.Author,
+		Name:         info.Name,
+		Description:  info.Description,
+		IconCID:      info.IconCID,
+		Status:       spaceStatusString(info.Status),
+		OwnRole:      spacePermissionString(info.OwnRole),
+		CreatedAt:    info.CreatedAt,
+		Settings:     info.Settings,
+		Derived:      info.Derived,
+
+		ParentSpaceId:   info.ParentSpaceId,
+		Refusal:         spaceRefusalString(info.Refusal),
 		UpgradeRequired: info.UpgradeRequired,
 	}
 	if pk := info.PushKeys; pk != nil {
@@ -819,6 +866,29 @@ func spaceStatusString(s space.Status) string {
 		return api.SpaceStatusGuestRevoked
 	default:
 		return api.SpaceStatusUnknown
+	}
+}
+
+// spaceRefusalString is the wire label of a refusal; "" for none, so
+// the field is omitted.
+func spaceRefusalString(r space.Refusal) string {
+	switch r {
+	case space.RefusalParentNotAvailable:
+		return api.SpaceRefusalParentNotAvailable
+	case space.RefusalParentDeleted:
+		return api.SpaceRefusalParentDeleted
+	case space.RefusalParentInvalid:
+		return api.SpaceRefusalParentInvalid
+	case space.RefusalParentPermissionDenied:
+		return api.SpaceRefusalParentPermissionDenied
+	case space.RefusalChildLimitReached:
+		return api.SpaceRefusalChildLimitReached
+	case space.RefusalSpaceLimitReached:
+		return api.SpaceRefusalSpaceLimitReached
+	case space.RefusalHasChildren:
+		return api.SpaceRefusalHasChildren
+	default:
+		return ""
 	}
 }
 

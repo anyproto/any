@@ -51,3 +51,14 @@ func TestSpaceError_Mapping(t *testing.T) {
 		})
 	}
 }
+
+func TestSpaceDeleteError_CoordinatorSpaceDeleted(t *testing.T) {
+	var d deps
+	e := echo.New()
+	rec := httptest.NewRecorder()
+	c := e.NewContext(httptest.NewRequest(http.MethodDelete, "/v1/spaces/s1", nil), rec)
+	err := fmt.Errorf("cancel join: %w", space.ErrCoordinatorSpaceDeleted)
+	require.NoError(t, d.spaceDeleteError(c, err, "s1"))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Equal(t, "acl.space_deleted", errEnvCode(t, rec.Body.Bytes()))
+}

@@ -43,6 +43,8 @@ const (
 	// FileStateLimited — the network refused backup (storage limit);
 	// retried on a slow cadence and on POST .../retry.
 	FileStateLimited = "limited"
+	// FileStatePlanRequired — backup waits for a file-write sync grant.
+	FileStatePlanRequired = "plan_required"
 )
 
 // FileStatus is the point-in-time durability + availability view of
@@ -51,7 +53,7 @@ const (
 type FileStatus struct {
 	FileId   string `json:"fileId"`
 	ObjectId string `json:"objectId"`
-	State    string `json:"state"`
+	State    string `json:"state" enums:"durable,inflight,limited,plan_required"`
 	Cached   bool   `json:"cached"`
 	// Attempts counts failed background attempts since the last
 	// success/enqueue; 0 when no work is pending.
@@ -62,10 +64,11 @@ type FileStatus struct {
 // FileStats are the space's aggregate durability counts
 // (GET /v1/spaces/:spaceId/files/stats).
 type FileStats struct {
-	Total    int `json:"total"`
-	Durable  int `json:"durable"`
-	InFlight int `json:"inflight"`
-	Limited  int `json:"limited"`
+	Total        int `json:"total"`
+	Durable      int `json:"durable"`
+	InFlight     int `json:"inflight"`
+	Limited      int `json:"limited"`
+	PlanRequired int `json:"planRequired"`
 }
 
 // FileListResponse is the body of GET /v1/spaces/:spaceId/files.

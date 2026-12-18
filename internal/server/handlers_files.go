@@ -283,10 +283,11 @@ func (d *deps) fileStats(c echo.Context) error {
 		return fileError(c, err, map[string]any{"spaceId": sp.Id()})
 	}
 	return c.JSON(http.StatusOK, api.FileStats{
-		Total:    stats.Total,
-		Durable:  stats.Durable,
-		InFlight: stats.InFlight,
-		Limited:  stats.Limited,
+		Total:        stats.Total,
+		Durable:      stats.Durable,
+		InFlight:     stats.InFlight,
+		Limited:      stats.Limited,
+		PlanRequired: stats.PlanRequired,
 	})
 }
 

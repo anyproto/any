@@ -39,16 +39,22 @@ type AccountDeletion struct {
 // account's deletion state changes: data is AccountDeletion.
 const EventAccountDeletion = "account.deletion"
 
-// Error code namespace for the account's deletion from the network.
+// Error code namespace for account-level network state and deletion.
 const (
+	// ErrAccountPlanRequired — a network write is refused because the
+	// account holds no sync grant covering it. 409.
+	ErrAccountPlanRequired = "account.plan_required"
 	// ErrAccountDeletionPending — a deletion request while one is
-	// already pending. 409.
+	// already pending; retry-push of a child space while the deletion
+	// state the device keeps reads pending. 409.
 	ErrAccountDeletionPending = "account.deletion_pending"
 	// ErrAccountDeletionNotPending — a revert while no deletion is
 	// pending. 409.
 	ErrAccountDeletionNotPending = "account.deletion_not_pending"
 	// ErrAccountDeleted — a request or a revert once the network has
-	// deleted the account's data. 409.
+	// deleted the account's data; retry-push of a child space for an
+	// account the coordinator accepts no space of, when the deletion
+	// state the device keeps does not read pending. 409.
 	ErrAccountDeleted = "account.deleted"
 	// ErrAccountNotOnNetwork — a request or a revert for an account
 	// the network has never registered. 409.
@@ -74,6 +80,7 @@ type AccountMetadata struct {
 type AccountLimitsResponse struct {
 	Storage      *AccountStorageLimits      `json:"storage,omitempty"`
 	SharedSpaces *AccountSharedSpacesLimits `json:"sharedSpaces,omitempty"`
+	ChildSpaces  *AccountChildSpacesLimits  `json:"childSpaces,omitempty"`
 }
 
 // AccountStorageLimits is the account's file-storage pool: non-1-1
@@ -94,6 +101,17 @@ type AccountStorageLimits struct {
 // AccountSharedSpacesLimits bounds the shared spaces the account owns.
 type AccountSharedSpacesLimits struct {
 	// Limit is how many shared spaces the account may own.
+	Limit uint32 `json:"limit"`
+	// FetchedAt is when the network gave this answer.
+	FetchedAt time.Time `json:"fetchedAt"`
+}
+
+// AccountChildSpacesLimits bounds the child spaces of all the spaces the
+// account owns, whoever created them. A limit of its own, apart from
+// the shared-spaces limit.
+type AccountChildSpacesLimits struct {
+	// Limit is how many child spaces the spaces the account owns may
+	// have together.
 	Limit uint32 `json:"limit"`
 	// FetchedAt is when the network gave this answer.
 	FetchedAt time.Time `json:"fetchedAt"`

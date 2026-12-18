@@ -15,32 +15,36 @@ import (
 
 // inviteCreate handles POST /v1/spaces/:spaceId/invites.
 //
-//	@Summary	Create an invite
-//	@Tags		invites
-//	@Produce	json
-//	@Param		spaceId	path		string	true	"Space ID"
-//	@Success	201		{object}	api.InviteCreateResponse
-//	@Failure	403		{object}	api.ErrorEnvelope	"acl.forbidden — only the space owner can make the space shareable"
-//	@Failure	409		{object}	api.ErrorEnvelope	"invite.duplicate — an invite already exists; acl.limit_reached — the owner's plan is at its shared-spaces limit; space.derived_unshareable — a derived space"
-//	@Failure	500		{object}	api.ErrorEnvelope
-//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
-//	@Router		/spaces/{spaceId}/invites [post]
+//	@Summary		Create an invite
+//	@Description	Mints the space's request-to-join invite. A space holds one at a time: a mint while this device's copy of the ACL holds it is 409 invite.duplicate and replaces nothing; revoke it to mint another. A mint beside another mint fails and is safe to repeat. The space must be on the network: the owner's call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call goes on whatever becomes of the request, for one minute at most. A logout or a shutdown does not cancel it, and its reply can be lost. It can outlast the caller's own timeout: a client whose connection ended finds the invite, with its token, on GET /v1/spaces/{spaceId}/invites.
+//	@Tags			invites
+//	@Produce		json
+//	@Param			spaceId	path		string	true	"Space ID"
+//	@Success		201		{object}	api.InviteCreateResponse
+//	@Failure		403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent"
+//	@Failure		409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; invite.duplicate — this device's copy of the ACL holds the space's invite; acl.limit_reached — the owner's plan is at its shared-spaces limit, or allows at most one reader and one writer, which admits no invite; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again; space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached — a child the coordinator refused; acl.limit_reached — also a child the coordinator refused for its creator's limit of spaces (refusal space_limit_reached)"
+//	@Header			409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
+//	@Failure		500		{object}	api.ErrorEnvelope
+//	@Failure		503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — past the wait for the first push, a request that publishes the record was not answered within 30 seconds, or the call did not end within its one minute"
+//	@Router			/spaces/{spaceId}/invites [post]
 func (d *deps) inviteCreate(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	inv, err := sp.ACL().CreateInvite(c.Request().Context())
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	inv, err := sp.ACL().CreateInvite(ctx)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate invites") {
 			return writeError(c, http.StatusConflict, "invite.duplicate",
 				"an invite already exists for this space",
 				map[string]any{"spaceId": sp.Id()})
 		}
-		return aclOpError(c, err, map[string]any{"spaceId": sp.Id()})
+		return shareError(c, sp, err, "")
 	}
 	token, err := space.EncodeInvite(inv)
 	if err != nil {
@@ -136,6 +140,7 @@ func inviteInfoToAPI(spaceId string, inv space.InviteInfo) api.InviteInfo {
 //	@Param		recordId	path	string	true	"Invite record ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/invites/{recordId} [delete]
@@ -160,6 +165,7 @@ func (d *deps) inviteRevoke(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/invites [delete]
@@ -177,27 +183,30 @@ func (d *deps) inviteRevokeAll(c echo.Context) error {
 // guestKeyCreate handles POST /v1/spaces/:spaceId/guest-key.
 //
 //	@Summary	Create (or return) the space's guest key — public read-only access
-//	@Description	Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only.
+//	@Description	Mints a shared read-only guest identity (ACL guest account) and returns it as an invite token for POST /v1/spaces/join. Idempotent: one active guest key per space; repeated calls return the same token. Owner only. An organization and its child spaces have no guest role, and so no guest key. The space must be on the network: the call waits for the first push of a space the coordinator does not know yet, 20 seconds at most, and then answers 409 space.not_pushed with Retry-After. Once the space is on the network the call goes on whatever becomes of the request, for one minute at most. A logout or a shutdown does not cancel it, and its reply can be lost. It can outlast the caller's own timeout: a client whose connection ended calls again and gets the same token.
 //	@Tags		invites
 //	@Produce	json
 //	@Param		spaceId	path		string	true	"Space ID"
 //	@Success	201		{object}	api.InviteCreateResponse
-//	@Failure	403		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space"
+//	@Failure	403		{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
+//	@Failure	409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached; acl.limit_reached — the owner's plan is at its limit of shared spaces or of this space's readers; space.derived_unshareable — a derived space; space.not_pushed — the space's first push has not landed within the call's 20 seconds; Retry-After says when to call again"
+//	@Header		409		{integer}	Retry-After			"With space.not_pushed: 30, the seconds between two tries of the first push"
 //	@Failure	500		{object}	api.ErrorEnvelope
-//	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
+//	@Failure	503		{object}	api.ErrorEnvelope	"network.unreachable — no coordinator or node could be reached; server.unavailable — past the wait for the first push, a request that publishes the record was not answered within 30 seconds, or the call did not end within its one minute"
 //	@Router		/spaces/{spaceId}/guest-key [post]
 func (d *deps) guestKeyCreate(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
 	if resp, refused := d.derivedUnshareable(c, sp); refused {
 		return resp
 	}
-	inv, err := sp.ACL().CreateGuestKey(c.Request().Context())
+	ctx, cancel := shareContext(c)
+	defer cancel()
+	inv, err := sp.ACL().CreateGuestKey(ctx)
 	if err != nil {
-		return aclOpError(c, err, map[string]any{"spaceId": sp.Id()})
+		return shareError(c, sp, err, "")
 	}
 	token, err := space.EncodeInvite(inv)
 	if err != nil {
@@ -216,13 +225,14 @@ func (d *deps) guestKeyCreate(c echo.Context) error {
 //	@Tags		invites
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Success	204
-//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope	"acl.forbidden — the account is not the owner of the space; space.parent_permission_denied — a child the coordinator refused for the role in its parent, on a device that does not store the child"
 //	@Failure	404	{object}	api.ErrorEnvelope	"No active guest key"
+//	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network; acl.no_guest_role — an organization or one of its child spaces, for any caller; a child the coordinator refused answers it on a device that stores the child, and on any other device the code of its refusal: space.parent_not_available, space.parent_deleted, space.parent_invalid, space.child_limit_reached or acl.limit_reached"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
 //	@Router		/spaces/{spaceId}/guest-key [delete]
 func (d *deps) guestKeyRevoke(c echo.Context) error {
-	sp, errResp, done := d.resolveSpace(c)
+	sp, errResp, done := d.resolveShareSpace(c)
 	if done {
 		return errResp
 	}
@@ -246,7 +256,7 @@ func (d *deps) guestKeyRevoke(c echo.Context) error {
 //	@Success	201		{object}	api.SpaceInfo			"Joined immediately"
 //	@Success	202		{object}	api.SpaceInfo			"Join pending owner approval (member token, or a guest token while a member request is pending) or space load pending (guest)"
 //	@Failure	400		{object}	api.ErrorEnvelope
-//	@Failure	409		{object}	api.ErrorEnvelope	"space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token)"
+//	@Failure	409		{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network (member token); space.deleted — the account deleted this space and owns it, or the token does not fit the deleted row (a member token for a guest space, a guest token for a joined one); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.limit_reached — the plan of the space's owner allows at most one reader and one writer, and the join posts a new request: the network refuses it, and no row is written; a join whose request stands on the ACL already posts nothing and answers 202 (member token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
 //	@Failure	410		{object}	api.ErrorEnvelope	"invite.revoked — the invite was revoked or no longer exists"
 //	@Failure	500		{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
@@ -327,9 +337,8 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	if errors.Is(err, space.ErrInvalidInvite) {
 		return inviteDecodeError(c)
 	}
-	// A synced tombstone is sticky: the SDK refuses before posting a
-	// request nothing local could complete. (A declined or withdrawn
-	// join is NOT this — that row re-requests fine.)
+	// The account owns the space it deleted, or the row is a guest one.
+	// A joined space the account deleted is joined again instead.
 	if errors.Is(err, space.ErrSpaceDeleted) {
 		return writeError(c, http.StatusConflict, "space.deleted",
 			"the space was deleted on this account", map[string]any{"spaceId": inv.SpaceId})

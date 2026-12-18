@@ -333,7 +333,14 @@ func modifyResultToAPI(r space.ModifyResult) api.ModifyResult {
 	return out
 }
 
-const readOnlyMessage = "space is read-only for this account (guest access, reader role, or no longer a member)"
+const (
+	readOnlyMessage     = "space is read-only for this account (guest access, reader role, or no longer a member)"
+	planRequiredMessage = "a sync plan is required to write to the network"
+)
+
+func planRequiredError(c echo.Context, details map[string]any) error {
+	return writeError(c, http.StatusConflict, api.ErrAccountPlanRequired, planRequiredMessage, details)
+}
 
 // writeRefused reports a synced write this account may not make: the
 // SDK's gate refuses guests and readers, and any-sync's ACL check
@@ -356,6 +363,9 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage, details)
 	}
 	if resp, done := unsupportedError(c, err, details); done {
+		return resp
+	}
+	if resp, done := childSpaceError(c, err, details); done {
 		return resp
 	}
 	// The coordinator refuses for the space owner's plan: shared spaces

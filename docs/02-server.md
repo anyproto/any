@@ -159,7 +159,8 @@ account is standalone-only — a managed login with its phrase lands in
    `login.json` as `pending` in the account dir before the keys exist.
    The engine then boots but stays closed: `GET /v1/auth` reads
    `authorized: false` with a `login` object, every guarded route but
-   `DELETE /v1/account/deletion` answers `503 auth.login_pending`, and
+   `DELETE /v1/account/deletion` and `POST /v1/account/access-code`
+   answers `503 auth.login_pending`, and
    the device registration, push and the indexer are not started (the
    index is opened, and a local embedder may fetch its model
    meanwhile). Once the account's tech space has

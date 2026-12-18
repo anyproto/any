@@ -10,6 +10,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
+	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/api"
@@ -32,8 +33,9 @@ import (
 // they unwind — streams emit their terminal frame — and drains the
 // gate before the engine's resources are released (engine.go).
 type deps struct {
-	account   string
-	startedAt time.Time
+	account    string
+	accountDir string
+	startedAt  time.Time
 	// networkId is the pinned nodeconf's networkId (pinNodeconf), fixed
 	// for the process lifetime.
 	networkId string
@@ -123,9 +125,10 @@ type deps struct {
 	// live and false as the first step of its teardown. Until then the
 	// /v1 guard middleware rejects every route except
 	// health/shutdown/auth with 401 auth.required (503
-	// auth.login_pending for a waiting login, but the deletion revert,
-	// which runs on the login's own SDK), so handlers never
-	// observe a nil sdk. The store happens after the engine fields
+	// auth.login_pending for a waiting login, except the deletion revert
+	// and access-code redemption, which run on the login's own SDK/key),
+	// so handlers never observe a nil sdk. The store happens after the
+	// engine fields
 	// above are populated; the middleware's atomic load is the acquire
 	// edge that makes them visible. Tests building deps by hand must
 	// set it (newTestDeps does).
@@ -173,6 +176,29 @@ type deps struct {
 	// starts; an engine booted afterwards records it beside its pid
 	// file (server.addr) for the CLI.
 	boundAddr string
+
+	lastManualGrantRefresh atomic.Int64
+}
+
+const manualGrantRefreshMinInterval = time.Minute
+
+var monoEpoch = time.Now()
+
+func (d *deps) refreshGrantsOnManualSync(spaceId string) {
+	if d.sdk == nil || d.sdk.Account().CanWrite(space.GrantPermSyncWrite, spaceId) {
+		return
+	}
+	now := monoNano()
+	for {
+		prev := d.lastManualGrantRefresh.Load()
+		if prev != 0 && now-prev < int64(manualGrantRefreshMinInterval) {
+			return
+		}
+		if d.lastManualGrantRefresh.CompareAndSwap(prev, now) {
+			d.sdk.Account().RefreshGrants()
+			return
+		}
+	}
 }
 
 // accountID returns the booted account id, or "" while unauthorized.
@@ -267,4 +293,33 @@ func (d *deps) shutdownHandler(c echo.Context) error {
 	default:
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// runOnOpenedLogin runs fn inside the gate when w is a waiting login
+// that has since opened as the currently live engine. Reports false
+// when w was cancelled, torn down, or replaced by another engine.
+func (d *deps) runOnOpenedLogin(c echo.Context, w *loginWait, fn func() error) (ran bool, err error) {
+	if w == nil || !w.opened.Load() || w.eng.done.Load() {
+		return false, nil
+	}
+	h := d.enterGate()
+	if h == nil {
+		return false, nil
+	}
+	defer d.gate.leave(h)
+	if d.sdk != w.sdk || w.eng.done.Load() {
+		return false, nil
+	}
+	if engCtx := d.shutdownCtx; engCtx != nil {
+		ctx, cancel := context.WithCancel(c.Request().Context())
+		stop := context.AfterFunc(engCtx, cancel)
+		defer stop()
+		defer cancel()
+		c.SetRequest(c.Request().WithContext(ctx))
+	}
+	return true, fn()
+}
+
+func monoNano() int64 {
+	return max(int64(time.Since(monoEpoch)), 1)
 }

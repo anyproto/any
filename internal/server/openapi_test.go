@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/pb33f/libopenapi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestServeOpenAPI pins the served spec artifact: OpenAPI 3.1, every
@@ -65,5 +67,43 @@ func TestServeOpenAPI(t *testing.T) {
 	}
 	if got := model.Model.Paths.PathItems.Len(); got != len(paths) {
 		t.Errorf("modeled paths = %d, served paths = %d", got, len(paths))
+	}
+}
+
+// TestOpenAPI_ChildBodies: the bodies of the child removal and ownership
+// routes are one schema each, with their required fields, so a JSON
+// Schema validator accepts a valid body and refuses an incomplete one.
+func TestOpenAPI_ChildBodies(t *testing.T) {
+	c, rec := newTestContext("")
+	require.NoError(t, serveOpenAPI(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var spec struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Required []string `json:"required"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &spec))
+	for path, want := range map[string]struct {
+		schema   string
+		required []string
+	}{
+		"/children/{childId}/acl/remove":    {"api.ACLRemoveRequest", []string{"identities"}},
+		"/children/{childId}/acl/ownership": {"api.ACLOwnershipRequest", []string{"newOwner", "oldOwnerPerm"}},
+	} {
+		var op struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema map[string]any `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		}
+		require.NoError(t, json.Unmarshal(spec.Paths[path]["post"], &op), path)
+		body := op.RequestBody.Content["application/json"].Schema
+		assert.Equal(t, "#/components/schemas/"+want.schema, body["$ref"], path)
+		assert.NotContains(t, body, "oneOf", path)
+		assert.ElementsMatch(t, want.required, spec.Components.Schemas[want.schema].Required, want.schema)
 	}
 }
