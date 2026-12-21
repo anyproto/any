@@ -40,13 +40,14 @@ and the client recipe in [`08-clients.md`](08-clients.md).
 ## Durability states
 
 `GET /files/:fileId/status`, the `status` SSE frames, and
-`GET /files/stats` all speak the same three-state vocabulary:
+`GET /files/stats` all speak the same four-state vocabulary:
 
 | State | Meaning |
 |-------|---------|
 | `durable` | a verified network-custody receipt (`networkSign`) is recorded on the row — or the file is inline |
 | `inflight` | registered in the CRDT; backup queued, running, or being driven by another device |
 | `limited` | the network refused backup because the charged storage pool reached its limit — the space owner's pool on non-1-1 spaces, or the uploader's own pool on 1-1 spaces (`GET /v1/account/limits` reads this account's pool); retried on a slow cadence and on `POST …/retry` |
+| `plan_required` | backup waits for a file-write sync grant; resumes automatically once a grant is active (`POST …/retry` triggers an async receipt refresh, debounced to once per minute, and resumes upload once a grant is active) |
 
 Attach is **offline-first** and never waits on the network: the
 request registers the file in the CRDT, stores the bytes locally,
@@ -60,7 +61,8 @@ refuses. Jobs survive a restart and their backoff does not: a file
 attached offline backs up as soon as the server next starts online.
 No fileV2 nodes in the nodeconf (or no connectivity) means files sit
 `inflight` until the network appears; a storage-limit refusal is
-`limited`. Several backups run at once, files that share content share
+`limited`, and an account without a file-write sync grant parks uploads
+in `plan_required` (`planRequired` on `GET /files/stats`). Several backups run at once, files that share content share
 one upload, and deleting a file cancels its upload. From the moment
 attach returns, peers can fetch the file from this device (§ Download
 semantics) — before and regardless of the backup. A device that
@@ -111,10 +113,11 @@ not durable also gets peers of its space dialed for it
 (`30-global-p2p.md`) — and otherwise from the network's public read
 base, which serves durable files only. When
 nothing can serve the first byte of the requested range — no reachable
-peer holds it, and the file isn't durable yet or the network advertises
-no public read base — the endpoint returns `409 file.not_available`,
-also for a file this device holds in part; retry once the row gains
-`networkSign`. A source lost after the first byte cuts the
+peer holds it, and the file isn't durable yet, the network advertises
+no public read base, or the public read cannot reach its host or gets a
+429 or 5xx — the endpoint returns `409 file.not_available`, also for a
+file this device holds in part; retry once the row gains `networkSign`,
+or once the network is back. A source lost after the first byte cuts the
 body. Downloads are plain HTTP responses (not SSE): one in
 flight when the engine tears down (shutdown, logout, account switch)
 is cut 1s later, even if its client stopped reading. After a cut the

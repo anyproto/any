@@ -1,11 +1,11 @@
 ---
 title: Status and durability
-description: The three durability states, the per-file and per-space status reads, the local transition stream, and how a receiver learns a remote file is fetchable.
+description: The four durability states, the per-file and per-space status reads, the local transition stream, and how a receiver learns a remote file is fetchable.
 order: 30
 ---
 # Status and durability
 
-A file is *registered* the instant attach returns; it is *durable* once the network holds a verified backup. Every status surface speaks the same three-state vocabulary, and none of it blocks the write path — a device with no connectivity attaches files exactly like a connected one.
+A file is *registered* the instant attach returns; it is *durable* once the network holds a verified backup. Every status surface speaks the same four-state vocabulary, and none of it blocks the write path — a device with no connectivity attaches files exactly like a connected one.
 
 Durability is about the *network* copy. Availability — whether the bytes can be read now — also counts this device and its peers, so a file can be fetchable from a peer while its backup is still `inflight` ([Downloading](downloading.html)).
 
@@ -16,6 +16,7 @@ Durability is about the *network* copy. Availability — whether the bytes can b
 | `durable` | a verified network-custody receipt (`networkSign`) is recorded on the row — or the file is inline |
 | `inflight` | registered in the CRDT; backup queued, running, or being driven by another device |
 | `limited` | the network refused backup because the charged storage pool reached its limit — the space owner's pool on non-1-1 spaces, or the uploader's own pool on 1-1 spaces (`GET /v1/account/limits` reads this account's pool); retried on a slow cadence and on `POST …/retry` |
+| `plan_required` | backup waits for a file-write sync grant; resumes automatically once a grant is active (`POST …/retry` triggers an async receipt refresh, debounced to once per minute, and resumes upload once a grant is active) |
 
 Inline files (under 4096 bytes) are born `durable`. Larger files start `inflight` and flip to `durable` on a persistent background queue that starts the upload as soon as attach returns, retries with backoff and survives restarts. The one exception is content already backed up in the space: an attach that deduplicates against an already-durable file is born `durable`.
 
@@ -36,7 +37,7 @@ curl "http://127.0.0.1:2046/v1/spaces/$SP/files/$FILE/status"
 
 ```bash
 curl "http://127.0.0.1:2046/v1/spaces/$SP/files/stats"
-# → { "total": 12, "durable": 10, "inflight": 2, "limited": 0 }
+# → { "total": 12, "durable": 10, "inflight": 2, "limited": 0, "planRequired": 0 }
 ```
 
 CLI: `any file status $SP $FILE`, `any file stats $SP`.

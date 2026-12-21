@@ -44,7 +44,7 @@ Creating an account and logging in to one are different paths.
 **Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
 
 - `GET /v1/auth` reads `authorized: false` and carries a `login` object naming the account and what it can sync from; `GET /v1/health` carries it too.
-- every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network).
+- every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network) and `POST /v1/account/access-code`.
 - nothing works on the account yet: no device registration, no push subscription, no indexing.
 
 ```json
@@ -53,7 +53,7 @@ Creating an account and logging in to one are different paths.
              "networkPeers": 0, "localPeers": 0, "globalPeers": 0 } }
 ```
 
-`sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
+`sync: "offline"` means nothing to sync from is connected, so the wait cannot end yet; `sync: "plan_required"` ends on its own when the account's space list already exists on a sync node, while without a grant a phrase login whose tech space is absent on sync nodes waits in `plan_required` until a direct P2P peer syncs it, an access code is redeemed via `POST /v1/account/access-code` (opening with whatever spaces the network/account holds), or `DELETE /v1/auth/login` cancels. With no network it does not end, and it survives a restart: a login cut off before its first sync waits again on the next start. Once the sync has happened the account dir records it (`login.json`), and every later start is immediate, offline too. `any init --mnemonic` prints `"loginPending": true` when the next `any run` will wait.
 
 To show the wait, read `GET /v1/auth`, then repeat `GET /v1/auth?wait=<revision>` with the `revision` of the last reply. It answers as soon as `authorized`, `accountId` or `login` changes — at once for a revision the server does not hold, after a restart too — and after 25 s with the same reply otherwise, so set the read timeout above that.
 
@@ -62,7 +62,7 @@ rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
 curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
 ```
 
-A client shows this as "waiting for sync", never as an empty app. A phrase on a device that already holds the account opens at once, like `accountId`.
+A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase on a device that already holds the account opens at once, like `accountId`.
 
 ## Who owns the server: `--mode`
 
@@ -187,6 +187,8 @@ curl -s -X DELETE http://127.0.0.1:2046/v1/account/deletion    # any account rev
 { "state": "active", "fetchedAt": "2026-08-21T09:12:03Z" }
 ```
 
+A [child space](../collaboration/child-spaces.html#a-refused-child) created meanwhile under an organization the account owns is the exception: it reads `refusal: "parent_deleted"` and stays refused after the revert until `POST /v1/spaces/:spaceId/retry-push` on a device that holds it.
+
 After `deleteAt` the coordinator deletes the spaces and the state reads `deleted`. The server then offloads them on every device that still holds them, the devices of other members included. The account's derived spaces and its tech space stay on a device until the host removes the account dir.
 
 `GET /v1/account` carries the state as `deletion`. It is the coordinator's last answer, stored in the device's database: the server reads it at boot, every five minutes, and on a request or a revert. So the route answers offline and never waits for the network. `deletion` is missing while the coordinator has never answered on this device. A change, from this device or another one of the account, publishes a device-scope `account.deletion` [event](../realtime/event-bus.html).
@@ -210,6 +212,7 @@ curl -s http://127.0.0.1:2046/v1/auth           # "authorized": true once the te
 | 409 | `account.deletion_not_pending` | a revert with none pending |
 | 409 | `account.deleted` | either, once the network has deleted the data |
 | 409 | `account.not_on_network` | either, for an account the coordinator has never registered |
+| 409 | `space.has_children` | a request while a space the account owns holds a [child space](../collaboration/child-spaces.html#deleting) of another account; nothing is changed. Delete those children, or hand their organizations to another owner, then ask again. The account's own children are deleted with it |
 | 503 | `account.network_unavailable` | the coordinator did not complete the call; the server answers within about a minute. The coordinator may still have taken the call, so read the state before retrying: `deletion` on `GET /v1/account`, or `login.deletion` while a login waits |
 
 > **Why it matters.** On a hosted backend "delete my account" removes rows the provider holds. Here the data lives on the account's devices and, encrypted, on the sync nodes. The request reaches only the network: the account dir on a device stays until its host removes it.

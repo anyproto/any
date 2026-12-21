@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/space"
 )
@@ -16,6 +19,8 @@ type fakePubSub struct {
 	mu     sync.Mutex
 	active map[string]int // pattern → live subscription count
 	cbs    map[string][]func(space.PubSubMessage)
+	gen    int      // counts dropAll calls
+	log    []string // "subscribe" and "cancel", in call order
 	err    error
 }
 
@@ -33,11 +38,25 @@ func (f *fakePubSub) Subscribe(pattern string, cb func(space.PubSubMessage)) (fu
 	}
 	f.active[pattern]++
 	f.cbs[pattern] = append(f.cbs[pattern], cb)
+	f.log = append(f.log, "subscribe")
+	gen := f.gen
 	return func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.active[pattern]--
+		f.log = append(f.log, "cancel")
+		if gen == f.gen {
+			f.active[pattern]--
+		}
 	}, nil
+}
+
+// dropAll ends every subscription, as the SDK does for a deleted space: a
+// cancel called later does nothing.
+func (f *fakePubSub) dropAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.active = map[string]int{}
+	f.gen++
 }
 
 func (f *fakePubSub) activePatterns() []string {
@@ -194,6 +213,126 @@ func TestEventsBridgeAcquireRollback(t *testing.T) {
 	if len(b.scopes) != 0 {
 		t.Fatalf("scopes not cleaned up: %v", b.scopes)
 	}
+}
+
+// A space that is deleted and joined again gets its subscriptions back,
+// for the subscriber that stayed connected and for a new one, once the
+// space loads.
+func TestEventsBridgeSpaceBack(t *testing.T) {
+	fake := newFakePubSub()
+	b := testBridge(&deps{}, map[string]*fakePubSub{"s1": fake})
+	ctx := context.Background()
+	row := func(status space.Status) space.SpaceListEvent {
+		return space.SpaceListEvent{Updated: []space.SpaceInfo{{Id: "s1", Status: status}}}
+	}
+	defer func(d time.Duration) { bridgeResyncRetry = d }(bridgeResyncRetry)
+	bridgeResyncRetry = time.Millisecond
+	const pattern = "ev/test/>"
+	release, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
+	require.NoError(t, err)
+	assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)), "a row change of a live space renews nothing")
+
+	for _, dropped := range []bool{true, false} {
+		subscribed := len(fake.cbs[pattern])
+		fake.log = nil
+		if dropped {
+			fake.dropAll()
+		}
+		assert.False(t, b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}}))
+		assert.False(t, b.noteSpaces(ctx, row(space.StatusJoining)))
+		assert.True(t, b.noteSpaces(ctx, row(space.StatusActive)))
+		assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)))
+
+		assert.Equal(t, []string{"s1"}, b.takeBack(ctx))
+		assert.Empty(t, b.takeBack(ctx), "one renewal per return")
+		resolve, failures := b.resolve, 2
+		b.resolve = func(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
+			if failures--; failures >= 0 {
+				return nil, space.ErrPubSubInvalidTopic
+			}
+			return resolve(ctx, sdk, key)
+		}
+		b.renewScope(ctx, nil, "s1") // retries until the space loads
+		b.resolve = resolve
+		b.renewScope(ctx, nil, "s1") // a live scope: nothing to do
+		assert.Len(t, fake.cbs[pattern], subscribed+1)
+		assert.Equal(t, 1, fake.active[pattern], "one live subscription, also when the SDK kept the old one")
+		assert.Equal(t, []string{"subscribe", "cancel"}, fake.log, "the pattern is never without a subscription")
+	}
+
+	// Deleted again before the space loads: the renewal ends.
+	b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+	b.noteSpaces(ctx, row(space.StatusActive))
+	b.takeBack(ctx)
+	resolve := b.resolve
+	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
+		b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+		return nil, space.ErrSpaceDeleted
+	}
+	b.renewScope(ctx, nil, "s1")
+	b.resolve = resolve
+
+	// Deleted and joined again while the space loads: it loads once more.
+	b.noteSpaces(ctx, row(space.StatusActive))
+	b.takeBack(ctx)
+	loads := 0
+	b.resolve = func(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
+		if loads++; loads == 1 {
+			b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+			b.noteSpaces(ctx, row(space.StatusActive))
+			b.takeBack(ctx)
+		}
+		return resolve(ctx, sdk, key)
+	}
+	b.renewScope(ctx, nil, "s1")
+	b.resolve = resolve
+	assert.Equal(t, 2, loads)
+	assert.Equal(t, 1, fake.active[pattern])
+
+	// An engine that ended touches no scope.
+	ended, end := context.WithCancel(ctx)
+	end()
+	b.noteSpaces(ended, space.SpaceListEvent{Removed: []string{"s1"}})
+	assert.Equal(t, scopeLive, b.scopes["s1"].state)
+
+	// While the space is gone, a subscriber that leaves subscribes nothing
+	// for the ones that stay.
+	releaseBroad, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{"ev/>"})
+	require.NoError(t, err)
+	b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+	fake.dropAll()
+	releaseBroad()
+	assert.Empty(t, fake.activePatterns())
+
+	// A subscriber that comes before the space list tells that the space is
+	// back renews the scope.
+	release2, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{pattern})
+	require.NoError(t, err)
+	assert.Equal(t, 1, fake.active[pattern])
+	assert.False(t, b.noteSpaces(ctx, row(space.StatusActive)))
+	assert.Empty(t, b.takeBack(ctx))
+	release()
+	assert.Equal(t, []string{pattern}, fake.activePatterns())
+	release2()
+	assert.Empty(t, fake.activePatterns())
+}
+
+// A subscriber whose space is deleted while it loads gets the error of a
+// deleted space, and no scope is left behind.
+func TestEventsBridgeDeletedWhileResolving(t *testing.T) {
+	b := newEventsBridge(&deps{})
+	ctx := context.Background()
+	calls := 0
+	b.resolve = func(context.Context, *anysyncsdk.SDK, string) (space.PubSubAPI, error) {
+		if calls++; calls > 1 {
+			return nil, space.ErrSpaceDeleted
+		}
+		b.noteSpaces(ctx, space.SpaceListEvent{Removed: []string{"s1"}})
+		return newFakePubSub(), nil
+	}
+	_, err := b.acquire(ctx, nil, false, []string{"s1"}, []string{"ev/test/>"})
+	require.ErrorIs(t, err, space.ErrSpaceDeleted)
+	assert.Empty(t, b.scopes)
 }
 
 func TestEventsBridgeDeliver(t *testing.T) {

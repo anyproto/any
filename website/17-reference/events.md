@@ -77,7 +77,7 @@ Contract and client recipe: [Subscribe](../realtime/subscribe.html).
 | Frame | Payload |
 |---|---|
 | `ready` | `{}` |
-| `status` | the same body as the matching GET — `state` ∈ `unknown`, `offline`, `syncing`, `synced`, `error` |
+| `status` | the same body as the matching GET — `state` ∈ `unknown`, `offline`, `plan_required`, `syncing`, `synced`, `error` (`plan_required` on space status only) |
 | `lagged` | `{total}` — the 16-deep forwarder dropped events |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
 
@@ -113,7 +113,7 @@ A contact whose profile key arrives later surfaces first in `added` with an empt
 
 | Frame | Payload |
 |---|---|
-| `status` | `{fileId, objectId, state: "durable"\|"inflight"\|"limited", cached, attempts?, lastErr?}` |
+| `status` | `{fileId, objectId, state: "durable"\|"inflight"\|"limited"\|"plan_required", cached, attempts?, lastErr?}` |
 | `lagged` | `{total}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
 

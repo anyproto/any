@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/anyproto/any/internal/api"
 )
 
 // A server that is not running reads as a refused connection on every
@@ -71,5 +76,39 @@ func TestStreamError_CutBody(t *testing.T) {
 	_ = body.Close()
 	if err == nil || errors.As(err, &se) {
 		t.Fatalf("cancelled read: err = %v, want a plain cancellation", err)
+	}
+}
+
+// A refusal keeps its Retry-After on the error, so a caller waits that
+// long and repeats the same call; a reply without the header, or with
+// one that is not a number of seconds, carries none.
+func TestServerError_RetryAfter(t *testing.T) {
+	ctx := context.Background()
+	for header, want := range map[string]time.Duration{
+		"30":                            30 * time.Second,
+		"":                              0,
+		"-5":                            0,
+		"Wed, 21 Oct 2026 07:28:00 GMT": 0,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if header != "" {
+				w.Header().Set("Retry-After", header)
+			}
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"space.not_pushed","message":"not pushed"}}`))
+		}))
+		cl := New(strings.TrimPrefix(srv.URL, "http://"), 5*time.Second)
+		for name, call := range map[string]func() error{
+			"invite create": func() error { _, err := cl.InviteCreate(ctx, "sp"); return err },
+			"guest key":     func() error { _, err := cl.GuestKeyCreate(ctx, "sp"); return err },
+			"direct add":    func() error { return cl.ACLAdd(ctx, "sp", api.ACLAddRequest{}) },
+		} {
+			var se *ServerError
+			require.ErrorAs(t, call(), &se, "%s, Retry-After %q", name, header)
+			assert.Equal(t, http.StatusConflict, se.Status, name)
+			assert.Equal(t, "space.not_pushed", se.API.Code, name)
+			assert.Equal(t, want, se.RetryAfter, "%s, Retry-After %q", name, header)
+		}
+		srv.Close()
 	}
 }

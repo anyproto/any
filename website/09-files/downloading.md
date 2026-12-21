@@ -39,7 +39,7 @@ A request whose first byte is neither local nor fetchable yet answers **`409 fil
 { "error": { "code": "file.not_available", "message": "…", "details": { "spaceId": "…", "fileId": "…" } } }
 ```
 
-This is a retry-later resource state, not a fault: no reachable peer holds the bytes, and either the file is not durable yet (its sender's backup has not completed) or the network advertises no public read base for fetches. The signal that it became fetchable is the payload row gaining `networkSign` — an `updated` frame on `…/files/query/subscribe`, or `durable: true` on a re-GET of `…/files/:fileId`. Wait for that event rather than polling in a loop; see [status and durability](status-and-durability.html).
+This is a retry-later resource state, not a fault: no reachable peer holds the bytes, and either the file is not durable yet (its sender's backup has not completed), the network advertises no public read base for fetches, or the public read cannot be reached (offline, DNS failure) or answers 429 or 5xx. The signal that it became fetchable is the payload row gaining `networkSign` — an `updated` frame on `…/files/query/subscribe`, or `durable: true` on a re-GET of `…/files/:fileId`; for a file that is already durable, the device's network coming back. Wait for that event rather than polling in a loop; see [status and durability](status-and-durability.html).
 
 Downloads are plain HTTP responses, not SSE. One whose source goes away after the first byte is cut short, and one in flight when the server stops or switches accounts is cut a second later, even if the client stopped reading. Either way the client retries with a `Range` from where it stopped.
 

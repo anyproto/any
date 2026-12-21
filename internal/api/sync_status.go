@@ -6,7 +6,7 @@ import "time"
 // — the rolled-up sync state for one space. Cheap to read; safe to
 // poll on a render tick.
 //
-// State is one of: unknown, offline, syncing, synced, error.
+// State is one of: unknown, offline, plan_required, syncing, synced, error.
 // Synced / Total count regular objects (excluding ACL / settings /
 // spaceIndex / members system trees). The three peer counts are the
 // paths this space is syncing over right now: NetworkPeers the
@@ -16,7 +16,7 @@ import "time"
 // unknown, notpossible, notconnected, connected, restricted.
 type SpaceSyncStatusResponse struct {
 	SpaceId      string    `json:"spaceId"`
-	State        string    `json:"state"`
+	State        string    `json:"state" enums:"unknown,offline,plan_required,syncing,synced,error"`
 	Synced       int       `json:"synced"`
 	Total        int       `json:"total"`
 	NetworkPeers int       `json:"networkPeers"`
