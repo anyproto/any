@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,8 @@ type eventsBridge struct {
 	// outside the lock; one that raced a detach must not seed the next
 	// engine's scope with the previous engine's handle.
 	gen uint64
+	// removals counts the spaces that left the account's list.
+	removals int
 }
 
 // errBridgeDetached: the engine went away between resolving a scope's
@@ -76,10 +79,21 @@ func (b *eventsBridge) detach() {
 	b.gen++
 }
 
+// scopeState follows the space of a scope through a delete and a re-join.
+type scopeState uint8
+
+const (
+	scopeLive     scopeState = iota
+	scopeDropped             // the space was deleted: the SDK ends the subscriptions in active
+	scopeBack                // the space is active again, active is stale
+	scopeRenewing            // renewScope runs for it
+)
+
 type bridgeScope struct {
 	ps      space.PubSubAPI
 	desired map[string]int    // pattern → refcount across live SSE subscribers
 	active  map[string]func() // maximal cover actually subscribed → cancel
+	state   scopeState
 	// retryScheduled dedups pending resync retries after a failed
 	// re-subscribe (see scheduleResyncRetryLocked).
 	retryScheduled bool
@@ -114,6 +128,166 @@ func newEventsBridge(d *deps) *eventsBridge {
 func (d *deps) eventsNet() *eventsBridge {
 	d.bridgeOnce.Do(func() { d.bridge = newEventsBridge(d) })
 	return d.bridge
+}
+
+// followSpaces subscribes the scope of a space again when the space is
+// back, until the engine ends: the SSE subscribers of a deleted space stay
+// connected, and the account can join the space again. It follows the space
+// list by the time it returns.
+//
+// What runs for the engine checks its ctx under mu: the ctx ends before
+// detach, so a late event or renewal leaves the next engine's scopes alone.
+func (b *eventsBridge) followSpaces(eng *engine) {
+	kick := make(chan struct{}, 1)
+	cancel := eng.sdk.Spaces().Subscribe(func(ev space.SpaceListEvent) {
+		if !b.noteSpaces(eng.ctx, ev) {
+			return
+		}
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	})
+	eng.spawn(func(ctx context.Context) {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-kick:
+			}
+			for _, key := range b.takeBack(ctx) {
+				eng.spawn(func(ctx context.Context) { b.renewScope(ctx, eng.sdk, key) })
+			}
+		}
+	})
+}
+
+// noteSpaces records which scopes lost their space and which got it back;
+// it reports whether one is to be renewed.
+func (b *eventsBridge) noteSpaces(ctx context.Context, ev space.SpaceListEvent) (back bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
+	b.removals += len(ev.Removed)
+	for _, id := range ev.Removed {
+		if sc := b.scopes[id]; sc != nil {
+			sc.state = scopeDropped
+		}
+	}
+	for _, info := range slices.Concat(ev.Added, ev.Updated) {
+		sc := b.scopes[info.Id]
+		if sc != nil && sc.state == scopeDropped && info.Status == space.StatusActive {
+			sc.state = scopeBack
+			back = true
+		}
+	}
+	return back
+}
+
+// takeBack marks the scopes whose space is back as renewing and returns
+// their keys.
+func (b *eventsBridge) takeBack(ctx context.Context) (keys []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil
+	}
+	for key, sc := range b.scopes {
+		if sc.state == scopeBack {
+			sc.state = scopeRenewing
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// renewScope retries resubscribe until the scope is live, its space is
+// gone again, or ctx ends.
+func (b *eventsBridge) renewScope(ctx context.Context, sdk *anysyncsdk.SDK, key string) {
+	for b.renewing(key) {
+		err := b.resubscribe(ctx, sdk, key)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		handlerLog.Warn("events bridge resubscribe failed; will retry",
+			zap.String("spaceId", key), zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(bridgeResyncRetry):
+		}
+	}
+}
+
+func (b *eventsBridge) renewing(key string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sc := b.scopes[key]
+	return sc != nil && sc.state == scopeRenewing
+}
+
+func (b *eventsBridge) resubscribe(ctx context.Context, sdk *anysyncsdk.SDK, key string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// Loading the space waits out its offload, which ends the
+	// subscriptions, and messages reach a loaded space only. The load is
+	// shared with other callers, so it gets no deadline of its own.
+	ps, err := b.resolveLocked(ctx, sdk, key)
+	if err != nil {
+		return err
+	}
+	sc := b.scopes[key]
+	if sc == nil || sc.state != scopeRenewing {
+		return nil
+	}
+	return b.renewLocked(key, sc, ps)
+}
+
+// resolveLocked resolves the PubSub handle of a scope. A space deleted
+// meanwhile is asked for again: that handle is dead, or its space is not
+// loaded. Called with b.mu held, which it gives up while it resolves:
+// Spaces().Get can hit storage and the network.
+func (b *eventsBridge) resolveLocked(ctx context.Context, sdk *anysyncsdk.SDK, key string) (space.PubSubAPI, error) {
+	for gen := b.gen; ; {
+		removals := b.removals
+		b.mu.Unlock()
+		ps, err := b.resolve(ctx, sdk, key)
+		b.mu.Lock()
+		switch {
+		case err != nil:
+			return nil, err
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case b.gen != gen:
+			return nil, errBridgeDetached
+		case b.removals == removals:
+			return ps, nil
+		}
+	}
+}
+
+// renewLocked replaces the stale subscriptions of a scope whose space is
+// back with ones on ps. Called with b.mu held.
+func (b *eventsBridge) renewLocked(key string, sc *bridgeScope, ps space.PubSubAPI) error {
+	stale := sc.active
+	sc.ps, sc.active = ps, make(map[string]func(), len(stale))
+	if err := b.resyncLocked(key, sc); err != nil {
+		for _, cancel := range sc.active {
+			cancel()
+		}
+		sc.active = stale
+		return err
+	}
+	sc.state = scopeLive
+	// After the new subscriptions: a cancel that leaves a pattern without
+	// one withdraws the interest from the peers.
+	for _, cancel := range stale {
+		cancel()
+	}
+	return nil
 }
 
 // acquire registers patterns on the account scope (when wantAccount)
@@ -167,19 +341,10 @@ func (b *eventsBridge) acquire(ctx context.Context, sdk *anysyncsdk.SDK, wantAcc
 // generation it was counted in.
 func (b *eventsBridge) acquireScope(ctx context.Context, sdk *anysyncsdk.SDK, key string, patterns []string) (uint64, error) {
 	b.mu.Lock()
-	gen := b.gen
-	b.mu.Unlock()
-	// Resolve the PubSub handle outside the lock — Spaces().Get can hit
-	// storage on first materialization.
-	ps, err := b.resolve(ctx, sdk, key)
+	defer b.mu.Unlock()
+	ps, err := b.resolveLocked(ctx, sdk, key)
 	if err != nil {
 		return 0, err
-	}
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.gen != gen {
-		return 0, errBridgeDetached
 	}
 	sc := b.scopes[key]
 	if sc == nil {
@@ -189,11 +354,16 @@ func (b *eventsBridge) acquireScope(ctx context.Context, sdk *anysyncsdk.SDK, ke
 	for _, p := range patterns {
 		sc.desired[p]++
 	}
-	if err := b.resyncLocked(key, sc); err != nil {
+	subscribe := b.resyncLocked
+	if sc.state != scopeLive {
+		// The space just loaded, so it is back.
+		subscribe = func(key string, sc *bridgeScope) error { return b.renewLocked(key, sc, ps) }
+	}
+	if err := subscribe(key, sc); err != nil {
 		b.releaseLocked(key, patterns) // roll back, sweeping the scope if now empty
 		return 0, err
 	}
-	return gen, nil
+	return b.gen, nil
 }
 
 func (b *eventsBridge) releaseLocked(key string, patterns []string) {
@@ -205,6 +375,9 @@ func (b *eventsBridge) releaseLocked(key string, patterns []string) {
 		if sc.desired[p]--; sc.desired[p] <= 0 {
 			delete(sc.desired, p)
 		}
+	}
+	if len(sc.desired) > 0 && sc.state != scopeLive {
+		return // the renewal subscribes what is left
 	}
 	// A failed re-subscribe here would strand the remaining subscribers
 	// with no active interest and no wire signal — log and keep
@@ -232,16 +405,19 @@ func (b *eventsBridge) scheduleResyncRetryLocked(key string, sc *bridgeScope, en
 	}
 	sc.retryScheduled = true
 	time.AfterFunc(bridgeResyncRetry, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
 		if engCtx.Err() != nil {
 			return
 		}
-		b.mu.Lock()
-		defer b.mu.Unlock()
 		sc := b.scopes[key]
 		if sc == nil {
 			return
 		}
 		sc.retryScheduled = false
+		if sc.state != scopeLive {
+			return
+		}
 		if err := b.resyncLocked(key, sc); err != nil {
 			handlerLog.Warn("events bridge resync retry failed; will retry",
 				zap.String("spaceId", key), zap.Error(err))

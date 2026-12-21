@@ -554,6 +554,10 @@ func (d *deps) openEngine(eng *engine) {
 		eng.startWork = nil
 	}
 	d.push = eng.push
+	if eng.sdk != nil {
+		// Before the first event stream: no delete goes unseen.
+		d.eventsNet().followSpaces(eng)
+	}
 	if w := d.login.Load(); w != nil && w.eng == eng {
 		w.opened.Store(true)
 	}

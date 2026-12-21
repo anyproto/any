@@ -8544,7 +8544,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "account.plan_required — a sync plan is required to write to the network (member token); space.deleted — the space was deleted on this account (any token); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.limit_reached — the plan of the space's owner allows at most one reader and one writer, and the join posts a new request: the network refuses it, and no row is written; a join whose request stands on the ACL already posts nothing and answers 202 (member token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
+                        "description": "account.plan_required — a sync plan is required to write to the network (member token); space.deleted — the account deleted this space and owns it, or the token does not fit the deleted row (a member token for a guest space, a guest token for a joined one); acl.space_deleted — the network holds the space as deleted (member token); space.already_member — the account is an active member (member token) or tracks the space outside guest mode (guest token); acl.limit_reached — the plan of the space's owner allows at most one reader and one writer, and the join posts a new request: the network refuses it, and no row is written; a join whose request stands on the ACL already posts nothing and answers 202 (member token); acl.not_parent_member — a child space, and this account is not a member of its parent; space.parent_not_available — a child space, and its parent's ACL is not on the network yet; space.parent_deleted — a child space, and its parent is deleted or in deletion"
                     },
                     "410": {
                         "content": {
@@ -8565,6 +8565,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Join a space via invite token",
@@ -8850,7 +8860,7 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "network.unreachable — an organization the account owns or whose owner this device does not know, or a row with no type yet that shows the account as the owner and names no parent: the coordinator gave no answer that settles the delete. Nothing is written on this device; the deletion can be pending on the network, when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer"
+                        "description": "network.unreachable — an organization the account owns or whose owner this device does not know, or a row with no type yet that shows the account as the owner and names no parent: the coordinator gave no answer that settles the delete; or a joining row whose withdrawal reached no coordinator or node. Nothing is written on this device; the deletion can be pending on the network, when the network took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the network still gave no answer"
                     }
                 },
                 "summary": "Delete a space",
@@ -9036,6 +9046,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Accept a join request",
@@ -9194,6 +9214,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Cancel your pending join request",
@@ -9278,6 +9308,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Decline a join request",
@@ -9362,6 +9402,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Transfer ownership",
@@ -9446,6 +9496,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Change member permissions (batch)",
@@ -9530,6 +9590,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove members (rotates read key)",
@@ -9574,6 +9644,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Remove yourself from a space",
@@ -9618,6 +9698,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Stop sharing (removes all non-owners)",
@@ -12145,6 +12235,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke the space's guest key",
@@ -12392,6 +12492,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke all invites",
@@ -12572,6 +12682,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "network.unreachable — the network could not be reached or did not complete the call"
                     }
                 },
                 "summary": "Revoke a single invite",
