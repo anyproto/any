@@ -5,7 +5,7 @@ order: 10
 ---
 # Chat
 
-The `chat` module turns an object into a conversation: one `chat_messages` storage collection, one record per message, edits and reactions that merge on every peer, and read state the SDK maintains for you. Any type may declare a part `{"module": "chat"}` ([modules](index.html)) — alone, or next to an editor part — and each of its objects is a conversation; the general chat's root declares its own type and hosts its own messages. Chat has one dataset, so one conversation per object. You write through a handful of chat endpoints and read everything — including live updates and unread flags — through the ordinary query primitive.
+The `chat` module turns an object into a conversation: one `chat_messages` storage collection, one record per message, edits and reactions that merge on every peer, and read state the SDK maintains for you. Any type may declare a part `{"module": "chat"}` ([modules](index.html)) — alone, or next to an editor part — and each of its objects is a conversation; the built-in `page` and the catalog's `task` and `bookmark` declare one next to their body, the object's discussion; the general chat's root declares its own type and hosts its own messages. Chat has one dataset, so one conversation per object. You write through a handful of chat endpoints and read everything — including live updates and unread flags — through the ordinary query primitive.
 
 > **Note.** The general chat is the space's well-known conversation, a derived root every device and member computes (`system:general-chat/v1`). Any other chat is an ordinary object of a type with a chat part, created with `POST …/objects` like any object. A copy (`from`) of a chat-bearing object starts with an empty transcript.
 

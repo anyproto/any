@@ -15,6 +15,7 @@ import (
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/chat"
 	"github.com/anyproto/any/internal/config"
+	"github.com/anyproto/any/internal/page"
 	"github.com/anyproto/any/internal/push"
 )
 
@@ -79,8 +80,9 @@ func TestServer_ChatNotifyMode_RowAddressing(t *testing.T) {
 	// TYPE is an owner of the chat collection, plus the declaring
 	// definitions themselves (a definition hosts its own datasets — the
 	// general chat is its own root, a user type's row is one too). The
-	// owners come from dataset discovery. A plain object is not a chat.
-	other := mustCreateObject(t, e, spaceId, `{"type":"page"}`)
+	// owners come from dataset discovery. An object whose type declares
+	// no chat is not one.
+	other := mustCreateObject(t, e, spaceId, `{"type":"`+installModuleType(t, e, spaceId, "editor")+`"}`)
 	rec = doJSON(t, e, http.MethodGet, "/v1/spaces/"+spaceId+"/datasets", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("datasets: %d %s", rec.Code, rec.Body.String())
@@ -96,9 +98,7 @@ func TestServer_ChatNotifyMode_RowAddressing(t *testing.T) {
 		}
 	}
 	chatType := installModuleType(t, e, spaceId, "chat")
-	if len(owners) != 1 || owners[0] != chatType {
-		t.Fatalf("chat_messages owners = %v, want the fixture's chat type", owners)
-	}
+	require.ElementsMatch(t, []string{chatType, page.TypeId}, owners)
 	fBody, _ := json.Marshal(map[string]any{"filter": map[string]any{"$or": []any{
 		map[string]any{"any.type": map[string]any{"$in": owners}},
 		map[string]any{"id": map[string]any{"$in": owners}},

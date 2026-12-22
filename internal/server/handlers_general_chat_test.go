@@ -6,7 +6,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/page"
 )
 
 // TestServer_UserChatType pins the chat module as an ordinary part
@@ -96,18 +99,10 @@ func TestServer_UserChatType(t *testing.T) {
 			owners = s.Owners
 		}
 	}
-	want := map[string]bool{typeId: true, bundle.Bundle.RootId: true, root: true}
-	if len(owners) != len(want) {
-		t.Fatalf("chat_messages owners = %v, want %v", owners, want)
-	}
-	for _, o := range owners {
-		if !want[o] {
-			t.Fatalf("chat_messages owners = %v, want %v", owners, want)
-		}
-	}
+	require.ElementsMatch(t, []string{typeId, bundle.Bundle.RootId, root, page.TypeId}, owners)
 
 	// The write gate is the type's declaration.
-	plain := mustCreateObject(t, e, sp.Id, `{"type":"page"}`)
+	plain := mustCreateObject(t, e, sp.Id, `{"type":"`+installModuleType(t, e, sp.Id, "editor")+`"}`)
 	rec = doJSON(t, e, http.MethodPost, base+"/objects/"+plain+"/chat/messages", `{"text":"nope"}`)
 	assertStatusCode(t, rec, http.StatusBadRequest, "dataset.not_declared")
 

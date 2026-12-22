@@ -377,7 +377,7 @@ may, without a new bundle id:
 | change in the catalog | lands on existing installs |
 |---|---|
 | a property added to a type or a collection | at the next setup by a writer: written by handle under its deterministic id; a property definition the root already holds (live, or removed — the tombstone keeps the id) is left alone |
-| parts declared on a type that never declared any | at the next setup by a writer: declared; a type with any part declaration (live or removed) is left alone |
+| a part added to a type | at the next setup by a writer: declared with its datasets; a part the root holds under its key, one the space removed, and one whose dataset the root declares under another part are left as the space has them |
 | an `xKey` on a root that has none | at the next setup by a writer: filled in, never changed |
 | a `miniapp` value added | at the next setup by a writer: written where absent, never overwritten; the root is filed under the built-in `miniapp` collection first when it is not already |
 | a `meta` key added to a collection | at the next setup by a writer: written where absent, never overwritten — a value the space set, `meta.defaultType` included, is the space's own, a cleared one included (PATCH keeps it as `""`). The install itself carries no meta, so the same write runs right after a fresh install |
@@ -398,9 +398,9 @@ catalog option by shipping a catalog without it and leaving the space's
 copy alone, not by deleting it in the space.
 
 What needs a **new bundle id** (`/v2`, a new root; the old install
-stays and the client migrates content): adding, changing or removing a
-part or a dataset on a type that already declares parts (declared
-once, all-or-nothing), changing a property's `kind` or `scope`
+stays and the client migrates content): changing or removing a part,
+or adding a dataset to one the root carries, changing a property's
+`kind` or `scope`
 (pinned), renaming a type, collection or property xKey (the property
 id derives from it), turning a `type` declaration into a `collection`
 one or back (the root's marker is written once, at install), changing
@@ -474,14 +474,14 @@ schema).
 | | | `system:journal/v1` | superseded: type `journal` with the same `date` + editor `body` part + miniapp |
 | `meetings` | — | `system:meeting/v1` | type `meeting` (layout `page`; date, duration, participants, labels, words, source) with three surfaces — `notes` (the canonical editor body), `summary` (a second, namespaced editor) and `transcript` (records, `idRule: user`, author-mutable and author-deletable, `skipHistory`, dynamic, search `text` under scope `meetings`) |
 | | | `system:meetings/v1` | miniapp only, a `page` root — the sidebar entry that opens the meetings list |
-| `tasks` | — | `system:task/v1` | type `task` (layout `task`; `notes`, `parent` → `project` / `area`, `planning` — a `choice` of inbox / anytime / someday, `planned` and `deadline` — `date` days, `completed`, `completedAt`, `position` — a rank kept out of the index) + editor `body` part — the task's page |
+| `tasks` | — | `system:task/v1` | type `task` (layout `task`; `notes`, `parent` → `project` / `area`, `planning` — a `choice` of inbox / anytime / someday, `planned` and `deadline` — `date` days, `completed`, `completedAt`, `position` — a rank kept out of the index) + editor `body` part — the task's page — + chat `discussion` part |
 | | | `system:project/v2` | collection `project` (`notes`, `parent` → `area`, `completed`, `completedAt`, `position`) — a project is a `page` filed under it; supersedes `system:project/v1` |
 | | | `system:area/v2` | collection `area` (`notes`) — an area is a `page` filed under it; supersedes `system:area/v1`. A task, a project and an area are all listed: ordinary objects the planner creates and a table may show |
 | | | `system:project/v1` | superseded: type `project` with the same properties |
 | | | `system:area/v1` | superseded: type `area`, no properties |
 | | | `system:tasks/v1` | miniapp only, a `page` root — the sidebar entry that opens the planner |
 | `bookmarks` | — | `system:bookmark-folder/v1` | collection `bookmark_folder` (`meta.defaultType: page`; `parent` → `bookmark_folder`, single, and `position`) — a folder is a `page` filed under it and sits inside at most one other folder |
-| | | `system:bookmark/v1` | type `bookmark` (layout `bookmark`; `url`, `folder` → `bookmark_folder`, single, `archived`, `position`) + editor `body` part for the reader's notes — a bookmark is listed like a task; starring is the [native favorites](25-favorites.md) |
+| | | `system:bookmark/v1` | type `bookmark` (layout `bookmark`; `url`, `folder` → `bookmark_folder`, single, `archived`, `position`) + editor `body` part for the reader's notes + chat `discussion` part — a bookmark is listed like a task; starring is the [native favorites](25-favorites.md) |
 | | | `system:bookmarks/v1` | miniapp only, a `page` root — the sidebar entry that opens Bookmarks |
 | `general-chat` | — | `system:general-chat/v1` | derived, hidden; type `general_chat` with `layout {type: chat}` and one `chat` part hosted by the root itself, + miniapp, so the chat is a sidebar entry |
 | `overview` | — | `system:overview/v1` | hidden, no miniapp; records part `entries` hosted by the root (`idRule: user`, `dynamic`, `deleteBy: none`) — the space's shared Overview, one record per entry (§ The Overview) |

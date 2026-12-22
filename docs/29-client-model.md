@@ -146,8 +146,9 @@ literal id and are `hidden` — absent from the default listing unless
 you pass `?includeHidden=true`. An object opts into them; nothing stamps
 them.
 
-- **`page`** (type) — one part `body` owning the canonical
-  `editor_blocks` storage collection. Set it to make an object a document.
+- **`page`** (type) — part `body` owning the canonical
+  `editor_blocks` storage collection and part `discussion` owning the
+  canonical `chat_messages`. Set it to make an object a document.
 - **`dataview`** (type) — saved views. A dataview is its own object of
   this type, pointed at the host its views are over
   ([`24-data-views.md`](24-data-views.md)).

@@ -111,7 +111,7 @@ Setup walks the dependency closure (dependencies first) against one pass of the 
 any catalog setup bookmarks "$SPACE"
 ```
 
-Setup installs `system:bookmark-folder/v1`, `system:bookmark/v1` and `system:bookmarks/v1`. A bookmark is an object of the `bookmark` type (the bundle's `typeId`), with the `bookmark` layout and an editor body for the reader's notes, carrying the URL, the one folder it sits in, an archived flag and its place in the folder's order in that type's namespace. A bookmark with no folder that is not archived is in the Inbox. List bookmarks with `{"any.type": "<bookmarkTypeId>"}`.
+Setup installs `system:bookmark-folder/v1`, `system:bookmark/v1` and `system:bookmarks/v1`. A bookmark is an object of the `bookmark` type (the bundle's `typeId`), with the `bookmark` layout, an editor body for the reader's notes and a chat part for its discussion, carrying the URL, the one folder it sits in, an archived flag and its place in the folder's order in that type's namespace. A bookmark with no folder that is not archived is in the Inbox. List bookmarks with `{"any.type": "<bookmarkTypeId>"}`.
 
 Folders are pages filed under the `bookmark_folder` collection: a `parent` relation puts one folder inside another, and `position` orders folders among their siblings. The app root is a `page` filed under the built-in `miniapp` collection, with `miniapp.bundle` set to `system:bookmarks/v1`.
 

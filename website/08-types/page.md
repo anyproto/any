@@ -15,7 +15,7 @@ curl -X POST http://127.0.0.1:2046/v1/spaces/$SP/objects \
   -d '{"type": "page", "initialProperties": {"any": {"name": "Reading list"}}}'
 ```
 
-That is the whole declaration: `page` is registered, not created, so there is nothing to ensure and nothing that can fork. It is `hidden` (`GET …/types` lists it only with `?includeHidden=true`; `GET …/types/page` resolves it always) and carries no `layout` — a `page` renders by the client's default.
+That is the whole declaration: `page` is registered, not created, so there is nothing to ensure and nothing that can fork. It is `hidden` (`GET …/types` lists it only with `?includeHidden=true`; `GET …/types/page` resolves it always) and carries no `layout` — a `page` renders by the client's default. Next to the body it declares a [chat](chat.html) part, `discussion`, so every page is also its own conversation.
 
 ## Declaring your own type
 

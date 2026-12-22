@@ -361,8 +361,8 @@ func (r *Resolver) ensure(ctx, createCtx context.Context, sp space.Space, inst I
 	gates Gates) (space.Bundle, bool, error) {
 	// A type-declaring request reaches the SDK's Ensure only when the
 	// adopted root does not carry the declaration yet (the SDK heals
-	// on its own adopt path: parts when none exist, properties per
-	// handle). Once the declaration exists it is first-write-pinned, so
+	// on its own adopt path: parts per key, properties per handle).
+	// Once the declaration exists it is first-write-pinned, so
 	// adoption stays the pure read the contract promises — a
 	// reader/guest re-running the documented idempotent ensure must
 	// not land in Ensure's write gate.
@@ -399,7 +399,12 @@ func (r *Resolver) ensure(ctx, createCtx context.Context, sp space.Space, inst I
 				// heals on a later ensure.
 				return true
 			}
-			missing = len(defs) == 0
+			// Absent by key. A part the space removed, or one whose
+			// dataset another part holds, falls through too: the SDK
+			// writes nothing for it.
+			missing = slices.ContainsFunc(inst.Parts, func(p space.PartDraft) bool {
+				return !slices.ContainsFunc(defs, func(d space.PartDef) bool { return d.Key == p.Key })
+			})
 		}
 		if !missing && inst.XKey != "" {
 			// A handle the root lacks (an install that predates it) is

@@ -69,8 +69,8 @@ func TestCatalog_BookmarksFileIntoNestedFolders(t *testing.T) {
 	if err := json.Unmarshal(item.Type.Layout, &layout); err != nil || layout.Type != "bookmark" {
 		t.Fatalf("a bookmark is its own format, the bookmark layout: %s (%v)", item.Type.Layout, err)
 	}
-	if len(item.Parts) != 1 || item.Parts[0].Key != "body" {
-		t.Fatalf("a bookmark keeps the page body for the reader's notes: %+v", item.Parts)
+	if len(item.Parts) != 2 || item.Parts[0].Key != "body" || item.Parts[1].Key != "discussion" {
+		t.Fatalf("a bookmark keeps the page body for the reader's notes, and a discussion: %+v", item.Parts)
 	}
 	folder := propsOf(u.Bundles[0].Collection.Properties)
 	if got := relationTo(t, folder["parent"]); !reflect.DeepEqual(got, []string{"bookmark_folder"}) || len(folder) != 2 {

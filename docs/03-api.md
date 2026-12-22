@@ -2605,7 +2605,7 @@ dataset.not_declared` (set the type first — the write never sets
 one); a `:collection` no editor part in the space declares is `404
 dataset.not_found`. The built-in `page` type (§ Built-in hidden type:
 `page`)
-is the plain document — hidden, one part on this storage
+is the plain document — hidden, its `body` part on this storage
 collection; a
 client with its own document types declares them with an editor part,
 registered as a bundle so every peer lands on one, and an object
@@ -4548,12 +4548,13 @@ construction — nothing installs it and nothing stamps it onto an
 object: a client decides what type its objects have (`type` on
 `POST …/objects`, or `POST …/properties/:objectId/type/page`).
 
-It is the plain document. No properties; one part `body`
-(`ui: {"type": "document"}`) whose dataset is the editor module's
+It is the plain document. No properties; two parts. `body`
+(`ui: {"type": "document"}`) names the editor module's
 canonical storage collection, so an object of type `page` holds
 `editor_blocks` and every `…/editor/editor_blocks/**` route works on
-it. Optional: a client that wants a plain body uses it; one with its
-own document types declares them with an editor part (§ Parts and
+it. `discussion` (`ui: {"type": "chat"}`) names the chat module's, so
+every page is also its own conversation (§ Chat). Optional: a client
+that wants a plain body uses it; one with its own document types declares them with an editor part (§ Parts and
 modules) — both address the same storage collection, and `page` is
 always among the `owners` of `editor_blocks`. Being registered, `page` carries
 no `layout`: an object of type `page` renders by the client's default.
@@ -4808,8 +4809,9 @@ its type has a part declaring `{"module": "chat"}`
 (§ Parts and modules). Any type may declare it — a user type, next to
 an editor part or alone, or a bundle's root — and every object of such
 a type is its own conversation, created with `POST …/objects` like any
-object. The module admits only its canonical dataset (a keyed chat
-dataset is `400 dataset.decl_invalid`), so an object holds at most one
+object. The built-in `page` and the catalog's `task` and `bookmark`
+declare one next to their body: the object's discussion. The module
+admits only its canonical dataset (a keyed chat dataset is `400 dataset.decl_invalid`), so an object holds at most one
 transcript. The routes below write into it; a write on an object whose
 type declares no chat is `400 dataset.not_declared`. A copy (`from`,
 § Objects) of a chat-bearing object starts with an empty transcript:

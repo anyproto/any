@@ -9,9 +9,12 @@ import (
 	"time"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/bin"
+	"github.com/anyproto/any/internal/chat"
 	"github.com/anyproto/any/internal/dataview"
 	"github.com/anyproto/any/internal/editor"
 	"github.com/anyproto/any/internal/miniapp"
@@ -167,10 +170,11 @@ func TestServer_BuiltinCollectionsHidden(t *testing.T) {
 	}
 }
 
-// TestServer_PageType pins the built-in document type: one static part
+// TestServer_PageType pins the built-in document type: a static part
 // sharing the editor's canonical collection, so an object carrying
 // `page` holds `editor_blocks` — writable through the editor routes,
-// listed among the collection's owners — while a bare object does not.
+// listed among the collection's owners — while a bare object does not,
+// and a static part declaring the chat module, the page's discussion.
 func TestServer_PageType(t *testing.T) {
 	d, teardown := newTestDeps(t)
 	defer teardown()
@@ -181,9 +185,13 @@ func TestServer_PageType(t *testing.T) {
 
 	var parts api.TypePartsListResponse
 	decodeGet(t, e, base+"/types/"+page.TypeId+"/parts", &parts)
-	if len(parts.Parts) != 1 {
-		t.Fatalf("parts = %+v, want one", parts.Parts)
-	}
+	require.Len(t, parts.Parts, 2)
+	discussion := parts.Parts[1]
+	assert.Equal(t, page.PartDiscussion, discussion.Key)
+	assert.JSONEq(t, `{"type":"chat"}`, string(discussion.UI))
+	require.Len(t, discussion.Datasets, 1)
+	assert.Equal(t, chat.Dataset, discussion.Datasets[0].Collection)
+	assert.Equal(t, chat.Module, discussion.Datasets[0].Module)
 	body := parts.Parts[0]
 	if body.Id != page.PartBody || body.Key != page.PartBody || string(body.UI) != `{"type":"document"}` || body.Hidden {
 		t.Errorf("body part = %+v", body)
@@ -213,6 +221,8 @@ func TestServer_PageType(t *testing.T) {
 	// The write gate follows the declaration.
 	obj := mustCreateObject(t, e, sp.Id, `{"type":"`+page.TypeId+`","initialProperties":{"any":{"name":"Doc"}}}`)
 	objBase := base + "/objects/" + obj
+	rec := doJSON(t, e, http.MethodPost, objBase+"/chat/messages", `{"text":"a comment on the page"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	b := blocksCreate(t, e, objBase, `{"type":"paragraph","text":"hello"}`)
 	if b.Text != "hello" {
 		t.Errorf("block = %+v", b)
@@ -225,7 +235,7 @@ func TestServer_PageType(t *testing.T) {
 	}
 
 	bare := mustCreateObject(t, e, sp.Id, `{"type":"`+plainType(t, e, sp.Id)+`"}`)
-	rec := doJSON(t, e, http.MethodPost, base+"/objects/"+bare+"/editor/editor_blocks/blocks", `{"type":"paragraph","text":"no"}`)
+	rec = doJSON(t, e, http.MethodPost, base+"/objects/"+bare+"/editor/editor_blocks/blocks", `{"type":"paragraph","text":"no"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("block write without page: %d %s, want 400", rec.Code, rec.Body.String())
 	}

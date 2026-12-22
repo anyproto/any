@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/catalog"
@@ -263,15 +265,18 @@ func TestServer_CatalogSetupTasks(t *testing.T) {
 	}
 	var parts api.TypePartsListResponse
 	decodeGet(t, e, "/v1/spaces/"+sp.Id+"/types/"+task.TypeId+"/parts", &parts)
-	if len(parts.Parts) != 1 || parts.Parts[0].Key != "body" || len(parts.Parts[0].Datasets) != 1 ||
-		parts.Parts[0].Datasets[0].Collection != "editor_blocks" {
-		t.Fatalf("task parts: %+v", parts.Parts)
-	}
+	require.Len(t, parts.Parts, 2)
+	require.Len(t, parts.Parts[0].Datasets, 1)
+	require.Len(t, parts.Parts[1].Datasets, 1)
+	assert.Equal(t, "body", parts.Parts[0].Key)
+	assert.Equal(t, "editor_blocks", parts.Parts[0].Datasets[0].Collection)
+	assert.Equal(t, "discussion", parts.Parts[1].Key)
+	assert.Equal(t, "chat_messages", parts.Parts[1].Datasets[0].Collection)
 	obj := mustCreateObject(t, e, sp.Id, `{"type":"`+task.TypeId+`"}`)
 	rec := doJSON(t, e, http.MethodPut, "/v1/spaces/"+sp.Id+"/objects/"+obj+"/editor/editor_blocks/markdown", `{"content":"a page inside a task"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("write a task's body: %d %s", rec.Code, rec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects/"+obj+"/chat/messages", `{"text":"a comment on the task"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
 // A meeting is one OBJECT: the type says what it is, and its three
