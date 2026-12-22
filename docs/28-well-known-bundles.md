@@ -377,7 +377,7 @@ may, without a new bundle id:
 | change in the catalog | lands on existing installs |
 |---|---|
 | a property added to a type or a collection | at the next setup by a writer: written by handle under its deterministic id; a property definition the root already holds (live, or removed — the tombstone keeps the id) is left alone |
-| parts declared on a type that never declared any | at the next setup by a writer: declared; a type with any part declaration (live or removed) is left alone |
+| a part added to a type | at the next setup by a writer: declared with its datasets; a part the root holds under its key, one the space removed, and one whose dataset the root declares under another part are left as the space has them |
 | an `xKey` on a root that has none | at the next setup by a writer: filled in, never changed |
 | a `miniapp` value added | at the next setup by a writer: written where absent, never overwritten; the root is filed under the built-in `miniapp` collection first when it is not already |
 | a `meta` key added to a collection | at the next setup by a writer: written where absent, never overwritten — a value the space set, `meta.defaultType` included, is the space's own, a cleared one included (PATCH keeps it as `""`). The install itself carries no meta, so the same write runs right after a fresh install |
@@ -398,9 +398,9 @@ catalog option by shipping a catalog without it and leaving the space's
 copy alone, not by deleting it in the space.
 
 What needs a **new bundle id** (`/v2`, a new root; the old install
-stays and the client migrates content): adding, changing or removing a
-part or a dataset on a type that already declares parts (declared
-once, all-or-nothing), changing a property's `kind` or `scope`
+stays and the client migrates content): changing or removing a part,
+or adding a dataset to one the root carries, changing a property's
+`kind` or `scope`
 (pinned), renaming a type, collection or property xKey (the property
 id derives from it), turning a `type` declaration into a `collection`
 one or back (the root's marker is written once, at install), changing
