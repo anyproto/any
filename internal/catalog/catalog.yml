@@ -188,6 +188,10 @@ usecases:
           - key: body                                  # the task's page; the body a page has
             ui: { type: document }
             datasets: [ { module: editor } ]
+          - key: discussion                            # the object's own chat
+            name: Discussion
+            ui: { type: chat }
+            datasets: [ { module: chat } ]
       - id: system:project/v2
         name: Projects
         supersedes: [ system:project/v1 ]
@@ -263,6 +267,10 @@ usecases:
           - key: body                                  # the reader's notes; the body a page has
             ui: { type: document }
             datasets: [ { module: editor } ]
+          - key: discussion                            # the object's own chat
+            name: Discussion
+            ui: { type: chat }
+            datasets: [ { module: chat } ]
       - id: system:bookmarks/v1                  # the sidebar entry
         name: Bookmarks
         rootType: page
