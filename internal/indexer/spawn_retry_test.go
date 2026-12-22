@@ -143,17 +143,14 @@ func TestSpawnWorkerRetriesUntilGetSucceeds(t *testing.T) {
 	ix.spawnLocked("sp1", 5*time.Millisecond)
 	ix.mu.Unlock()
 
+	require.Eventually(t, func() bool { return workerIds(ix)["sp1"] }, 5*time.Second, 10*time.Millisecond)
+
+	require.Equal(t, fs.failN+1, fs.getCount())
 	require.Eventually(t, func() bool {
 		ix.mu.Lock()
 		defer ix.mu.Unlock()
-		_, ok := ix.workers["sp1"]
-		return ok
-	}, 5*time.Second, 10*time.Millisecond)
-
-	require.Equal(t, fs.failN+1, fs.getCount())
-	ix.mu.Lock()
-	require.Empty(t, ix.retries)
-	ix.mu.Unlock()
+		return len(ix.spawns) == 0
+	}, time.Second, time.Millisecond, "the spawn loop outlived its worker's start")
 }
 
 func TestSpawnRetryCancelledOnDrop(t *testing.T) {
@@ -169,20 +166,18 @@ func TestSpawnRetryCancelledOnDrop(t *testing.T) {
 	require.Eventually(t, func() bool {
 		ix.mu.Lock()
 		defer ix.mu.Unlock()
-		return len(ix.retries) == 1
-	}, time.Second, time.Millisecond, "the failed open did not schedule a retry")
+		sp := ix.spawns["sp1"]
+		return sp != nil && sp.opened == nil
+	}, time.Second, time.Millisecond, "the failed open did not wait to retry")
 
 	ix.dropSpace("sp1")
 
 	ix.mu.Lock()
-	require.Empty(t, ix.retries)
+	require.Empty(t, ix.spawns)
 	ix.mu.Unlock()
 
 	got := fs.getCount()
 	time.Sleep(250 * time.Millisecond)
 	require.Equal(t, got, fs.getCount(), "no Get attempts after drop")
-	ix.mu.Lock()
-	_, ok := ix.workers["sp1"]
-	ix.mu.Unlock()
-	require.False(t, ok)
+	require.False(t, workerIds(ix)["sp1"])
 }

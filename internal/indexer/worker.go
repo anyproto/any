@@ -78,11 +78,12 @@ func newSpaceWorker(ix *Indexer, sp space.Space) *spaceWorker {
 }
 
 // open binds the worker's ctx and aligns the persisted index with the
-// SDK store. It runs before the worker is published, outside the
-// indexer's lock: the alignment reads the space and may drop its index.
-func (w *spaceWorker) open() {
+// SDK store, under the open's ctx. It runs before the worker is
+// published, outside the indexer's lock: the alignment reads the space
+// and may drop its index.
+func (w *spaceWorker) open(ctx context.Context) {
 	w.ctx, w.cancel = context.WithCancel(w.ix.ctx)
-	w.alignIndex(w.ctx)
+	w.alignIndex(ctx)
 }
 
 // start subscribes to the space and launches the loops. After open: the
@@ -176,6 +177,12 @@ func (w *spaceWorker) alignIndex(ctx context.Context) {
 	if err := w.ix.store.SetCursor(ctx, spaceId, 0, w.generation); err != nil {
 		w.ix.lg.Warn("reset index cursor", zap.String("spaceId", spaceId), zap.Error(err))
 	}
+}
+
+// Close stops the worker; the workers cache calls it.
+func (w *spaceWorker) Close() error {
+	w.stop()
+	return nil
 }
 
 func (w *spaceWorker) stop() {

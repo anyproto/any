@@ -21,10 +21,8 @@ func awaitStartupSignal(t *testing.T, done <-chan struct{}, message string) {
 }
 
 func workerIds(ix *Indexer) map[string]bool {
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	out := make(map[string]bool, len(ix.workers))
-	for id := range ix.workers {
+	out := map[string]bool{}
+	for id := range ix.workers.Snapshot() {
 		out[id] = true
 	}
 	return out
@@ -221,10 +219,10 @@ func TestRemovalDuringListWinsOverStaleEntry(t *testing.T) {
 
 // An open that a removal overtook must not write the index store after
 // the drop: here the removal lands while the open is parked in the
-// alignment's generation read.
+// alignment's generation read, which does not end with its ctx.
 func TestOvertakenOpenDoesNotWriteAfterDrop(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release}
+	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release, deaf: true}
 	ix := newTestIndexer(t, &fakeSpaces{
 		list: func(context.Context) ([]space.SpaceInfo, error) {
 			return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
@@ -236,8 +234,8 @@ func TestOvertakenOpenDoesNotWriteAfterDrop(t *testing.T) {
 	ix.Start(context.Background())
 	awaitStartupSignal(t, entered, "the open did not reach the alignment")
 	dropped := ix.spacesAPI.(*fakeSpaces).emit(space.SpaceListEvent{Removed: []string{"sp1"}})
-	// The drop waits for the alignment in flight, so it cannot have
-	// returned yet; release the alignment and let both settle.
+	// The drop waits for the open in flight, so it cannot have returned
+	// yet; release the alignment and let both settle.
 	select {
 	case <-dropped:
 		t.Fatal("dropSpace returned while the alignment was still writing")
@@ -252,11 +250,13 @@ func TestOvertakenOpenDoesNotWriteAfterDrop(t *testing.T) {
 	require.Empty(t, gen)
 }
 
-// alignGateSpace parks the alignment's generation read until released.
+// alignGateSpace parks the alignment's generation read until released,
+// or until its ctx ends unless deaf.
 type alignGateSpace struct {
 	stubSpace
 	entered chan struct{}
 	release chan struct{}
+	deaf    bool
 }
 
 func (s *alignGateSpace) Changes() space.ChangeIndexAPI { return alignGateChanges{s} }
@@ -270,10 +270,14 @@ func (c alignGateChanges) ChangedSince(context.Context, uint64, int) ([]space.Ob
 func (c alignGateChanges) MaxApplySeq(context.Context) (uint64, error) { return 10, nil }
 func (c alignGateChanges) Generation(ctx context.Context) (string, error) {
 	close(c.s.entered)
+	done := ctx.Done()
+	if c.s.deaf {
+		done = nil
+	}
 	select {
 	case <-c.s.release:
 		return "gen-1", nil
-	case <-ctx.Done():
+	case <-done:
 		return "", ctx.Err()
 	}
 }
