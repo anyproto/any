@@ -299,8 +299,10 @@ func TestRelistener_CheckHealthyUnderLoad(t *testing.T) {
 	for i := range 16 {
 		disableKeepAlives := i%2 == 0
 		wg.Go(func() {
+			tr := &http.Transport{DisableKeepAlives: disableKeepAlives}
+			defer tr.CloseIdleConnections()
 			cl := &http.Client{
-				Transport: &http.Transport{DisableKeepAlives: disableKeepAlives},
+				Transport: tr,
 				Timeout:   5 * time.Second,
 			}
 			for {
@@ -312,11 +314,15 @@ func TestRelistener_CheckHealthyUnderLoad(t *testing.T) {
 				resp, err := cl.Get("http://" + addr)
 				if err != nil {
 					failCount.Add(1)
-					continue
+				} else {
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+					okCount.Add(1)
 				}
-				_, _ = io.Copy(io.Discard, resp.Body)
-				_ = resp.Body.Close()
-				okCount.Add(1)
+				if disableKeepAlives {
+					// Pace fresh TCP dials so repeated or parallel runs stay well below the ephemeral port ceiling.
+					time.Sleep(2 * time.Millisecond)
+				}
 			}
 		})
 	}
