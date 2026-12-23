@@ -294,8 +294,17 @@ func Start(opts Options) (string, error) {
 	// Read once: a late engine close runs the hook after Start returns.
 	free := freeOSMemory
 	var freed atomic.Bool
+	var exited bool // guarded by handleMu
 	go func() {
-		defer close(done)
+		defer func() {
+			handleMu.Lock()
+			exited = true
+			if handle != nil && handle.done == done {
+				handle = nil
+			}
+			handleMu.Unlock()
+			close(done)
+		}()
 		err := server.RunWith(ctx, cfg, server.RunOptions{
 			Ready:        func(addr string) { ready <- addr },
 			ControlToken: strings.TrimSpace(opts.ControlToken),
@@ -310,8 +319,11 @@ func Start(opts Options) (string, error) {
 	// binding.
 	select {
 	case addr := <-ready:
+		h := &serverHandle{cancel: cancel, done: done, addr: addr}
 		handleMu.Lock()
-		handle = &serverHandle{cancel: cancel, done: done, addr: addr}
+		if !exited {
+			handle = h
+		}
 		handleMu.Unlock()
 		return addr, nil
 	case err := <-runErr:
