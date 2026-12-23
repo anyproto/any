@@ -17,8 +17,8 @@ order: 10
    - `account:` / `ANY_ACCOUNT` / `--account` → `<root>/<id>/` if present, else the root wallet (its derived id must match);
    - no selector → the root `wallet.key` if one exists, else a sole `<root>/<id>/` directory, else **no account**.
 3. **With an account, boot its engine** before the listener binds, so boot failures surface immediately: take the instance lock in the account dir → open the wallet → derive the account id → open the SDK → open the search indexer. An `sdk.db` in an older on-disk format is copied onto the current one while the SDK opens, so that boot takes as long as the copy ([Data directory](data-dir.html)). `any run` never generates a wallet; create accounts with `any init` or over HTTP. Opening checks the account's **CRDT version mark** first: data written by a newer release refuses the boot (`any run` exits with the reason; over HTTP `409 sdk.crdt_version_newer`), so an older server never writes into data shaped by rules it does not know.
-4. **Without an account, start unauthorized.** Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` returns `401 auth.required` until `POST /v1/auth` creates an account, logs in to one or selects one, and boots the engine in place — no restart. A login with a phrase on a device that holds nothing of the account boots closed: those routes but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) and `POST /v1/account/access-code` answer `503 auth.login_pending` until the account has synced once. See [Accounts](../auth/accounts.html).
-5. **Bind** `127.0.0.1:<port>` (default 2046), print `LISTENING <addr>` on stdout — followed by `CONTROL_TOKEN <hex>` on a managed server that minted its token — record the address in the account dir's `server.addr` once an engine is up, and serve.
+4. **Without an account, start unauthorized.** Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` returns `401 auth.required` until `POST /v1/auth` creates an account, logs in to one or selects one, and boots the engine in place — no restart. A login with a phrase on a device that holds nothing of the account boots closed: those routes but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) and `POST /v1/account/access-code` answer `503 auth.login_pending` until the account has synced once. See [Accounts](../auth/accounts.html).
+5. **Bind** `127.0.0.1:<port>` (default 2046), print `LISTENING <addr>` on stdout — followed by `CONTROL_TOKEN <hex>` on a managed server that minted its token — write the server's own token file (standalone), record the address in the account dir's `server.addr` once an engine is up, and serve.
 
 ```bash
 any run --data-dir ~/.any --addr 127.0.0.1:2046 --log-level info
@@ -36,12 +36,13 @@ The SDK returns from `Open` after local wiring only. Eager space loading and off
 { "status": "ok", "version": "any v0.1.2 (commit 1a2b3c4, built 2026-09-09)",
   "startedAt": "2026-09-10T08:12:00Z", "networkId": "N83gJpVd…",
   "account": "A3…", "bootstrapping": true,
-  "crdtVersion": { "supported": 2, "stored": 2, "newer": false } }
+  "crdtVersion": { "supported": 2, "stored": 2, "newer": false },
+  "tokensRequired": false }
 ```
 
 `networkId` is the any-sync network the server joins, read from the node configuration it started with and present whether or not an account is signed in ([Networks](networks.html)).
 
-`bootstrapping` is `true` while the pass runs and `false` when it completes (or when the server is unauthorized). It reports the one-shot pass only — per-space convergence is on [sync status](../realtime/sync-status.html). Health never needs SDK state, which makes it the right probe for supervisors and for `any status`.
+`bootstrapping` is `true` while the pass runs and `false` when it completes (or when the server is unauthorized). It reports the one-shot pass only — per-space convergence is on [sync status](../realtime/sync-status.html). On a server that [requires tokens](security-model.html#requiring-tokens) a call without one gets `status`, `version` and `tokensRequired` only. Health never needs SDK state, which makes it the right probe for supervisors and for `any status`.
 
 The search indexer has a background bootstrap of its own that `bootstrapping` does not cover: it discovers spaces, opens each one and checks its persisted cursor without holding sign-in. Until a space's worker is up, searches read its index as it stood at shutdown ([Indexing](../search/indexing.html)).
 
@@ -53,7 +54,7 @@ The search indexer has a background bootstrap of its own that `bootstrapping` do
 
 | Setting | Behaviour |
 |---|---|
-| default | `127.0.0.1:2046`, plain HTTP, no TLS, no auth |
+| default | `127.0.0.1:2046`, plain HTTP, no TLS; callers send a [token](security-model.html#the-socket-loopback-and-tokens) |
 | `listen.addr` / `--addr host:port` | any loopback address and port |
 | `--addr 127.0.0.1:0` | ephemeral port; the `LISTENING <resolved-addr>` stdout line is the readiness handshake the desktop shell relies on, and `server.addr` lets the CLI find the port without `--addr` |
 | a non-loopback address | refused with a clear error: remote access is not supported |

@@ -1,6 +1,6 @@
 ---
 title: iOS
-description: Embed the any server in an iOS app with any.xcframework — a C-archive with eight exported functions — then talk HTTP to it on loopback.
+description: Embed the any server in an iOS app with any.xcframework — a C-archive with nine exported functions — then talk HTTP to it on loopback.
 order: 70
 ---
 # iOS
@@ -19,12 +19,13 @@ Unzip and add `any.xcframework` to your target as an embedded binary. The archiv
 
 ## The surface
 
-The header exposes eight functions. Strings are C strings:
+The header exposes nine functions. Strings are C strings:
 
 | Function | Purpose |
 |----------|---------|
 | `AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs) -> AnyLibStartResult` | Boot the engine (standalone mode). Blocks until the listener is up. |
 | `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
+| `AnyLibStartWithTokens(…, mode, controlToken, requireTokens) -> AnyLibStartResult` | `AnyLibStartWithMode` plus `requireTokens`: non-zero refuses every call without a [token](../operations/security-model.html#requiring-tokens). A `"managed"` app creates its token with `POST /v1/tokens` and the control token, before signing in; a standalone one reads the server's own from the [data dir](../operations/data-dir.html). |
 | `AnyLibSetDeviceState(state) -> AnyLibStartResult` | Report the app's lifecycle state (`0` background, `1` foreground). Checks the loopback listener in either state, replaces it only if dead, updates the SDK device state (flushing dead network connections before returning when due), and returns the live `address` and `listenerGeneration`. Call it off the main thread: in rare cases it can take about a second. Safe when not running (returns code `8` and remembers the state for the next start). |
 | `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
 | `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
@@ -32,7 +33,7 @@ The header exposes eight functions. Strings are C strings:
 | `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
 | `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
 
-`AnyLibStart`, `AnyLibStartWithMode`, and `AnyLibSetDeviceState` hand back a struct, by value, with everything you need to react:
+The three start functions and `AnyLibSetDeviceState` hand back a struct, by value, with everything you need to react:
 
 ```c
 typedef struct {
@@ -138,7 +139,7 @@ let (data, _) = try await URLSession.shared.data(for: req)
 // {"accountId":"A8g1…","created":true,"mnemonic":"w1 … w12"}  ← show the phrase, then never again
 ```
 
-Until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth` returns `401 auth.required` ([Accounts](../auth/accounts.html)).
+Until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens`, `/v1/local-discovery` returns `401 auth.required` ([Accounts](../auth/accounts.html)).
 
 A created account is open when the call returns, with no network. A login on a device that holds nothing of the account is not: the reply carries `login`, and the routes but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) and `POST /v1/account/access-code` answer `503 auth.login_pending` until the account has synced once from the network or from another device of the account. Show a "waiting for sync" screen and [follow `GET /v1/auth?wait=<revision>`](../auth/accounts.html#create-or-log-in) until `authorized` is true; the wait survives an app restart. Later launches of an account that has synced open at once, offline too.
 

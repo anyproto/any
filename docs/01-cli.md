@@ -35,6 +35,8 @@ any auth logout                  # DELETE /v1/auth (managed servers)
 any auth discard                 # DELETE /v1/auth/login — end a login that waits for its first sync, remove what it made
 any auth status                  # GET /v1/auth
 any status                       # GET /v1/health
+any token create <name> [--tied-to-account]
+                                 # POST /v1/tokens — a full-access token for an app, printed once
 any stop [--data-dir DIR] [--config PATH] [--account ID]
                                  # signal the server serving the data dir's account
 any version                      # print the binary version, and the server's when one answers
@@ -75,12 +77,18 @@ per account), and prints its control token as the second stdout line
 (`CONTROL_TOKEN <hex>`). Driving one from the CLI needs that token —
 `--control-token` / `ANY_CONTROL_TOKEN` — on `auth login`, `auth
 logout`, `auth login --replace` (switch to another account in
-place), `account delete` and `account revert-deletion`. A standalone
+place), `token create`, `account delete` and `account revert-deletion`. A standalone
 server refuses `auth logout` and `--replace`.
 
-Prefer `ANY_CONTROL_TOKEN` over `--control-token`: a flag value is
-visible in the process list, and it never appears in `--help` output
-either way.
+Prefer `ANY_CONTROL_TOKEN` over `--control-token`, and `ANY_TOKEN` over
+`--api-token`: a flag value is visible in the process list, and neither
+appears in `--help` output either way.
+
+Against a standalone server the CLI needs no token from you, tokens
+required or not: it reads the server's own from the data dir
+(`32-local-auth.md` § The server token). A managed server that requires
+tokens takes one in `ANY_TOKEN`; `any token create` with the control token
+makes it.
 
 `any stop` sends no HTTP: it finds the server serving the data dir's
 account by its held instance lock, sends it `SIGTERM`, waits for the
@@ -1048,6 +1056,9 @@ in a tight loop.
                        # discovered — pass --addr to reach it on a non-default port
 --control-token <hex>  # managed server's control token (or ANY_CONTROL_TOKEN);
                        # sent as X-Any-Control-Token on every request
+--api-token <token>    # the token to call with (or ANY_TOKEN), sent as
+                       # Authorization: Bearer; default: the standalone server's
+                       # own, when --addr is a loopback IP and its data dir is ours
 --timeout <duration>   # request timeout; default 30s
 --verbose              # log HTTP request/response to stderr
 ```

@@ -191,6 +191,7 @@ operands. Responses always carry full ids.
 |--------|--------------------|----------------------------------------------------------------|
 | GET    | `/v1/health`       | server health, version, account id                             |
 | POST   | `/v1/shutdown`     | graceful shutdown — managed servers only, control-token gated  |
+| POST   | `/v1/tokens`       | create a full-access app token — the server's owner only       |
 | GET    | `/v1/openapi.json` | the API's OpenAPI 3.1 spec                                     |
 
 `POST /v1/shutdown` belongs to the server's owner (`02-server.md`
@@ -199,6 +200,13 @@ header (`403 control.forbidden` without), a standalone server answers
 `403 shutdown.not_managed` — it is the user's, stopped with `any stop`
 or a signal. Outside the auth guard, so an unauthorized managed server
 is still stoppable.
+
+`POST /v1/tokens` takes `{name, tiedToAccount?}` and answers `201
+{token}`, the only reply that ever has the token. It is the owner's
+operation (`403 control.forbidden` on a managed server without the control
+token, `403 token.forbidden` for an app token) and works before an account
+is open, except that a tied token needs one: `401 auth.required`, or `503
+auth.login_pending` while a login waits. Contract: `32-local-auth.md`.
 
 `/v1/openapi.json` serves the **OpenAPI 3.1** document generated from
 the handler annotations and the `internal/api` request structs — the
@@ -211,11 +219,13 @@ which endpoints are strict, declared at discovery time. Not available
 in the mobile build (404).
 
 `GET /v1/health` → `{status, version, startedAt, account, login?,
-bootstrapping, crdtVersion?}`. It works on an unauthorized server too —
-`account` is then `""`. `login` is present while a login waits for the
+bootstrapping, crdtVersion?, tokensRequired}`. It works on an
+unauthorized server too — `account` is then `""`. With tokens required, a
+call without a token gets `{status, version, tokensRequired}` only
+(`32-local-auth.md`). `login` is present while a login waits for the
 account's first sync (§ Auth); `account` stays `""` until it ends.
 
-`networkId` (string, always present): the any-sync network this server
+`networkId` (string, in every full reply): the any-sync network this server
 joins — the `networkId` of the nodeconf it resolved at startup, the
 same before and after `POST /v1/auth`. The server returns only the id;
 clients map well-known ids to names and show any other id shortened.
@@ -253,8 +263,8 @@ and a client shows "upgrade required" off this field. See
 A server started without a resolvable account (fresh data dir, several
 accounts and no selector, or **any managed server** — see `02-server.md`
 § Startup) is **unauthorized**: every `/v1` route except `/v1/health`,
-`/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` returns
-`401 auth.required`. `POST /v1/auth` boots the account in place; no
+`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and
+`/v1/local-discovery` returns `401 auth.required`. `POST /v1/auth` boots the account in place; no
 restart.
 
 **Creating an account and logging in to one are different paths.**
@@ -297,8 +307,9 @@ syncs it, an access code is redeemed via `POST /v1/account/access-code`
 § Modes) every `POST` and `DELETE /v1/auth` requires the
 `X-Any-Control-Token` header — `403 control.forbidden` without it —
 so no other local process can log the server into an account or sign
-it out. A standalone server needs no token and refuses the operations
-a managed one allows.
+it out. A standalone server takes its own token for them, or none while
+tokens are optional (`32-local-auth.md`), and refuses `DELETE /v1/auth`
+and an account switch to everyone.
 
 ```json
 // GET /v1/auth
@@ -6197,28 +6208,30 @@ keeps the QUIC listener down.
   and the local-store import.
 - **JSON body check**: on every other `/v1` route, a `POST`, `PUT`,
   `PATCH` or `DELETE` body that is not `application/json` answers `415
-  request.unsupported_media_type`, ahead of the unauthorized guard and
-  the control-token check. A web page can send the other types without a
-  preflight, so this also keeps them away from the handlers. An empty
-  POST and the raw routes stay reachable that way.
+  request.unsupported_media_type`, ahead of the unauthorized guard. A web
+  page can send the other types without a preflight, so this also keeps
+  them away from the handlers. An empty POST and the raw routes stay
+  reachable that way.
+- **Token check** (`32-local-auth.md`): every request, `/v1` or not, by
+  the route's rule, after CORS and ahead of the JSON body check and the
+  engine gate. `401 token.invalid`, `403 token.forbidden`, `403
+  control.forbidden`. With tokens required, a `Host` check runs before it
+  (`403 request.foreign_host`).
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
-  on every route except `/v1/health`, `/v1/shutdown`,
-  `/v1/openapi.json` and `/v1/auth` until an account is booted — it
-  gates server state, not the caller.
+  on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,
+  `/v1/openapi.json`, `/v1/local-discovery` and `/v1/auth` until an
+  account is booted — it gates server state, not the caller.
 - **Tech-space guard**: a per-space route naming the tech space that is
   not on its allowlist answers `405 space.unsupported` (§ Bundles →
   Tech-space bundles).
 
-No rate limiting and no caller authentication (loopback is the trust
-boundary); the only ownership gate is the `X-Any-Control-Token` header
-on a managed server's auth and shutdown verbs (`02-server.md` § Modes).
-CORS: a fixed allowlist for the desktop-shell webview origins
-(`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
+No rate limiting. CORS: a fixed allowlist for the desktop-shell webview
+origins (`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
 origins `http://localhost:5173` / `http://127.0.0.1:5173`), with
-`Content-Type`, `Accept`, `Range` and `X-Any-Control-Token` as allowed
-headers, and `Retry-After` exposed to them on a reply; requests without
-an Origin header are untouched, and the loopback-only listen stays the
-trust boundary.
+`Content-Type`, `Accept`, `Range`, `Authorization` and
+`X-Any-Control-Token` as allowed headers, and `Retry-After` exposed to
+them on a reply; requests without an Origin header are untouched. A
+preflight carries no token and is answered before the token check.
 
 ## Pagination
 

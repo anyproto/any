@@ -30,8 +30,8 @@ Every error response from the any server — whatever the status code — has th
 | Status | When |
 |---|---|
 | 400 | validation error on body, path params or query string |
-| 401 | `auth.required` — the server has no account booted yet; `access.signature_rejected` — the invite service refused this account's signature |
-| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
+| 401 | `auth.required` — the server has no account booted yet; `token.invalid` — the token is missing, wrong or ended; `access.signature_rejected` — the invite service refused this account's signature |
+| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), a token that does not allow the call (`token.forbidden`), a foreign `Host` (`request.foreign_host`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
 | 404 | target not found (space, object, type, collection, record, version, route) |
 | 405 | the surface is not available on the tech space (`space.unsupported`) |
 | 409 | conflict — duplicate, precondition failed, not converged yet, feature disabled |
@@ -64,9 +64,11 @@ Panics are converted to `500 internal` with a generic message.
 | `request.invalid_field` | 400 | a field value the endpoint refuses (bad identity, dataset outside an allowlist, …; `details.field`) |
 | `request.bad` | 400 | a malformed request the framework or a query parameter check rejected |
 | `request.not_found` | 404 | no route matches the path |
-| `request.method_not_allowed` | 405 | the path exists, the method does not |
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
+| `request.foreign_host` | 403 | the server requires tokens and the `Host` header names something else than `localhost` or a loopback IP |
+| `token.invalid` | 401 | the token is malformed, unknown or ended, or none was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
+| `token.forbidden` | 403 | the token is valid and does not allow this operation |
 | `auth.required` | 401 | server unauthorized — `POST /v1/auth` first |
 | `auth.login_pending` | 503 | a login waits for the account's first sync — follow `GET /v1/auth?wait=<revision>` |
 | `auth.already_authorized` | 409 | `{}` while an account runs (a fresh account is never minted in place), or `DELETE /v1/auth/login` on an open account |

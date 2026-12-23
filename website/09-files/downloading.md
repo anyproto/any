@@ -5,7 +5,7 @@ order: 20
 ---
 # Downloading
 
-The content endpoint serves a file's verified plaintext as an ordinary HTTP resource. Point an `<img>` or `<video>` tag at it and let the browser stream and seek; there is no token exchange, no signed URL, and no client-side decryption step — the server on your device does the unsealing.
+The content endpoint serves a file's verified plaintext as an ordinary HTTP resource. Point an `<img>` or `<video>` tag at it and let the browser stream and seek; there is no signed URL and no client-side decryption step — the server on your device does the unsealing.
 
 ## Content
 
@@ -28,6 +28,8 @@ The response carries the stored mime as `Content-Type` (octet-stream fallback �
 <img   src="http://127.0.0.1:2046/v1/spaces/SP/files/F1/content">
 <video src="http://127.0.0.1:2046/v1/spaces/SP/files/F2/content" controls>
 ```
+
+> **Note.** A tag cannot send a header, so this needs a server that does not [require tokens](../operations/security-model.html#requiring-tokens). On one that does, request the content with `Authorization: Bearer <token>`.
 
 ## When the bytes are not local
 

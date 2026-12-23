@@ -1,19 +1,47 @@
 ---
 title: Security model
-description: Loopback is the process boundary, end-to-end encryption is the data boundary — what each protects, what the CORS allowlist is for, and what the server does not provide.
+description: Loopback and tokens guard the server, end-to-end encryption guards the data — what each protects, what the CORS allowlist is for, and what the server does not provide.
 order: 50
 ---
 # Security model
 
-There are two boundaries. The HTTP socket is **localhost-only and currently has no per-caller authentication** — proper auth and access capabilities are planned — so anyone who can run a process on the machine can call it. The data is **end-to-end encrypted before it syncs**: sync nodes, coordinator, file nodes and the push node relay ciphertext they cannot read. Neither boundary covers the disk or outside providers — the data dir is not encrypted at rest, and an online embedder reads the text it embeds. Understanding which boundary protects what is most of operating `any` safely.
+There are two boundaries. The HTTP socket is **localhost-only**, and its callers send a **token**. The token is optional by default, and then anyone who can run a process on the machine can call the server; with `auth.requireTokens` on, a call without one is refused. The data is **end-to-end encrypted before it syncs**: sync nodes, coordinator, file nodes and the push node relay ciphertext they cannot read. Neither boundary covers the disk or outside providers — the data dir is not encrypted at rest, and an online embedder reads the text it embeds. Understanding which boundary protects what is most of operating `any` safely.
 
-## The socket: loopback, no auth
+## The socket: loopback and tokens
 
-- The server binds `127.0.0.1` (or another loopback address) and refuses anything else with a clear error. There is no TLS, no auth token, no rate limiting on the API.
-- The trust model is the operating-system user: a local process that can open a TCP connection to the port has the same power as the CLI. That is the same trust a local database socket or a browser's local profile directory has.
-- Lifecycle is gated by **ownership, not authentication**: a standalone server refuses `POST /v1/shutdown`, `DELETE /v1/auth` and account switches outright (`403`), and a managed server accepts them only with the control token its host holds — so another local process cannot log it into a different account or sign it out over HTTP. The local-discovery switch (`PUT /v1/local-discovery`) is token-gated on a managed server too, so only the host that owns the permission flow can start LAN scanning; a standalone server accepts it from any local process, like every other non-lifecycle route. Lifetime stays uid-bounded: any same-user process can still `any stop` or `kill` a server, token or not. Everything else on the socket stays open to any local process.
+- The server binds `127.0.0.1` (or another loopback address) and refuses anything else with a clear error. There is no TLS and no rate limiting on the API.
+- **App tokens.** The server's owner creates one with `POST /v1/tokens`, and the app sends it as `Authorization: Bearer <token>`. It opens the whole API but the owner's operations. The server keeps only its hash, in memory, so every token ends when the server stops; one tied to the account also ends on logout and on an account switch.
+- **The owner's operations** — signing in and out, switching or deleting the account, creating tokens, the local-discovery switch, `POST /v1/shutdown` — need the owner's credential, and no app token opens them. A managed server takes the control token its host holds, whether or not tokens are required. A standalone server takes its own token, which it leaves in a file for its user and the CLI sends for you, or none while tokens are optional; it refuses `POST /v1/shutdown`, `DELETE /v1/auth` and account switches to everyone (`403`).
+- **Tokens are optional by default**: a call without one is served, but for the owner's operations of a managed server. A token that is sent is always checked. [Requiring them](#requiring-tokens) refuses every call without one.
+- Lifetime stays uid-bounded: any same-user process can `any stop` or `kill` a server, token or not.
 
 > **Why it matters.** Because the server never listens off-host, the whole remote attack surface is the any-sync protocol, which carries ciphertext and signed ACL records.
+
+### Requiring tokens
+
+Set `ANY_AUTH_REQUIRE_TOKENS=true`, or in the config file:
+
+```yaml
+auth:
+  requireTokens: true
+```
+
+It is off by default, and fixed until the server restarts. With it on:
+
+- every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only `GET /v1/health` answers without one, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
+- the `/ui` debug page is not served;
+- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`.
+
+The CLI goes on working on a standalone server. For another program, create a token:
+
+```bash
+TOKEN=$(any token create my-script | jq -r .token)     # printed once
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2046/v1/spaces
+```
+
+`401 token.invalid` means the caller needs a new token and says nothing about the account. If you hold the owner's credential, drop the old token before you create a new one (unset `ANY_TOKEN` before `any token create`): a request that carries it is refused. A program that was given its token leaves that to its host, which decides whether it gets another one. `401 auth.required` means no account is open.
+
+> **Note.** A token does not protect from a program that runs as your user and reads your files: it can read the standalone server's token and the data dir itself.
 
 ## CORS: a fixed allowlist, not a hole
 
@@ -25,7 +53,7 @@ Browsers enforce CORS on top of the socket. The server allows exactly the origin
 | `http://tauri.localhost` | the same on Windows |
 | `http://localhost:5173`, `http://127.0.0.1:5173` | the desktop app's dev server |
 
-Custom schemes are unclaimable by web content and `.localhost` is pinned to loopback, so no remote web page can present these origins. Allowed headers are `Content-Type`, `Accept`, `Range` (ranged file downloads) and `X-Any-Control-Token` (the webview logging in a managed server). One response header is exposed to these origins, `Retry-After`, which `409 space.not_pushed` carries on the [sharing routes](../collaboration/invites.html). Requests without an `Origin` header — curl, the CLI, same-origin — are unaffected. The allowlist does not widen the trust model: local processes were never gated by CORS in the first place.
+Custom schemes are unclaimable by web content and `.localhost` is pinned to loopback, so no remote web page can present these origins. Allowed headers are `Content-Type`, `Accept`, `Range` (ranged file downloads), `Authorization` (the app's token) and `X-Any-Control-Token` (the owner's operations; the control token itself belongs in the native host, not in a page). One response header is exposed to these origins, `Retry-After`, which `409 space.not_pushed` carries on the [sharing routes](../collaboration/invites.html). Requests without an `Origin` header — curl, the CLI, same-origin — are unaffected. CORS gates web pages only: what gates a local process is the token.
 
 ## The data: end-to-end encryption
 
@@ -50,8 +78,12 @@ Neither boundary covers an inference request. A model provider reads the prompt 
 | `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the mnemonic and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
 | `device.key` | `<account-dir>/device.key`, mode 0600 | managed; the device key only — the host supplies the account key on each boot and the server holds it in memory |
 | control token | printed once as `CONTROL_TOKEN <hex>` to the spawning host, or passed in-process | managed; never logged, never on disk; the CLI takes it from `ANY_CONTROL_TOKEN` |
+| server token | `<root>/server-<ip>-<port>.token`, mode 0600 | standalone; opens everything on the server at that address; new on every start, removed when a clean shutdown starts; one left by a killed server opens nothing |
+| app tokens | the app that asked for them; the server holds hashes, in memory | shown once, by the call that creates them; the CLI takes one from `ANY_TOKEN` |
 | embedder API key | `index.openai.apiKey` | sent as a Bearer header, never logged |
 | data on disk | `sdk/`, `index/`, `files/` | not encrypted at rest: records, the local store and indexed text are readable without the wallet; `files/` holds file content encrypted. Protect the directory like a key store ([Data directory](data-dir.html)) |
+
+Windows has no file mode 0600: there the rights of the data dir decide who can read these files, so keep it out of shared folders.
 
 Error responses never carry file paths or internal types; stack traces go to the server log, not the body ([Errors](../reference/errors.html)).
 
@@ -63,7 +95,8 @@ LAN discovery (`p2p`) announces this device over mDNS. The space exchange proves
 
 | Not provided | Consequence |
 |---|---|
-| remote access | no non-loopback bind, no TLS, no auth tokens |
+| remote access | no non-loopback bind, no TLS |
+| limited tokens | an app token opens all the data of the account that is open |
 | several accounts per process | one server = one account; a second account is a second process |
 | install / service files | you run `any run` under your own supervisor |
 | API-level rate limiting | none; the socket is local |

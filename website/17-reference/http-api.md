@@ -15,7 +15,8 @@ The `any` server listens on `127.0.0.1:2046` and exposes one JSON API under `/v1
 - **Object ids**: wherever a request names an object (the `:objectId` path param, the top-level body `objectId`, `?objectId=` on the file list) the value is the full id (59 characters, used as is) or a short id, the head of the id: an optional `bafyrei`, then 5 to 52 of the characters that follow it (`[a-z2-7]`). Anything else is `400 request.invalid_field`; a serialized nil is `400 object.id_required`. A short id no object carries is `404 object.not_found` on every route; one that several share is `409 object.ambiguous_id`. Every other id is a full id. See [Short ids](../database/objects.html#short-ids).
 - **Body limit** 1 MB on every route except file attach, the avatar upload and local-store import, whose raw bodies stream past it.
 - **Strict bodies**: endpoints whose OpenAPI schema carries `additionalProperties: false` answer `400 request.unknown_field` for any unknown top-level key. `GET /v1/openapi.json` is the authoritative list.
-- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` answers `401 auth.required`.
+- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` answers `401 auth.required`.
+- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always `401 token.invalid` ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)).
 - **Tech space**: `GET /v1/account` returns its id as `techSpaceId`. It is a valid `:spaceId` for bundles, for types, collections and records on bundle roots, and for the space read, sync-status, debug and sync routes; every other space-scoped route there answers `405 space.unsupported`.
 
 ### Write result
@@ -33,8 +34,9 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `/v1/health` | — | `{status, version, networkId, account, bootstrapping, crdtVersion?}` | works unauthorized (`account: ""`); `networkId` is the joined any-sync network, set from startup; `bootstrapping` is true while the background catch-up pass runs; `crdtVersion {supported, stored, newer}` — `newer` means the account was written by a newer release and this server is read-only |
+| GET | `/v1/health` | — | `{status, version, networkId, account, bootstrapping, crdtVersion?, tokensRequired}` | works unauthorized (`account: ""`); with tokens required, a call without a token gets `{status, version, tokensRequired}` only; `networkId` is the joined any-sync network, set from startup; `bootstrapping` is true while the background catch-up pass runs; `crdtVersion {supported, stored, newer}` — `newer` means the account was written by a newer release and this server is read-only |
 | POST | `/v1/shutdown` | header `X-Any-Control-Token` | 204 | managed servers only (`403 shutdown.not_managed` on standalone; `403 control.forbidden` without the token); drains in-flight streams for up to 10 s |
+| POST | `/v1/tokens` | `{name, tiedToAccount?}` (+ header `X-Any-Control-Token` on managed) | 201 `{token}` | the server's owner only (`403 token.forbidden` for an app token); a full-access token, shown once, gone when the server stops; `tiedToAccount` ends it on logout and account switch too, and needs an open account ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)) |
 | GET | `/v1/openapi.json` | — | OpenAPI 3.1 document | 404 on the mobile build |
 
 ```bash

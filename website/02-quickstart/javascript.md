@@ -153,7 +153,7 @@ async function watch() {
       }
     } catch (error) {
       if (error.status === 401) { view.clear(); render(); }
-      if (signal.aborted || error.fatal || error instanceof SyntaxError ||
+      if (signal.aborted || error.fatal || error instanceof SyntaxError || error.code === "token.invalid" ||
           (error.status >= 400 && error.status < 500 && ![401, 429].includes(error.status))) throw error;
       console.warn("Retrying:", error.message);
     }
@@ -166,7 +166,7 @@ The loop retries network failures, server 5xx, HTTP 429, EOF and terminal frames
 
 While `GET /auth` reports `authorized: false`, the loop clears the view and waits on `GET /auth?wait=<revision>`, which answers as soon as the auth state changes. This state can occur during a restart or while a managed host authorizes an account. It subscribes again only when the original account is authorized.
 
-A different account, cancellation, invalid JSON in a successful response or stream, or another client error stops the loop. Call `stopAnyDemo()` on deliberate sign-out: the auth status alone cannot distinguish sign-out from a temporary interruption. [Subscriptions](../realtime/subscribe.html) explains each close reason and removal reason.
+A different account, cancellation, invalid JSON in a successful response or stream, `401 token.invalid`, or another client error stops the loop. Call `stopAnyDemo()` on deliberate sign-out: the auth status alone cannot distinguish sign-out from a temporary interruption. [Subscriptions](../realtime/subscribe.html) explains each close reason and removal reason.
 
 ## 5. Rename while watching
 
