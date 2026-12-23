@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,6 +41,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
 
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
@@ -63,7 +66,29 @@ var (
 	// unknown Mode, managed mode without a ControlToken, or a NodeconfYAML
 	// that isn't YAML or names no networkId.
 	ErrBadOptions = errors.New("embedded: bad options")
+	// ErrNotRunning: no server is running (not started, still booting,
+	// stopping, or stopped).
+	ErrNotRunning = errors.New("embedded: server not running")
+	// ErrListen: the server is running without a listening socket.
+	ErrListen = errors.New("embedded: cannot listen")
 )
+
+// DeviceState is the host app's foreground/background state.
+// Values match the mobile shims (0 background, 1 foreground).
+type DeviceState int32
+
+const (
+	// DeviceBackground reports the host left the screen and may be suspended.
+	DeviceBackground DeviceState = 0
+	// DeviceForeground reports the host returned to the screen.
+	DeviceForeground DeviceState = 1
+)
+
+// Result is the bound address and listener generation of a running server.
+type Result struct {
+	Address            string
+	ListenerGeneration int64
+}
 
 // BootError wraps a failure after the config validated: engine or
 // account boot, listener bind, or a config the runtime rejected. Code
@@ -103,12 +128,41 @@ var (
 	// on another thread. The next Start waits on it, so two engines never
 	// run against one data dir.
 	stopping chan struct{}
+	// stateSeq orders SetDeviceState calls so a mid-Start catch-up never
+	// overwrites a newer call. pendingState/pendingSeq capture a state
+	// report arriving while Start is in progress.
+	stateSeq     uint64
+	pendingSeq   uint64
+	pendingState DeviceState
+	starting     bool
+	// listenFn overrides net.Listen in server.RunWith; nil in production.
+	listenFn func(network, addr string) (net.Listener, error)
 )
 
 type serverHandle struct {
 	cancel context.CancelFunc // cancels the RunWith ctx
 	done   chan struct{}      // closed when RunWith returns
-	addr   string             // the bound listen address (host:port)
+	ctl    *server.Control
+	addr   string // fallback address for synthetic test handles
+}
+
+// setDeviceState runs without handleMu so Stop and StopNow never wait on it.
+func (h *serverHandle) setDeviceState(state DeviceState, seq uint64) (Result, error) {
+	if h.ctl == nil {
+		return Result{}, ErrNotRunning
+	}
+	sdkState, err := toSDKDeviceState(state)
+	if err != nil {
+		return Result{}, err
+	}
+	addr, gen, err := h.ctl.SetDeviceState(sdkState, seq)
+	if errors.Is(err, net.ErrClosed) {
+		return Result{}, ErrNotRunning
+	}
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %w", ErrListen, err)
+	}
+	return Result{Address: addr, ListenerGeneration: gen}, nil
 }
 
 // Options are the host-supplied inputs for Start. The embedded path has
@@ -247,25 +301,44 @@ func splitAddrs(v string) []string {
 	return out
 }
 
-// Start boots the embedded server with its data under opts.DataDir,
+// Start boots the embedded server and returns its bound address.
+// See StartWithResult for the full contract including listenerGeneration.
+func Start(opts Options) (string, error) {
+	res, err := StartWithResult(opts)
+	if err != nil {
+		return "", err
+	}
+	return res.Address, nil
+}
+
+// StartWithResult boots the embedded server with its data under opts.DataDir,
 // listening on opts.ListenAddr, joining the network described by
 // opts.NodeconfYAML (see Options for the full input contract). It blocks
-// until the listener binds — returning the bound address — or boot fails,
-// returning one of the package's typed errors (ErrAlreadyRunning,
-// ErrBadDataDir, ErrBadOptions or a *BootError); Code maps it.
-func Start(opts Options) (string, error) {
+// until the listener binds — returning the bound address and initial
+// listener generation (1, or higher if a mid-start suspension replaced it) —
+// or boot fails, returning one of the package's typed errors; Code maps it.
+func StartWithResult(opts Options) (Result, error) {
 	// Soft memory cap, applied unconditionally at start so it is in force
 	// before the engine allocates. SetMemoryLimit's argument is a soft
 	// GOMEMLIMIT in bytes; -1 leaves it unchanged (used to read it back).
 	debug.SetMemoryLimit(gomemlimitBytes)
 
 	handleMu.Lock()
-	if handle != nil {
+	if handle != nil || starting {
 		handleMu.Unlock()
-		return "", ErrAlreadyRunning
+		return Result{}, ErrAlreadyRunning
 	}
+	starting = true
+	pendingSeq = 0
 	prev := stopping
 	handleMu.Unlock()
+
+	clearStarting := func() {
+		handleMu.Lock()
+		starting = false
+		pendingSeq = 0
+		handleMu.Unlock()
+	}
 
 	// A prior stop's teardown may still hold the data dir: StopNow returns
 	// before it ends, and a graceful Stop may run on another thread. Wait
@@ -275,16 +348,23 @@ func Start(opts Options) (string, error) {
 	}
 
 	if opts.DataDir == "" {
-		return "", ErrBadDataDir
+		clearStarting()
+		return Result{}, ErrBadDataDir
 	}
 	if err := validateOptions(opts); err != nil {
-		return "", err
+		clearStarting()
+		return Result{}, err
 	}
 	if _, err := config.EnsureDataDir(opts.DataDir); err != nil {
-		return "", fmt.Errorf("%w: %w", ErrBadDataDir, err)
+		clearStarting()
+		return Result{}, fmt.Errorf("%w: %w", ErrBadDataDir, err)
 	}
 
 	cfg := assembleConfig(opts)
+
+	handleMu.Lock()
+	listen := listenFn
+	handleMu.Unlock()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -295,8 +375,10 @@ func Start(opts Options) (string, error) {
 	free := freeOSMemory
 	var freed atomic.Bool
 	var exited bool // guarded by handleMu
+	var ctl *server.Control
 	go func() {
 		defer func() {
+			cancel()
 			handleMu.Lock()
 			exited = true
 			if handle != nil && handle.done == done {
@@ -306,6 +388,8 @@ func Start(opts Options) (string, error) {
 			close(done)
 		}()
 		err := server.RunWith(ctx, cfg, server.RunOptions{
+			Control:      func(c *server.Control) { ctl = c },
+			Listen:       listen,
 			Ready:        func(addr string) { ready <- addr },
 			ControlToken: strings.TrimSpace(opts.ControlToken),
 			// A closed engine's heap is garbage. A suspended host runs no
@@ -319,18 +403,47 @@ func Start(opts Options) (string, error) {
 	// binding.
 	select {
 	case addr := <-ready:
-		h := &serverHandle{cancel: cancel, done: done, addr: addr}
+		h := &serverHandle{cancel: cancel, done: done, ctl: ctl, addr: addr}
 		handleMu.Lock()
-		if !exited {
+		starting = false
+		pState, pSeq := pendingState, pendingSeq
+		pendingSeq = 0
+		wasExited := exited
+		if !wasExited {
 			handle = h
 		}
 		handleMu.Unlock()
-		return addr, nil
+		if wasExited {
+			cancel()
+			<-done
+			return Result{Address: addr, ListenerGeneration: 1}, nil
+		}
+		if pSeq != 0 {
+			// A state report arrived while Start was booting or binding:
+			// check the listener and deliver the actual latest state.
+			sdkState, err := toSDKDeviceState(pState)
+			if err != nil {
+				stopHandle(h, true)
+				return Result{}, &BootError{Err: err}
+			}
+			newAddr, gen, err := h.ctl.SetDeviceState(sdkState, pSeq)
+			if err == nil {
+				return Result{Address: newAddr, ListenerGeneration: gen}, nil
+			}
+			if errors.Is(err, net.ErrClosed) {
+				snapAddr, snapGen := h.ctl.Snapshot()
+				return Result{Address: snapAddr, ListenerGeneration: snapGen}, nil
+			}
+			stopHandle(h, true)
+			return Result{}, &BootError{Err: err}
+		}
+		return Result{Address: addr, ListenerGeneration: 1}, nil
 	case err := <-runErr:
 		// RunWith returned before Ready fired: boot failed before the
 		// listener bound. Drain the goroutine and report. (A serve-loop
 		// failure AFTER binding can't reach here — Ready has already
 		// delivered the addr and Start has returned it.)
+		clearStarting()
 		cancel()
 		<-done
 		if !freed.Load() {
@@ -339,7 +452,7 @@ func Start(opts Options) (string, error) {
 		if err == nil {
 			err = errors.New("server exited without binding")
 		}
-		return "", &BootError{Err: err}
+		return Result{}, &BootError{Err: err}
 	}
 }
 
@@ -359,20 +472,30 @@ func Start(opts Options) (string, error) {
 func Stop(graceful bool) {
 	handleMu.Lock()
 	h := handle
-	handle = nil
+	handleMu.Unlock()
 	if h == nil {
-		handleMu.Unlock()
 		return
 	}
-	stopping = h.done
-	go func() {
-		<-h.done
-		handleMu.Lock()
-		if stopping == h.done {
-			stopping = nil
-		}
-		handleMu.Unlock()
-	}()
+	stopHandle(h, graceful)
+}
+
+// stopHandle stops h specifically: it clears handle and tracks stopping
+// under handleMu only if h is still the installed handle, so a late
+// teardown never disturbs a newer server instance.
+func stopHandle(h *serverHandle, graceful bool) {
+	handleMu.Lock()
+	if handle == h {
+		handle = nil
+		stopping = h.done
+		go func() {
+			<-h.done
+			handleMu.Lock()
+			if stopping == h.done {
+				stopping = nil
+			}
+			handleMu.Unlock()
+		}()
+	}
 	handleMu.Unlock()
 
 	h.cancel()
@@ -381,10 +504,6 @@ func Stop(graceful bool) {
 		// closed the listener and drained in-flight handlers.
 		<-h.done
 	}
-	// Non-graceful: ctx is cancelled (which unblocks RunWith's select and
-	// triggers shutdown); we return immediately without waiting on h.done
-	// so the caller's deadline is never at our mercy. The teardown
-	// continues in the background and is tracked via `stopping`.
 }
 
 // StopNow hard-stops the server and returns promptly (well under 1s): it
@@ -393,16 +512,57 @@ func Stop(graceful bool) {
 // this synchronously, so it must not block on shutdown.
 func StopNow() { Stop(false) }
 
+// SetDeviceState reports the host app's lifecycle state (DeviceBackground
+// or DeviceForeground). Every call checks the loopback listener and
+// replaces it only if it is dead, forwards the state to the SDK (or
+// remembers it across engine boots), and returns the live address and
+// listener generation. ErrNotRunning when no server is up.
+func SetDeviceState(state DeviceState) (Result, error) {
+	if _, err := toSDKDeviceState(state); err != nil {
+		return Result{}, err
+	}
+	handleMu.Lock()
+	stateSeq++
+	seq := stateSeq
+	if starting {
+		pendingState = state
+		pendingSeq = seq
+	}
+	h := handle
+	handleMu.Unlock()
+	if h == nil {
+		return Result{}, ErrNotRunning
+	}
+	return h.setDeviceState(state, seq)
+}
+
+// toSDKDeviceState maps the mobile state numbering (0 background,
+// 1 foreground) by name to the SDK numbering (0 foreground, 1 background).
+func toSDKDeviceState(state DeviceState) (anysyncsdk.DeviceState, error) {
+	switch state {
+	case DeviceBackground:
+		return anysyncsdk.DeviceBackground, nil
+	case DeviceForeground:
+		return anysyncsdk.DeviceForeground, nil
+	default:
+		return 0, fmt.Errorf("%w: invalid device state %d", ErrBadOptions, state)
+	}
+}
+
 // Address returns the actually-bound listen address (host:port). Differs
 // from the listenAddr passed to Start when ":0" was used and the OS
 // picked a port. Empty when the server is not running.
 func Address() string {
 	handleMu.Lock()
-	defer handleMu.Unlock()
-	if handle == nil {
+	h := handle
+	handleMu.Unlock()
+	if h == nil {
 		return ""
 	}
-	return handle.addr
+	if h.ctl != nil {
+		return h.ctl.Addr()
+	}
+	return h.addr
 }
 
 // Trim returns the heap the server no longer uses to the OS at once. The

@@ -11,6 +11,9 @@ import (
 	"net"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/embedded"
 )
@@ -101,23 +104,67 @@ func TestStartWithResult(t *testing.T) {
 		return StartWithResult(dataDir, loopbackEphemeral, nodeconf, "", "", mode, "")
 	}
 
-	if res := startRes("", ""); res.Code != embedded.CodeBadDataDir || res.Message == "" || res.Address != "" {
-		t.Fatalf("empty data dir: %+v, want code %d with a message", res, embedded.CodeBadDataDir)
-	}
-	if res := startRes(t.TempDir(), "managed"); res.Code != embedded.CodeBadOptions || res.Message == "" {
-		t.Fatalf("managed without a token: %+v, want code %d with a message", res, embedded.CodeBadOptions)
-	}
+	emptyDir := startRes("", "")
+	require.Equal(t, embedded.CodeBadDataDir, emptyDir.Code)
+	assert.NotEmpty(t, emptyDir.Message)
+	assert.Empty(t, emptyDir.Address)
+	assert.Zero(t, emptyDir.ListenerGeneration)
+
+	noTok := startRes(t.TempDir(), "managed")
+	require.Equal(t, embedded.CodeBadOptions, noTok.Code)
+	assert.NotEmpty(t, noTok.Message)
+	assert.Empty(t, noTok.Address)
+	assert.Zero(t, noTok.ListenerGeneration)
 
 	res := startRes(t.TempDir(), "")
-	if res.Code != embedded.CodeOK || res.Message != "" {
-		t.Fatalf("start: %+v, want code %d", res, embedded.CodeOK)
+	require.Equal(t, embedded.CodeOK, res.Code)
+	assert.Empty(t, res.Message)
+	assert.Equal(t, int64(1), res.ListenerGeneration)
+	assert.NotEmpty(t, res.Address)
+	assert.Equal(t, Address(), res.Address)
+
+	second := startRes(t.TempDir(), "")
+	require.Equal(t, embedded.CodeAlreadyRunning, second.Code)
+	assert.NotEmpty(t, second.Message)
+	assert.Empty(t, second.Address)
+	assert.Zero(t, second.ListenerGeneration)
+}
+
+func TestSetDeviceState(t *testing.T) {
+	reset(t)
+	defer reset(t)
+
+	assert.Equal(t, int32(0), DeviceBackground)
+	assert.Equal(t, int32(1), DeviceForeground)
+
+	res := SetDeviceState(DeviceForeground)
+	require.Equal(t, embedded.CodeNotRunning, res.Code)
+	assert.Empty(t, res.Address)
+	assert.Zero(t, res.ListenerGeneration)
+	assert.NotEmpty(t, res.Message)
+
+	bad := SetDeviceState(99)
+	require.Equal(t, embedded.CodeBadOptions, bad.Code)
+	assert.Empty(t, bad.Address)
+	assert.Zero(t, bad.ListenerGeneration)
+	assert.NotEmpty(t, bad.Message)
+
+	started := StartWithResult(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "", "")
+	require.Equal(t, embedded.CodeOK, started.Code)
+	assert.Equal(t, int64(1), started.ListenerGeneration)
+
+	for _, state := range []int32{DeviceBackground, DeviceForeground} {
+		got := SetDeviceState(state)
+		require.Equal(t, embedded.CodeOK, got.Code)
+		assert.Equal(t, started.Address, got.Address)
+		assert.Equal(t, int64(1), got.ListenerGeneration)
+		assert.Empty(t, got.Message)
 	}
-	if res.Address == "" || res.Address != Address() {
-		t.Fatalf("start address %q, Address() %q: want the same bound host:port", res.Address, Address())
-	}
-	if res := startRes(t.TempDir(), ""); res.Code != embedded.CodeAlreadyRunning || res.Message == "" || res.Address != "" {
-		t.Fatalf("second start: %+v, want code %d", res, embedded.CodeAlreadyRunning)
-	}
+
+	require.NoError(t, Stop())
+	afterStop := SetDeviceState(DeviceBackground)
+	assert.Equal(t, embedded.CodeNotRunning, afterStop.Code)
+	assert.Zero(t, afterStop.ListenerGeneration)
 }
 
 // TestStopNow proves the hard-stop forwarder tears the server down: after

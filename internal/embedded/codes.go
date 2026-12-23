@@ -7,9 +7,11 @@ import (
 	"github.com/anyproto/any/internal/server"
 )
 
-// Start codes: the outcome of Start as both mobile shims return it. 0
-// means the server is up; any other code means it is not, and the error
-// message says why. Hosts mirror these values: never renumber, only add.
+// Result codes: the outcome of Start and SetDeviceState as both mobile
+// shims return it. 0 means the server is up with a bound listener;
+// non-zero means an error, with the message explaining why (code 9 keeps
+// the server running without a listening socket). Hosts mirror these
+// values: never renumber, only add.
 const (
 	// CodeOK: the server is up and bound.
 	CodeOK int32 = 0
@@ -35,17 +37,26 @@ const (
 	// that fails its checksum (server.StoreCorrupt). It is never repaired
 	// in place.
 	CodeStoreCorrupt int32 = 7
+	// CodeNotRunning: SetDeviceState found no running server (ErrNotRunning).
+	CodeNotRunning int32 = 8
+	// CodeListenFailed: the server is running without a listening socket
+	// (ErrListen). Call again, or stop and start.
+	CodeListenFailed int32 = 9
 )
 
-// Code maps a Start error to its start code; nil is CodeOK. A full disk
-// is checked first: freeing space is the fix even when it broke the data
-// dir or an index rebuild.
+// Code maps a Start or SetDeviceState error to its result code; nil is
+// CodeOK. A full disk is checked first: freeing space is the fix even when
+// it broke the data dir or an index rebuild.
 func Code(err error) int32 {
 	switch {
 	case err == nil:
 		return CodeOK
 	case server.StorageFull(err):
 		return CodeStorageFull
+	case errors.Is(err, ErrNotRunning):
+		return CodeNotRunning
+	case errors.Is(err, ErrListen):
+		return CodeListenFailed
 	case errors.Is(err, ErrAlreadyRunning):
 		return CodeAlreadyRunning
 	case errors.Is(err, ErrBadDataDir):

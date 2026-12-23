@@ -43,6 +43,11 @@ func TestCode(t *testing.T) {
 	}{
 		"nil":                                  {nil, CodeOK, false},
 		"already running":                      {ErrAlreadyRunning, CodeAlreadyRunning, false},
+		"not running":                          {ErrNotRunning, CodeNotRunning, false},
+		"not running, wrapped":                 {fmt.Errorf("state: %w", ErrNotRunning), CodeNotRunning, false},
+		"listen failed":                        {ErrListen, CodeListenFailed, false},
+		"listen failed, wrapped":               {fmt.Errorf("%w: %w", ErrListen, errors.New("emfile")), CodeListenFailed, false},
+		"listen failed, disk full":             {fmt.Errorf("%w: %w", ErrListen, enospc("listen")), CodeStorageFull, true},
 		"bad data dir":                         {ErrBadDataDir, CodeBadDataDir, false},
 		"bad data dir, wrapped":                {fmt.Errorf("ensure: %w", ErrBadDataDir), CodeBadDataDir, false},
 		"bad data dir, not creatable":          {fmt.Errorf("%w: %w", ErrBadDataDir, &os.PathError{Op: "mkdir", Path: "/x", Err: syscall.ENOTDIR}), CodeBadDataDir, false},

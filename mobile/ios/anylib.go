@@ -1,10 +1,10 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes seven C entry points the Swift
+// the modernc SQLite shim) and exposes eight C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibStop, AnyLibStopNow, AnyLibTrim, AnyLibDumpGoroutines and
-// AnyLibVersion.
+// AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow, AnyLibTrim,
+// AnyLibDumpGoroutines and AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -14,8 +14,8 @@
 // build-tag-free core both mobile shims sit on. This package is a thin
 // host-idiom adapter: the //export wrappers only marshal C<->Go types and
 // return the core's start codes (embedded.Code), which the Swift side
-// mirrors. The plain Go functions (startEngine / stopEngine /
-// dumpGoroutines / copyBounded) carry the Go side of the bridge and are what the host-build test
+// mirrors. The plain Go functions (startEngine / setDeviceState /
+// stopEngine / dumpGoroutines / copyBounded) carry the Go side of the bridge and are what the host-build test
 // suite exercises; the //export wrappers themselves cannot be called from
 // `go test`, and neither can anything typed in terms of C (cgo is not
 // permitted in _test.go). That's why the core below is pure Go and the
@@ -25,9 +25,9 @@ package main
 /*
 #include <stdint.h>
 
-// AnyLibStartResult carries the three things a host needs out of a boot
-// attempt: whether it worked, where to talk to it, and — when it didn't
-// work — the engine's own explanation.
+// AnyLibStartResult carries the outcome of AnyLibStart, AnyLibStartWithMode,
+// and AnyLibSetDeviceState: the status code, listener generation, bound
+// address, and — on failure — the engine's explanation.
 //
 // Fixed-size buffers returned BY VALUE, deliberately: no malloc, no
 // free, no lifetime contract for the caller to get wrong. Both buffers
@@ -41,14 +41,19 @@ package main
 //   2  bad data directory (empty, or not creatable)
 //   3  boot failed
 //   4  the boot could not rebuild the search index it refused
-//   5  bad options (unknown mode, managed without a control token, or a
-//      nodeconfYAML that isn't YAML or names no networkId)
+//   5  bad options (unknown mode, managed without a control token, a
+//      nodeconfYAML that isn't YAML or names no networkId, or an invalid
+//      state passed to AnyLibSetDeviceState)
 //   6  the disk is full (free space and retry)
 //   7  the account's sdk.db is damaged (never repaired in place)
+//   8  not running (start the engine first)
+//   9  listen failed (the engine is up without a listening socket; retry,
+//      or stop and start)
 typedef struct {
     int32_t code;
-    char    address[64];  // "127.0.0.1:53421" when code == 0, empty otherwise
-    char    message[512]; // the engine's own detail when code != 0, empty on success
+    int64_t listenerGeneration; // 1 on start, incremented on each listener replacement; 0 on failure
+    char    address[64];        // "127.0.0.1:53421" when code == 0, empty otherwise
+    char    message[512];       // the engine's own detail when code != 0, empty on success
 } AnyLibStartResult;
 */
 import "C"
@@ -63,17 +68,18 @@ import (
 // startResult is the Go-side mirror of C.AnyLibStartResult. Keeping the
 // outcome in a plain Go value is what makes the whole translation
 // testable on the host: the cgo layer below does nothing but copy these
-// three fields into the C struct.
+// fields into the C struct.
 type startResult struct {
-	code    int32
-	address string
-	message string
+	address            string
+	message            string
+	listenerGeneration int64
+	code               int32
 }
 
 // startEngine boots the embedded engine and blocks until the listener
-// binds (returning embedded.CodeOK and the bound host:port) or boot fails
-// (returning a code and the underlying error's message). It is the
-// testable core behind the //export AnyLibStart wrapper.
+// binds (returning embedded.CodeOK, the bound host:port and generation) or
+// boot fails (returning a code and the underlying error's message). It is
+// the testable core behind the //export AnyLibStart wrapper.
 //
 // The search index is not a host parameter: FTS on, no embedder, same as
 // the Android bind. pushPeerId/pushAddrs configure the push node (addrs
@@ -82,7 +88,7 @@ type startResult struct {
 // when it is not. mode/controlToken select the ownership mode ("" =
 // standalone; "managed" needs a non-empty controlToken).
 func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) startResult {
-	addr, err := embedded.Start(embedded.Options{
+	res, err := embedded.StartWithResult(embedded.Options{
 		DataDir:      dataDir,
 		ListenAddr:   listenAddr,
 		NodeconfYAML: nodeconfYAML,
@@ -94,7 +100,25 @@ func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode,
 	if err != nil {
 		return startResult{code: embedded.Code(err), message: err.Error()}
 	}
-	return startResult{code: embedded.CodeOK, address: addr}
+	return startResult{
+		code:               embedded.CodeOK,
+		address:            res.Address,
+		listenerGeneration: res.ListenerGeneration,
+	}
+}
+
+// setDeviceState is the testable core behind AnyLibSetDeviceState
+// (0 background, 1 foreground).
+func setDeviceState(state int32) startResult {
+	res, err := embedded.SetDeviceState(embedded.DeviceState(state))
+	if err != nil {
+		return startResult{code: embedded.Code(err), message: err.Error()}
+	}
+	return startResult{
+		code:               embedded.CodeOK,
+		address:            res.Address,
+		listenerGeneration: res.ListenerGeneration,
+	}
 }
 
 // stopEngine tears down the running engine via the core. graceful waits
@@ -174,6 +198,16 @@ func AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs *C.cha
 	return AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, nil, nil)
 }
 
+// toCResult copies a Go startResult into the value-returned C struct.
+func toCResult(res startResult) C.AnyLibStartResult {
+	var out C.AnyLibStartResult
+	out.code = C.int32_t(res.code)
+	out.listenerGeneration = C.int64_t(res.listenerGeneration)
+	fillC(out.address[:], res.address)
+	fillC(out.message[:], res.message)
+	return out
+}
+
 // AnyLibStartWithMode is AnyLibStart plus the ownership mode. mode is
 // "standalone" (or NULL/empty — the AnyLibStart behavior: the account
 // resolves from the wallet on disk) or "managed": the host states the
@@ -185,7 +219,7 @@ func AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs *C.cha
 //
 //export AnyLibStartWithMode
 func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char) C.AnyLibStartResult {
-	res := startEngine(
+	return toCResult(startEngine(
 		C.GoString(dataDir),
 		C.GoString(listenAddr),
 		C.GoString(nodeconfYAML),
@@ -193,12 +227,16 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 		C.GoString(pushAddrs),
 		C.GoString(mode),
 		C.GoString(controlToken),
-	)
-	var out C.AnyLibStartResult
-	out.code = C.int32_t(res.code)
-	fillC(out.address[:], res.address)
-	fillC(out.message[:], res.message)
-	return out
+	))
+}
+
+// AnyLibSetDeviceState reports the app's lifecycle state (0 background,
+// 1 foreground), replacing a dead loopback listener and returning the
+// current address and listenerGeneration.
+//
+//export AnyLibSetDeviceState
+func AnyLibSetDeviceState(state C.int32_t) C.AnyLibStartResult {
+	return toCResult(setDeviceState(int32(state)))
 }
 
 // AnyLibStop gracefully stops the engine: it cancels the run context,
