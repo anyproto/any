@@ -15,6 +15,10 @@ func newStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if h.StartedAt.IsZero() {
+				// The reply for a caller without a token has no more.
+				return printJSON(h.HealthPublic)
+			}
 			return printJSON(h)
 		},
 	}

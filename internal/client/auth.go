@@ -34,6 +34,15 @@ func (c *Client) Deauthorize(ctx context.Context) error {
 	return c.do(ctx, http.MethodDelete, "/v1/auth", nil, nil)
 }
 
+// CreateToken creates a full-access token for an app. POST /v1/tokens.
+func (c *Client) CreateToken(ctx context.Context, req api.TokenRequest) (*api.TokenResponse, error) {
+	var out api.TokenResponse
+	if err := c.do(ctx, http.MethodPost, "/v1/tokens", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DiscardLogin ends a login that waits for its first sync and removes
 // what it made on the device. DELETE /v1/auth/login.
 func (c *Client) DiscardLogin(ctx context.Context) error {
