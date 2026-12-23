@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -143,17 +145,14 @@ func TestSpawnWorkerRetriesUntilGetSucceeds(t *testing.T) {
 	ix.spawnLocked("sp1", 5*time.Millisecond)
 	ix.mu.Unlock()
 
+	require.Eventually(t, func() bool { return workerIds(ix)["sp1"] }, 5*time.Second, 10*time.Millisecond)
+
+	require.Equal(t, fs.failN+1, fs.getCount())
 	require.Eventually(t, func() bool {
 		ix.mu.Lock()
 		defer ix.mu.Unlock()
-		_, ok := ix.workers["sp1"]
-		return ok
-	}, 5*time.Second, 10*time.Millisecond)
-
-	require.Equal(t, fs.failN+1, fs.getCount())
-	ix.mu.Lock()
-	require.Empty(t, ix.retries)
-	ix.mu.Unlock()
+		return len(ix.spawns) == 0
+	}, time.Second, time.Millisecond, "the spawn loop outlived its worker's start")
 }
 
 func TestSpawnRetryCancelledOnDrop(t *testing.T) {
@@ -169,20 +168,82 @@ func TestSpawnRetryCancelledOnDrop(t *testing.T) {
 	require.Eventually(t, func() bool {
 		ix.mu.Lock()
 		defer ix.mu.Unlock()
-		return len(ix.retries) == 1
-	}, time.Second, time.Millisecond, "the failed open did not schedule a retry")
+		sp := ix.spawns["sp1"]
+		return sp != nil && sp.opened == nil
+	}, time.Second, time.Millisecond, "the failed open did not wait to retry")
 
 	ix.dropSpace("sp1")
 
 	ix.mu.Lock()
-	require.Empty(t, ix.retries)
+	spawns := len(ix.spawns)
 	ix.mu.Unlock()
+	require.Zero(t, spawns)
 
 	got := fs.getCount()
 	time.Sleep(250 * time.Millisecond)
 	require.Equal(t, got, fs.getCount(), "no Get attempts after drop")
+	require.False(t, workerIds(ix)["sp1"])
+}
+
+// A spawn request that finds the space waiting to retry opens it at
+// once, and a Sync that follows the request waits for that open.
+func TestSpawnRequestReplacesRetryWait(t *testing.T) {
+	fs := &fakeSpaces{failN: 1}
+	ix := newRetryTestIndexer(t, fs)
+
 	ix.mu.Lock()
-	_, ok := ix.workers["sp1"]
+	ix.spawnLocked("sp1", time.Hour)
 	ix.mu.Unlock()
-	require.False(t, ok)
+	require.Eventually(t, func() bool {
+		ix.mu.Lock()
+		defer ix.mu.Unlock()
+		sp := ix.spawns["sp1"]
+		return sp != nil && sp.opened == nil
+	}, time.Second, time.Millisecond, "the failed open did not wait to retry")
+
+	ix.spawnWorker("sp1")
+	require.NoError(t, ix.Sync(context.Background()))
+	require.True(t, workerIds(ix)["sp1"])
+	require.Equal(t, 2, fs.getCount())
+}
+
+// The loop a spawn request replaced leaves the replacement in place:
+// a Sync still waits for the replacement's open.
+func TestReplacedSpawnLoopLeavesTheReplacement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		entered, release := make(chan struct{}), make(chan struct{})
+		var gets atomic.Int32
+		fs := &fakeSpaces{get: func(ctx context.Context, id string) (space.Space, error) {
+			if gets.Add(1) == 1 {
+				return nil, errors.New("space not materialized yet")
+			}
+			close(entered)
+			select {
+			case <-release:
+				return &stubSpace{id: id}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}}
+		ix := newRetryTestIndexer(t, fs)
+		defer close(release)
+
+		ix.mu.Lock()
+		ix.spawnLocked("sp1", time.Hour)
+		ix.mu.Unlock()
+		require.Eventually(t, func() bool {
+			ix.mu.Lock()
+			defer ix.mu.Unlock()
+			sp := ix.spawns["sp1"]
+			return sp != nil && sp.opened == nil
+		}, time.Second, time.Millisecond, "the failed open did not wait to retry")
+
+		ix.spawnWorker("sp1")
+		awaitStartupSignal(t, entered, "the replacement did not open the space")
+		// The replaced loop ends; the replacement stays in its open.
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		require.ErrorIs(t, ix.Sync(ctx), context.DeadlineExceeded, "Sync did not wait for the replacement's open")
+	})
 }

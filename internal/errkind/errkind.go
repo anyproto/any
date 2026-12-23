@@ -15,6 +15,7 @@ import (
 	anystore "github.com/anyproto/any-store/v2"
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/app/ocache"
+	"github.com/anyproto/any-sync/app/ocache2"
 	"github.com/anyproto/any-sync/commonspace/spacestorage"
 	"github.com/anyproto/any-sync/commonspace/spacesyncproto"
 	syncnet "github.com/anyproto/any-sync/net"
@@ -62,6 +63,7 @@ var sentinels = []sentinel{
 	{spacesyncproto.ErrSpaceIsDeleted, "spacesyncproto.ErrSpaceIsDeleted"},
 	{spacesyncproto.ErrUnexpected, "spacesyncproto.ErrUnexpected"},
 	{ocache.ErrClosed, "ocache.ErrClosed"},
+	{ocache2.ErrClosed, "ocache2.ErrClosed"},
 	{syncnet.ErrUnableToConnect, "net.ErrUnableToConnect"},
 }
 

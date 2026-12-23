@@ -508,8 +508,13 @@ func (s *Store) spaceColl(ctx context.Context, spaceId string) (anystore.Collect
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	// DropSpace follows the cancel of the space's worker: a handle that
+	// reaches here on an ended ctx may be dropped already.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.colls[spaceId] = coll
-	s.mu.Unlock()
 	return coll, nil
 }
 
@@ -805,8 +810,11 @@ func (s *Store) EnsureVectorIndex(ctx context.Context, spaceId string) (bool, er
 		return false, fmt.Errorf("indexer: ensure vector index for %s: %w", spaceId, err)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil { // as in spaceColl
+		return false, err
+	}
 	s.hasVec[spaceId] = true
-	s.mu.Unlock()
 	return true, nil
 }
 
