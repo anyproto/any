@@ -77,10 +77,6 @@ func newSpaceWorker(ix *Indexer, sp space.Space) *spaceWorker {
 	}
 }
 
-// open binds the worker's ctx and aligns the persisted index with the
-// SDK store, under the open's ctx. It runs before the worker is
-// published, outside the indexer's lock: the alignment reads the space
-// and may drop its index.
 func (w *spaceWorker) open(ctx context.Context) {
 	w.ctx, w.cancel = context.WithCancel(w.ix.ctx)
 	w.alignIndex(ctx)
