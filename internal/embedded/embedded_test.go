@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/config"
 )
 
@@ -59,6 +62,10 @@ func resetState(t *testing.T) {
 			t.Fatal("timed out waiting for prior hard-stop drain")
 		}
 	}
+	handleMu.Lock()
+	stateSeq = 0
+	desiredState = DeviceForeground
+	handleMu.Unlock()
 }
 
 func TestStartAddressStop(t *testing.T) {
@@ -438,7 +445,7 @@ func TestStartWaitsForGracefulStop(t *testing.T) {
 
 	done := make(chan struct{})
 	handleMu.Lock()
-	handle = &serverHandle{cancel: func() {}, done: done, addr: "127.0.0.1:1"}
+	handle = &serverHandle{cancel: func() {}, done: done}
 	handleMu.Unlock()
 	stopped := make(chan struct{})
 	go func() { Stop(true); close(stopped) }()
@@ -471,4 +478,48 @@ func TestStartWaitsForGracefulStop(t *testing.T) {
 	if err := <-started; err != nil {
 		t.Fatalf("Start after the drain: %v", err)
 	}
+}
+
+// TestSelfShutdownClearsHandle confirms that when RunWith exits on its own
+// (such as POST /v1/shutdown), the handle clears before done closes so
+// Address reports empty and a fresh Start succeeds.
+func TestSelfShutdownClearsHandle(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	addr, err := Start(Options{
+		DataDir:      t.TempDir(),
+		ListenAddr:   loopbackEphemeral,
+		NodeconfYAML: nodeconfFixture(t),
+		Mode:         "managed",
+		ControlToken: "tok",
+	})
+	require.NoError(t, err)
+
+	handleMu.Lock()
+	require.NotNil(t, handle)
+	done := handle.done
+	handleMu.Unlock()
+
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/v1/shutdown", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Any-Control-Token", "tok")
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunWith did not exit after POST /v1/shutdown")
+	}
+
+	assert.Empty(t, Address())
+
+	nextAddr, err := start(t.TempDir(), nodeconfFixture(t))
+	require.NoError(t, err)
+	assert.NotEmpty(t, nextAddr)
+	Stop(true)
 }

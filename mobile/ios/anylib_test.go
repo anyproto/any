@@ -1,8 +1,10 @@
 package main
 
 // Host-build tests for the c-archive shim. They exercise the plain Go
-// funcs (startEngine / stopEngine / dumpGoroutines / copyBounded) — the
-// //export AnyLibStart/Stop/StopNow/Trim/DumpGoroutines/Version wrappers cannot be called
+// funcs (startEngine / setDeviceState / stopEngine / dumpGoroutines /
+// copyBounded) — the //export AnyLibStart / AnyLibStartWithMode /
+// AnyLibSetDeviceState / AnyLibStop / AnyLibStopNow / AnyLibTrim /
+// AnyLibDumpGoroutines / AnyLibVersion wrappers cannot be called
 // from `go test` (that's the accepted seam, exercised by the Swift app),
 // and neither can anything typed in terms of C, since cgo is not
 // permitted in a _test.go file. The package imports "C", but a plain
@@ -24,6 +26,9 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/embedded"
@@ -97,6 +102,7 @@ func TestStartEngine_SuccessFillsAddress(t *testing.T) {
 	if res.message != "" {
 		t.Fatalf("startEngine: message %q on success, want empty", res.message)
 	}
+	assert.Equal(t, int64(1), res.listenerGeneration)
 
 	// The reported address is the engine's actually-bound one.
 	if got := embedded.Address(); got != res.address {
@@ -139,9 +145,8 @@ func TestStartEngine_BadOptions(t *testing.T) {
 
 	// A managed start with a token boots (unauthorized, as managed does).
 	res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok")
-	if res.code != embedded.CodeOK {
-		t.Fatalf("managed with token: code %d (%q)", res.code, res.message)
-	}
+	require.Equal(t, embedded.CodeOK, res.code, res.message)
+	assert.Equal(t, int64(1), res.listenerGeneration)
 	stopEngine(true)
 }
 
@@ -162,6 +167,43 @@ func TestStartEngine_FailureFillsMessage(t *testing.T) {
 	if res.address != "" {
 		t.Fatalf("empty data dir: address %q, want empty", res.address)
 	}
+	assert.Zero(t, res.listenerGeneration)
+}
+
+func TestSetDeviceState(t *testing.T) {
+	cleanupEngine(t)
+
+	notRunning := setDeviceState(1)
+	require.Equal(t, embedded.CodeNotRunning, notRunning.code)
+	assert.Empty(t, notRunning.address)
+	assert.Zero(t, notRunning.listenerGeneration)
+	assert.NotEmpty(t, notRunning.message)
+
+	bad := setDeviceState(42)
+	require.Equal(t, embedded.CodeBadOptions, bad.code)
+	assert.Empty(t, bad.address)
+	assert.Zero(t, bad.listenerGeneration)
+	assert.NotEmpty(t, bad.message)
+
+	started := start(t, t.TempDir())
+	require.Equal(t, embedded.CodeOK, started.code)
+	assert.Equal(t, int64(1), started.listenerGeneration)
+
+	for _, state := range []int32{0, 1} {
+		got := setDeviceState(state)
+		require.Equal(t, embedded.CodeOK, got.code)
+		assert.Equal(t, started.address, got.address)
+		assert.Equal(t, int64(1), got.listenerGeneration)
+		assert.Empty(t, got.message)
+	}
+
+	stopEngine(true)
+	afterStop := setDeviceState(0)
+	assert.Equal(t, embedded.CodeNotRunning, afterStop.code)
+	assert.Zero(t, afterStop.listenerGeneration)
+	// Restore process-global device state to foreground for subsequent tests.
+	restore := setDeviceState(1)
+	assert.Equal(t, embedded.CodeNotRunning, restore.code)
 }
 
 // TestStartEngine_AlreadyRunning asserts a second start while one is up

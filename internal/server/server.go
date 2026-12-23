@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync/app/logger"
 	"go.uber.org/zap"
@@ -28,14 +29,25 @@ type RunOptions struct {
 	// caller. The hook runs on the goroutine that called Run, so keep it
 	// quick — long work blocks server startup.
 	Ready func(addr string)
-	// ControlToken is the managed-mode control token an in-process host
-	// supplies. Empty on a managed server means "mint one and announce
-	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
-	ControlToken string
 	// EngineClosed, if non-nil, runs after each teardown closes an account
 	// engine: maybe with authMu held (auth calls wait for it), after Run
 	// returns, or concurrently with itself. It must not call the server.
 	EngineClosed func()
+	// Control, if non-nil, wraps the TCP listener in a replaceable socket
+	// and delivers the running server's control handle before Ready fires.
+	// Without it, a listener error terminates RunWith.
+	Control func(*Control)
+	// Listen overrides net.Listen when non-nil.
+	Listen func(network, addr string) (net.Listener, error)
+	// InitialDeviceState, if non-nil, seeds the server's remembered device
+	// state before any account engine boots.
+	InitialDeviceState *InitialDeviceState
+	// OnDeviceState, if non-nil, observes every SDK.SetDeviceState delivery.
+	OnDeviceState func(state anysyncsdk.DeviceState, socketsLost bool)
+	// ControlToken is the managed-mode control token an in-process host
+	// supplies. Empty on a managed server means "mint one and announce
+	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
+	ControlToken string
 }
 
 // Run starts the HTTP server and blocks until ctx is cancelled or
@@ -125,6 +137,18 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		controlToken: controlToken,
 		engineClosed: opts.EngineClosed,
 	}
+	if opts.OnDeviceState != nil {
+		onState := opts.OnDeviceState
+		deps.onDeviceState = func(_ *anysyncsdk.SDK, state anysyncsdk.DeviceState, socketsLost bool) {
+			onState(state, socketsLost)
+		}
+	}
+	if opts.InitialDeviceState != nil {
+		deps.deviceStateSet = true
+		deps.deviceState = opts.InitialDeviceState.State
+		deps.deviceStateSeq = 1
+		deps.deviceStateInputSeq = opts.InitialDeviceState.Seq
+	}
 	// Covers every early return past a successful boot (a bind
 	// failure, for one): the engine's goroutines are joined and its
 	// resources released. A no-op after the explicit teardown below.
@@ -150,19 +174,25 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	// Bind explicitly so the RESOLVED address is known before serving —
 	// `--addr 127.0.0.1:0` asks the kernel for an ephemeral port, and the
 	// desktop shell needs the real one.
-	ln, err := net.Listen("tcp", cfg.Listen.Addr)
+	listen := opts.Listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	ln, err := listen("tcp", cfg.Listen.Addr)
 	if err != nil {
 		return err
 	}
+	if opts.Control != nil {
+		rl := newRelistener(ln, listen)
+		ln = rl
+		opts.Control(newControl(deps, rl))
+	}
+	defer func() { _ = ln.Close() }()
 	e.Listener = ln
 	boundAddr := ln.Addr().String()
 	// Record the address for the CLI: now for an engine booted before
-	// the bind, and in publishEngine for every later boot (the field is
-	// set before serving starts, so handlers observe it).
-	deps.boundAddr = boundAddr
-	if deps.eng != nil {
-		writeAddrFile(deps.eng.dir, boundAddr)
-	}
+	// the bind, and in publishEngine for every later boot.
+	deps.setBoundAddr(boundAddr)
 	if opts.Ready != nil {
 		opts.Ready(boundAddr)
 	}
@@ -215,5 +245,9 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	if err := e.Shutdown(shutdownCtx); err != nil {
 		lg.Warn("graceful shutdown", zap.Error(err))
 	}
+	// Close ln explicitly and wait for e.Start to exit in case Shutdown
+	// ran before the serve goroutine registered ln with http.Server.
+	_ = ln.Close()
+	<-serveErr
 	return nil
 }

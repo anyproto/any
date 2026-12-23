@@ -254,6 +254,15 @@ the deadline keeps the engine's resources until it leaves, and a boot
 of that account before then is refused (`02-server.md` § Single-instance
 lock).
 
+On an embedded server (`02-server.md` § Embedded listener and device
+state), replacing a dead listening socket through `SetDeviceState` does
+not cancel the engine context or emit `closed`, and streams on live
+connections keep delivering events. When OS suspension kills the app's
+loopback sockets, `SetDeviceState` advances `listenerGeneration` (and
+`address` if the previous port was taken); the host cancels its stale
+client streams and opens fresh subscriptions against the returned
+address.
+
 ## Capacity
 
 Per-subscriber mailbox capacity defaults to 256 (`mailboxCapacity` in

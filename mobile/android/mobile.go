@@ -58,33 +58,63 @@ func StartWithPush(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs stri
 // only with controlToken (X-Any-Control-Token). A managed start without
 // a token is an error (embedded.ErrBadOptions).
 func StartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) error {
-	_, err := start(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
+	_, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
 	return err
 }
 
-// StartResult is the outcome of StartWithResult. Code is the start code
-// (embedded.Code, the iOS shim's set): 0 means up with Address bound,
-// anything else means not, and Message says why.
+const (
+	// DeviceBackground reports the app left the screen and may be suspended.
+	DeviceBackground int32 = int32(embedded.DeviceBackground)
+	// DeviceForeground reports the app returned to the screen.
+	DeviceForeground int32 = int32(embedded.DeviceForeground)
+)
+
+// StartResult is the outcome of StartWithResult and SetDeviceState. Code is
+// the result code (embedded.Code, matching the iOS shim): 0 means the server
+// is up with Address bound and ListenerGeneration >= 1; any other code means
+// an error, with Message explaining why.
 type StartResult struct {
-	Code    int32
-	Address string
-	Message string
+	Address            string
+	Message            string
+	ListenerGeneration int64
+	Code               int32
 }
 
 // StartWithResult is StartWithMode with a typed outcome: it never throws,
 // and a failed start carries its code in the result.
 func StartWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) *StartResult {
-	addr, err := start(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
+	res, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
 	if err != nil {
 		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
 	}
-	return &StartResult{Code: embedded.CodeOK, Address: addr}
+	return &StartResult{
+		Code:               embedded.CodeOK,
+		Address:            res.Address,
+		ListenerGeneration: res.ListenerGeneration,
+	}
 }
 
-// start is the one call into the core. The index policy (FTS on, no
+// SetDeviceState reports the app's lifecycle state (DeviceBackground or
+// DeviceForeground), replaces a dead loopback listener, and returns the
+// current Address and ListenerGeneration. Call it off the main thread: in
+// rare cases the listener probe can take up to about a second. Safe when
+// not running (returns code 8 and remembers the state for the next Start).
+func SetDeviceState(state int32) *StartResult {
+	res, err := embedded.SetDeviceState(embedded.DeviceState(state))
+	if err != nil {
+		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
+	}
+	return &StartResult{
+		Code:               embedded.CodeOK,
+		Address:            res.Address,
+		ListenerGeneration: res.ListenerGeneration,
+	}
+}
+
+// startResult is the one call into the core. The index policy (FTS on, no
 // embedder) is not a bind parameter.
-func start(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) (string, error) {
-	return embedded.Start(embedded.Options{
+func startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) (embedded.Result, error) {
+	return embedded.StartWithResult(embedded.Options{
 		DataDir:      dataDir,
 		ListenAddr:   listenAddr,
 		NodeconfYAML: nodeconfYAML,
