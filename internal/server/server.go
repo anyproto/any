@@ -21,6 +21,10 @@ const gracefulShutdownDeadline = 10 * time.Second
 // RunOptions tweaks server.Run behaviour without bloating its signature.
 // All fields are optional and zero-valued by default.
 type RunOptions struct {
+	// ControlToken is the managed-mode control token an in-process host
+	// supplies. Empty on a managed server means "mint one and announce
+	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
+	ControlToken string
 	// Ready, if non-nil, is invoked once the TCP listener has bound but
 	// before Echo starts serving. It receives the actually-bound address
 	// (resolving "127.0.0.1:0" to the OS-picked host:port) so embedders
@@ -28,14 +32,16 @@ type RunOptions struct {
 	// caller. The hook runs on the goroutine that called Run, so keep it
 	// quick — long work blocks server startup.
 	Ready func(addr string)
-	// ControlToken is the managed-mode control token an in-process host
-	// supplies. Empty on a managed server means "mint one and announce
-	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
-	ControlToken string
 	// EngineClosed, if non-nil, runs after each teardown closes an account
 	// engine: maybe with authMu held (auth calls wait for it), after Run
 	// returns, or concurrently with itself. It must not call the server.
 	EngineClosed func()
+	// Control, if non-nil, wraps the TCP listener in a replaceable socket
+	// and delivers the running server's control handle before Ready fires.
+	// Without it, a listener error terminates RunWith.
+	Control func(*Control)
+	// Listen overrides net.Listen when non-nil.
+	Listen func(network, addr string) (net.Listener, error)
 }
 
 // Run starts the HTTP server and blocks until ctx is cancelled or
@@ -150,19 +156,25 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	// Bind explicitly so the RESOLVED address is known before serving —
 	// `--addr 127.0.0.1:0` asks the kernel for an ephemeral port, and the
 	// desktop shell needs the real one.
-	ln, err := net.Listen("tcp", cfg.Listen.Addr)
+	listen := opts.Listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	ln, err := listen("tcp", cfg.Listen.Addr)
 	if err != nil {
 		return err
 	}
+	if opts.Control != nil {
+		rl := newRelistener(ln, listen)
+		ln = rl
+		opts.Control(newControl(deps, rl))
+	}
+	defer func() { _ = ln.Close() }()
 	e.Listener = ln
 	boundAddr := ln.Addr().String()
 	// Record the address for the CLI: now for an engine booted before
-	// the bind, and in publishEngine for every later boot (the field is
-	// set before serving starts, so handlers observe it).
-	deps.boundAddr = boundAddr
-	if deps.eng != nil {
-		writeAddrFile(deps.eng.dir, boundAddr)
-	}
+	// the bind, and in publishEngine for every later boot.
+	deps.setBoundAddr(boundAddr)
 	if opts.Ready != nil {
 		opts.Ready(boundAddr)
 	}
@@ -215,5 +227,9 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	if err := e.Shutdown(shutdownCtx); err != nil {
 		lg.Warn("graceful shutdown", zap.Error(err))
 	}
+	// Close ln explicitly and wait for e.Start to exit in case Shutdown
+	// ran before the serve goroutine registered ln with http.Server.
+	_ = ln.Close()
+	<-serveErr
 	return nil
 }

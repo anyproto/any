@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/labstack/echo/v4"
 
@@ -172,17 +173,45 @@ type deps struct {
 	controlToken string
 	// engineClosed is RunOptions.EngineClosed.
 	engineClosed func()
-	// boundAddr is the listener's resolved address, set before serving
-	// starts; an engine booted afterwards records it beside its pid
-	// file (server.addr) for the CLI.
+	// boundAddr is the listener's resolved address and addrDir is the live
+	// engine's dir whose server.addr tracks it. addrMu is standalone: a
+	// rebind must not wait on authMu, which boot and teardown hold.
+	addrMu    sync.Mutex
 	boundAddr string
+	addrDir   string
+
+	// deviceState* holds the host's latest foreground/background state so
+	// it reaches engines booted later without taking authMu.
+	deviceStateMu       sync.Mutex
+	deviceStateSDK      weak.Pointer[anysyncsdk.SDK]
+	onDeviceState       func(sdk *anysyncsdk.SDK, state anysyncsdk.DeviceState, socketsLost bool) // tests only
+	deviceStateSeq      uint64
+	deviceStateInputSeq uint64
+	deviceStateApplied  uint64
+	deviceState         anysyncsdk.DeviceState
+	deviceStateSet      bool
 
 	lastManualGrantRefresh atomic.Int64
 }
 
-const manualGrantRefreshMinInterval = time.Minute
+func (d *deps) setBoundAddr(addr string) {
+	d.addrMu.Lock()
+	defer d.addrMu.Unlock()
+	d.boundAddr = addr
+	if d.addrDir != "" {
+		writeAddrFile(d.addrDir, addr)
+	}
+}
 
-var monoEpoch = time.Now()
+// recordAddrIn points server.addr updates at dir; "" stops tracking.
+func (d *deps) recordAddrIn(dir string) {
+	d.addrMu.Lock()
+	defer d.addrMu.Unlock()
+	d.addrDir = dir
+	if dir != "" && d.boundAddr != "" {
+		writeAddrFile(dir, d.boundAddr)
+	}
+}
 
 func (d *deps) refreshGrantsOnManualSync(spaceId string) {
 	if d.sdk == nil || d.sdk.Account().CanWrite(space.GrantPermSyncWrite, spaceId) {
@@ -319,6 +348,10 @@ func (d *deps) runOnOpenedLogin(c echo.Context, w *loginWait, fn func() error) (
 	}
 	return true, fn()
 }
+
+const manualGrantRefreshMinInterval = time.Minute
+
+var monoEpoch = time.Now()
 
 func monoNano() int64 {
 	return max(int64(time.Since(monoEpoch)), 1)

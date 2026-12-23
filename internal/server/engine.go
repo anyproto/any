@@ -460,11 +460,12 @@ func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error)
 	return eng, nil
 }
 
-// noteBootingSDK exposes a booting engine's SDK to applyLocalDiscovery
-// and applies any statement already made to it.
+// noteBootingSDK exposes a booting engine's SDK to host-level switches
+// and applies any state already recorded to it.
 func (d *deps) noteBootingSDK(sdk *anysyncsdk.SDK) {
 	d.bootingSDK.Store(sdk)
 	d.applyLocalDiscovery()
+	d.applyDeviceState()
 }
 
 // bootConfig is the config the next engine boots with: the process
@@ -522,8 +523,8 @@ func (d *deps) publishEngine(eng *engine) {
 	d.shutdownCtx = eng.ctx
 	d.lastManualGrantRefresh.Store(0)
 	d.gate.reset()
-	if d.boundAddr != "" && eng.lock != nil {
-		writeAddrFile(eng.dir, d.boundAddr)
+	if eng.lock != nil {
+		d.recordAddrIn(eng.dir)
 	}
 	resumePendingAccessRedeem(eng, time.Now())
 	if !eng.loginPending {
@@ -533,9 +534,10 @@ func (d *deps) publishEngine(eng *engine) {
 	engineLog.Info("login waits for the account's first sync", zap.String("account", eng.account))
 	d.login.Store(newLoginWait(eng))
 	d.authWatch.bump()
-	// As in openEngine: a local-discovery statement that landed while
-	// this engine booted is applied now that the wait is published.
+	// As in openEngine: host-level statements that landed while this
+	// engine booted are applied now that the wait is published.
 	d.applyLocalDiscovery()
+	d.applyDeviceState()
 	eng.spawn(func(ctx context.Context) { d.awaitLogin(ctx, eng) })
 }
 
@@ -575,6 +577,7 @@ func (d *deps) openEngine(eng *engine) {
 	// engine through bootingSDK; one that lands between that pointer
 	// being cleared and ready flipping is applied now, after ready.
 	d.applyLocalDiscovery()
+	d.applyDeviceState()
 }
 
 // awaitLogin holds a login closed until the account's tech space has
@@ -851,6 +854,7 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	d.login.Store(nil)
 	d.openMu.Unlock()
 	d.authWatch.bump()
+	d.recordAddrIn("")
 	eng.setCloseReason(reason)
 	eng.cancel()
 	drained := d.gate.close()
