@@ -306,7 +306,7 @@ func New(sdk *anysyncsdk.SDK, reg *index.Registry, store *Store, opts Options) *
 		lg:     logger.NewNamed("indexer"),
 		spawns: map[string]*spawn{},
 	}
-	ix.workers = ocache2.New(ix.openWorker, ocache2.Options{})
+	ix.workers = ocache2.New(ix.openWorker, ocache2.Options{Logger: ix.lg.Logger})
 	if store != nil {
 		store.SetFTSUpgradeHook(ix.reportFTSUpgrade)
 	}
@@ -503,7 +503,8 @@ func (ix *Indexer) Close() error {
 	// The drops in flight end, then the workers stop and the opens end,
 	// before the store closes.
 	ix.drops.Wait()
-	for errors.Is(ix.workers.Close(context.Background()), ocache2.ErrIncomplete) {
+	if err := ix.workers.Close(context.Background()); err != nil {
+		ix.lg.Warn("stop space workers", zap.Error(err))
 	}
 	ix.wg.Wait()
 	return ix.store.Close()

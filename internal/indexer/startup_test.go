@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/anyproto/any-sync-sdk/space"
@@ -277,48 +278,55 @@ func TestDropCancelsAlignmentInFlight(t *testing.T) {
 // Close waits for a removal in flight: the removed space's index is
 // gone from the store Close leaves behind.
 func TestCloseWaitsForADropInFlight(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "index.db")
-	st, err := OpenStore(ctx, path, 0, false)
-	require.NoError(t, err)
-	entered, release := make(chan struct{}), make(chan struct{})
-	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release, deaf: true}
-	spaces := &fakeSpaces{
-		list: func(context.Context) ([]space.SpaceInfo, error) {
-			return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
-		},
-		get: func(context.Context, string) (space.Space, error) { return sp, nil },
-	}
-	ix := New(nil, index.NewRegistry(), st, Options{})
-	ix.spacesAPI = spaces
-	require.NoError(t, st.SetCursor(ctx, "sp1", 5, ""))
-	ix.Start(ctx)
-	awaitStartupSignal(t, entered, "the open did not reach the alignment")
-	spaces.emit(space.SpaceListEvent{Removed: []string{"sp1"}})
-	require.Eventually(t, func() bool {
-		ix.mu.Lock()
-		defer ix.mu.Unlock()
-		return ix.spawns["sp1"] == nil
-	}, time.Second, time.Millisecond, "the drop did not start")
-
-	closed := make(chan error, 1)
-	go func() { closed <- ix.Close() }()
-	// The drop waits for the open, and Close for the drop.
-	time.Sleep(50 * time.Millisecond)
-	close(release)
-	select {
-	case err := <-closed:
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		path := filepath.Join(t.TempDir(), "index.db")
+		st, err := OpenStore(ctx, path, 0, false)
 		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "Close did not return after the drop")
-	}
+		entered, release := make(chan struct{}), make(chan struct{})
+		sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release, deaf: true}
+		spaces := &fakeSpaces{
+			list: func(context.Context) ([]space.SpaceInfo, error) {
+				return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
+			},
+			get: func(context.Context, string) (space.Space, error) { return sp, nil },
+		}
+		ix := New(nil, index.NewRegistry(), st, Options{})
+		ix.spacesAPI = spaces
+		require.NoError(t, st.SetCursor(ctx, "sp1", 5, ""))
+		ix.Start(ctx)
+		awaitStartupSignal(t, entered, "the open did not reach the alignment")
+		spaces.emit(space.SpaceListEvent{Removed: []string{"sp1"}})
+		require.Eventually(t, func() bool {
+			ix.mu.Lock()
+			defer ix.mu.Unlock()
+			return ix.spawns["sp1"] == nil
+		}, time.Second, time.Millisecond, "the drop did not start")
 
-	st, err = OpenStore(ctx, path, 0, false)
-	require.NoError(t, err)
-	defer st.Close()
-	cursor, _, err := st.Cursor(ctx, "sp1")
-	require.NoError(t, err)
-	require.Zero(t, cursor, "Close left the removed space's cursor")
+		closed := make(chan error, 1)
+		go func() { closed <- ix.Close() }()
+		// The drop waits for the open, and Close for the drop.
+		synctest.Wait()
+		ix.mu.Lock()
+		closing := ix.closing
+		ix.mu.Unlock()
+		require.True(t, closing)
+		require.Empty(t, closed, "Close returned before the drop")
+		close(release)
+		select {
+		case err := <-closed:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "Close did not return after the drop")
+		}
+
+		st, err = OpenStore(ctx, path, 0, false)
+		require.NoError(t, err)
+		defer st.Close()
+		cursor, _, err := st.Cursor(ctx, "sp1")
+		require.NoError(t, err)
+		require.Zero(t, cursor, "Close left the removed space's cursor")
+	})
 }
 
 // alignGateSpace parks the alignment's generation read until released,

@@ -125,15 +125,20 @@ func (w *spaceWorker) start() {
 // boot can still detect a rebuild.
 func (w *spaceWorker) alignIndex(ctx context.Context) {
 	spaceId := w.sp.Id()
+	warn := func(msg string, err error) {
+		if ctx.Err() == nil { // a removal or Close that ends the open is not a failure
+			w.ix.lg.Warn(msg, zap.String("spaceId", spaceId), zap.Error(err))
+		}
+	}
 	cursor, storedGen, err := w.ix.store.Cursor(ctx, spaceId)
 	if err != nil {
-		w.ix.lg.Warn("read index cursor", zap.String("spaceId", spaceId), zap.Error(err))
+		warn("read index cursor", err)
 		return
 	}
 	w.generation = storedGen
 	gen, err := w.sp.Changes().Generation(ctx)
 	if err != nil {
-		w.ix.lg.Warn("read space generation", zap.String("spaceId", spaceId), zap.Error(err))
+		warn("read space generation", err)
 		return
 	}
 	if gen != "" {
@@ -146,7 +151,7 @@ func (w *spaceWorker) alignIndex(ctx context.Context) {
 	case cursor > 0:
 		max, mErr := w.sp.Changes().MaxApplySeq(ctx)
 		if mErr != nil {
-			w.ix.lg.Warn("read max applySeq", zap.String("spaceId", spaceId), zap.Error(mErr))
+			warn("read max applySeq", mErr)
 			return
 		}
 		if cursor > max {
@@ -159,7 +164,7 @@ func (w *spaceWorker) alignIndex(ctx context.Context) {
 			// now rather than at the next change, so the row describes
 			// itself even on a space that never changes again.
 			if err := w.ix.store.SetCursor(ctx, spaceId, cursor, gen); err != nil {
-				w.ix.lg.Warn("stamp index generation", zap.String("spaceId", spaceId), zap.Error(err))
+				warn("stamp index generation", err)
 			}
 		}
 		return
@@ -167,11 +172,11 @@ func (w *spaceWorker) alignIndex(ctx context.Context) {
 	w.ix.lg.Info("reindexing space", zap.String("spaceId", spaceId), zap.String("reason", reason),
 		zap.Uint64("cursor", cursor), zap.String("was", storedGen), zap.String("now", gen))
 	if err := w.ix.store.DropSpace(ctx, spaceId); err != nil {
-		w.ix.lg.Warn("drop space index", zap.String("spaceId", spaceId), zap.Error(err))
+		warn("drop space index", err)
 		return
 	}
 	if err := w.ix.store.SetCursor(ctx, spaceId, 0, w.generation); err != nil {
-		w.ix.lg.Warn("reset index cursor", zap.String("spaceId", spaceId), zap.Error(err))
+		warn("reset index cursor", err)
 	}
 }
 
