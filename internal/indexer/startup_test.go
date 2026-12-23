@@ -3,12 +3,16 @@ package indexer
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/stretchr/testify/require"
+
+	"github.com/anyproto/any/internal/index"
 )
 
 func awaitStartupSignal(t *testing.T, done <-chan struct{}, message string) {
@@ -21,10 +25,8 @@ func awaitStartupSignal(t *testing.T, done <-chan struct{}, message string) {
 }
 
 func workerIds(ix *Indexer) map[string]bool {
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	out := make(map[string]bool, len(ix.workers))
-	for id := range ix.workers {
+	out := map[string]bool{}
+	for id := range ix.workers.Snapshot() {
 		out[id] = true
 	}
 	return out
@@ -137,10 +139,9 @@ func TestSyncWaitsForBootstrapAndHonorsCancellation(t *testing.T) {
 	require.NoError(t, ix.Sync(context.Background()))
 }
 
-// Deltas keep flowing while a listed space is still opening: the SDK's
-// dispatch goroutine must not park behind the open (its mailbox would
-// overflow and close the subscription), a removal wins over the stale
-// list entry, and repeated deltas do not open twice.
+// Deltas keep flowing while a listed space is still opening: a removal
+// cancels the open and wins over the stale list entry, and repeated
+// deltas do not open twice.
 func TestBootstrapKeepsSpaceChangesAndDeduplicatesWorkers(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var getsMu sync.Mutex
@@ -219,12 +220,12 @@ func TestRemovalDuringListWinsOverStaleEntry(t *testing.T) {
 	require.Zero(t, gets, "a removed space was opened")
 }
 
-// An open that a removal overtook must not write the index store after
-// the drop: here the removal lands while the open is parked in the
-// alignment's generation read.
+// A removal waits for the open it overtook before it drops the index:
+// here it lands while the open is parked in the alignment's generation
+// read, which does not end with its ctx.
 func TestOvertakenOpenDoesNotWriteAfterDrop(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release}
+	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release, deaf: true}
 	ix := newTestIndexer(t, &fakeSpaces{
 		list: func(context.Context) ([]space.SpaceInfo, error) {
 			return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
@@ -236,27 +237,105 @@ func TestOvertakenOpenDoesNotWriteAfterDrop(t *testing.T) {
 	ix.Start(context.Background())
 	awaitStartupSignal(t, entered, "the open did not reach the alignment")
 	dropped := ix.spacesAPI.(*fakeSpaces).emit(space.SpaceListEvent{Removed: []string{"sp1"}})
-	// The drop waits for the alignment in flight, so it cannot have
-	// returned yet; release the alignment and let both settle.
+	// The drop waits for the open in flight, so it cannot have returned
+	// yet; release the alignment and let both settle.
+	early := false
 	select {
 	case <-dropped:
-		t.Fatal("dropSpace returned while the alignment was still writing")
+		early = true
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
+	require.False(t, early, "dropSpace returned while the alignment was still running")
 	awaitStartupSignal(t, dropped, "dropSpace did not return after the alignment")
 	require.NoError(t, ix.Sync(context.Background()))
 	cursor, gen, err := ix.store.Cursor(context.Background(), "sp1")
 	require.NoError(t, err)
-	require.Zero(t, cursor, "the overtaken open wrote its cursor after the drop")
+	require.Zero(t, cursor, "the drop left the space's cursor")
 	require.Empty(t, gen)
 }
 
-// alignGateSpace parks the alignment's generation read until released.
+// A removal ends an alignment in flight: the open's ctx ends with the
+// drop, so the removal does not wait for a slow alignment.
+func TestDropCancelsAlignmentInFlight(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release}
+	spaces := &fakeSpaces{
+		list: func(context.Context) ([]space.SpaceInfo, error) {
+			return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
+		},
+		get: func(context.Context, string) (space.Space, error) { return sp, nil },
+	}
+	ix := newTestIndexer(t, spaces)
+	ix.Start(context.Background())
+	awaitStartupSignal(t, entered, "the open did not reach the alignment")
+	awaitStartupSignal(t, spaces.emit(space.SpaceListEvent{Removed: []string{"sp1"}}),
+		"dropSpace waited for an alignment it should have cancelled")
+	require.False(t, workerIds(ix)["sp1"])
+}
+
+// Close waits for a removal in flight: the removed space's index is
+// gone from the store Close leaves behind.
+func TestCloseWaitsForADropInFlight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		path := filepath.Join(t.TempDir(), "index.db")
+		st, err := OpenStore(ctx, path, 0, false)
+		require.NoError(t, err)
+		entered, release := make(chan struct{}), make(chan struct{})
+		sp := &alignGateSpace{stubSpace: stubSpace{id: "sp1"}, entered: entered, release: release, deaf: true}
+		spaces := &fakeSpaces{
+			list: func(context.Context) ([]space.SpaceInfo, error) {
+				return []space.SpaceInfo{{Id: "sp1", Status: space.StatusActive}}, nil
+			},
+			get: func(context.Context, string) (space.Space, error) { return sp, nil },
+		}
+		ix := New(nil, index.NewRegistry(), st, Options{})
+		ix.spacesAPI = spaces
+		require.NoError(t, st.SetCursor(ctx, "sp1", 5, ""))
+		ix.Start(ctx)
+		awaitStartupSignal(t, entered, "the open did not reach the alignment")
+		spaces.emit(space.SpaceListEvent{Removed: []string{"sp1"}})
+		require.Eventually(t, func() bool {
+			ix.mu.Lock()
+			defer ix.mu.Unlock()
+			return ix.spawns["sp1"] == nil
+		}, time.Second, time.Millisecond, "the drop did not start")
+
+		closed := make(chan error, 1)
+		go func() { closed <- ix.Close() }()
+		// The drop waits for the open, and Close for the drop.
+		synctest.Wait()
+		ix.mu.Lock()
+		closing := ix.closing
+		ix.mu.Unlock()
+		require.True(t, closing)
+		require.Empty(t, closed, "Close returned before the drop")
+		close(release)
+		select {
+		case err := <-closed:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "Close did not return after the drop")
+		}
+
+		st, err = OpenStore(ctx, path, 0, false)
+		require.NoError(t, err)
+		defer st.Close()
+		cursor, _, err := st.Cursor(ctx, "sp1")
+		require.NoError(t, err)
+		require.Zero(t, cursor, "Close left the removed space's cursor")
+	})
+}
+
+// alignGateSpace parks the alignment's generation read until released,
+// or until its ctx ends unless deaf.
 type alignGateSpace struct {
 	stubSpace
 	entered chan struct{}
 	release chan struct{}
+	deaf    bool
 }
 
 func (s *alignGateSpace) Changes() space.ChangeIndexAPI { return alignGateChanges{s} }
@@ -270,10 +349,14 @@ func (c alignGateChanges) ChangedSince(context.Context, uint64, int) ([]space.Ob
 func (c alignGateChanges) MaxApplySeq(context.Context) (uint64, error) { return 10, nil }
 func (c alignGateChanges) Generation(ctx context.Context) (string, error) {
 	close(c.s.entered)
+	done := ctx.Done()
+	if c.s.deaf {
+		done = nil
+	}
 	select {
 	case <-c.s.release:
 		return "gen-1", nil
-	case <-ctx.Done():
+	case <-done:
 		return "", ctx.Err()
 	}
 }

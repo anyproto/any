@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anyproto/any-sync/app/logger"
+	"github.com/anyproto/any-sync/app/ocache2"
 	"go.uber.org/zap"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
@@ -246,27 +247,23 @@ type Indexer struct {
 	// to spawnLocked (or bootstrap gave up on a cancelled ctx).
 	bootstrapped chan struct{}
 
-	mu             sync.Mutex
-	workers        map[string]*spaceWorker
-	opening        map[string]*spaceOpen         // opens in flight, keyed by spaceId
-	retries        map[string]context.CancelFunc // scheduled spawn retries, keyed by spaceId
+	// workers holds the running worker of each indexed space; its load
+	// opens the space and aligns the index. dropSpace owns the space's
+	// key while it drops the index, so no open aligns across a drop.
+	workers *ocache2.Cache[string, struct{}, *spaceWorker]
+
+	mu sync.Mutex
+	// spawns holds the loop bringing a space's worker up, by spaceId.
+	spawns map[string]*spawn
+	// drops counts the dropSpace calls in flight: Close waits for them,
+	// and one that starts once closing is set does nothing.
+	drops          sync.WaitGroup
+	closing        bool
 	cancelSpaceSub func()
 	// bootDropped collects the spaces dropped while bootstrap reads the
 	// space list, so a stale list entry cannot resurrect one; nil
 	// outside that window.
 	bootDropped map[string]struct{}
-	// aligning holds, per space, the lock that orders the index-store
-	// transitions the space goes through outside a published worker:
-	// the alignment of an open and the drop of dropSpace. An open
-	// re-checks its registration under it before aligning, so an open
-	// that dropSpace overtook never writes after the drop. Per space, so
-	// one space's alignment holds no other space's open. Entries stay.
-	aligning map[string]*sync.Mutex
-	// drops counts the dropSpace calls in flight; Close waits for them
-	// before closing the store, and a dropSpace that starts once closing
-	// is set does nothing.
-	drops   sync.WaitGroup
-	closing bool
 
 	// spacesAPI is a test seam overriding sdk.Spaces(); nil in production.
 	spacesAPI space.Service
@@ -281,11 +278,11 @@ const (
 	spawnRetryMax     = time.Minute
 )
 
-// spaceOpen is a worker spawn in flight: the space is being opened and
-// its index aligned outside mu. done closes once the open has published
-// its worker, scheduled a retry, or been discarded.
-type spaceOpen struct {
-	done chan struct{}
+type spawn struct {
+	cancel context.CancelFunc
+	// opened closes once the open in flight has settled; nil while the
+	// loop waits to retry. Guarded by Indexer.mu.
+	opened chan struct{}
 }
 
 // spaces returns the space service — the SDK's, unless a test injected one.
@@ -302,16 +299,14 @@ func New(sdk *anysyncsdk.SDK, reg *index.Registry, store *Store, opts Options) *
 		store.SetEmbedTitles(embedsTitles(opts.Embedder))
 	}
 	ix := &Indexer{
-		sdk:      sdk,
-		reg:      reg,
-		store:    store,
-		opts:     opts.withDefaults(),
-		lg:       logger.NewNamed("indexer"),
-		workers:  map[string]*spaceWorker{},
-		opening:  map[string]*spaceOpen{},
-		retries:  map[string]context.CancelFunc{},
-		aligning: map[string]*sync.Mutex{},
+		sdk:    sdk,
+		reg:    reg,
+		store:  store,
+		opts:   opts.withDefaults(),
+		lg:     logger.NewNamed("indexer"),
+		spawns: map[string]*spawn{},
 	}
+	ix.workers = ocache2.New(ix.openWorker, ocache2.Options{Logger: ix.lg.Logger})
 	if store != nil {
 		store.SetFTSUpgradeHook(ix.reportFTSUpgrade)
 	}
@@ -454,10 +449,8 @@ func (ix *Indexer) bootstrap(listBackoff time.Duration) {
 	}
 }
 
-// onSpaceList applies one space-list delta: indexable spaces spawn,
-// deleted and dead ones drop. It runs on the SDK's dispatch goroutine,
-// whose mailbox overflows (closing the subscription) if a callback
-// blocks, so it holds mu only for map work — opens are asynchronous.
+// onSpaceList runs on the SDK's dispatch goroutine and must not block:
+// opens are asynchronous, and a drop cancels its open.
 func (ix *Indexer) onSpaceList(ev space.SpaceListEvent) {
 	for _, info := range ev.Added {
 		if indexableStatus(info.Status) {
@@ -507,10 +500,13 @@ func (ix *Indexer) Close() error {
 	if c, ok := ix.opts.Embedder.(io.Closer); ok {
 		_ = c.Close()
 	}
-	ix.wg.Wait()
-	// A drop on the SDK's dispatch goroutine may still be waiting for
-	// its space's alignment; the store closes after it.
+	// The drops in flight end, then the workers stop and the opens end,
+	// before the store closes.
 	ix.drops.Wait()
+	if err := ix.workers.Close(context.Background()); err != nil {
+		ix.lg.Warn("stop space workers", zap.Error(err))
+	}
+	ix.wg.Wait()
 	return ix.store.Close()
 }
 
@@ -523,124 +519,84 @@ func (ix *Indexer) spawnWorker(spaceId string) {
 	ix.spawnLocked(spaceId, spawnRetryInitial)
 }
 
-// spawnLocked opens the space and aligns its index on a goroutine of
-// its own, then publishes the worker under mu — mu is never held across
-// the SDK's space open or the index store, so one slow space delays
-// neither the deltas nor the other spaces. A Get failure schedules a
-// respawn after backoff (doubling, capped) — dropSpace and Close cancel
-// it, and a fresh spawn request supersedes it (resetting the backoff).
-// An open that dropSpace overtook publishes nothing and writes nothing
-// after the drop: it re-checks its registration under the space's align
-// lock before aligning, and dropSpace drops under the same lock.
+// spawnLocked starts the loop that brings the space's worker up. It
+// replaces a loop that waits to retry.
 func (ix *Indexer) spawnLocked(spaceId string, backoff time.Duration) {
-	if _, ok := ix.workers[spaceId]; ok {
-		ix.cancelRetryLocked(spaceId)
-		return
-	}
-	if _, ok := ix.opening[spaceId]; ok {
-		return
-	}
 	if ix.ctx == nil || ix.ctx.Err() != nil {
 		return
 	}
-	ix.cancelRetryLocked(spaceId)
-	op := &spaceOpen{done: make(chan struct{})}
-	ix.opening[spaceId] = op
-	ix.wg.Add(1)
-	go func() {
-		defer ix.wg.Done()
-		defer close(op.done)
-		sp, err := ix.spaces().Get(ix.ctx, spaceId)
-		var w *spaceWorker
-		if err == nil {
-			l := ix.alignLock(spaceId)
-			l.Lock()
-			if ix.isOpening(spaceId, op) {
-				w = newSpaceWorker(ix, sp)
-				w.open()
-			}
-			l.Unlock()
-		}
-		ix.mu.Lock()
-		defer ix.mu.Unlock()
-		if ix.opening[spaceId] != op || ix.ctx.Err() != nil {
-			if w != nil {
-				w.cancel()
-			}
+	if sp := ix.spawns[spaceId]; sp != nil {
+		if sp.opened != nil {
 			return
 		}
-		delete(ix.opening, spaceId)
-		if err != nil {
-			ix.lg.Warn("open space for indexing",
-				zap.String("spaceId", spaceId), zap.Duration("retryIn", backoff), zap.Error(err))
-			ix.scheduleRetryLocked(spaceId, backoff)
-			return
-		}
-		ix.workers[spaceId] = w
-		w.start()
-	}()
-}
-
-// isOpening reports whether op is still the registered open of spaceId
-// on a live indexer.
-func (ix *Indexer) isOpening(spaceId string, op *spaceOpen) bool {
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	return ix.opening[spaceId] == op && ix.ctx.Err() == nil
-}
-
-// alignLock returns the space's align lock (see aligning). Taken before
-// mu, never under it.
-func (ix *Indexer) alignLock(spaceId string) *sync.Mutex {
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	l, ok := ix.aligning[spaceId]
-	if !ok {
-		l = &sync.Mutex{}
-		ix.aligning[spaceId] = l
+		sp.cancel()
+	} else if _, state := ix.workers.Peek(spaceId, false); state == ocache2.Hit {
+		return
 	}
-	return l
+	ctx, cancel := context.WithCancel(ix.ctx)
+	sp := &spawn{cancel: cancel, opened: make(chan struct{})}
+	ix.spawns[spaceId] = sp
+	ix.wg.Add(1)
+	go ix.runSpawn(ctx, spaceId, sp, backoff)
 }
 
-// scheduleRetryLocked (re)arms the spawn retry for spaceId: wait
-// backoff, then retry the spawn carrying the doubled backoff. At most
-// one scheduled retry per space.
-func (ix *Indexer) scheduleRetryLocked(spaceId string, backoff time.Duration) {
-	ix.cancelRetryLocked(spaceId)
-	ctx, cancel := context.WithCancel(ix.ctx)
-	ix.retries[spaceId] = cancel
-	ix.wg.Add(1)
-	go func() {
-		defer ix.wg.Done()
+func (ix *Indexer) runSpawn(ctx context.Context, spaceId string, sp *spawn, backoff time.Duration) {
+	defer ix.wg.Done()
+	defer sp.cancel()
+	for {
+		_, err := ix.workers.Get(ctx, spaceId, struct{}{})
+		ix.mu.Lock()
+		close(sp.opened)
+		sp.opened = nil
+		if err == nil || ctx.Err() != nil {
+			ix.endSpawnLocked(spaceId, sp)
+			ix.mu.Unlock()
+			return
+		}
+		ix.mu.Unlock()
+		ix.lg.Warn("open space for indexing",
+			zap.String("spaceId", spaceId), zap.Duration("retryIn", backoff), zap.Error(err))
 		t := time.NewTimer(backoff)
-		defer t.Stop()
 		select {
 		case <-ctx.Done():
-			return
 		case <-t.C:
 		}
+		t.Stop()
+		backoff = min(backoff*2, spawnRetryMax)
 		ix.mu.Lock()
-		defer ix.mu.Unlock()
-		// Cancelled or superseded while the timer fired / mu was contended.
 		if ctx.Err() != nil {
+			ix.endSpawnLocked(spaceId, sp)
+			ix.mu.Unlock()
 			return
 		}
-		delete(ix.retries, spaceId)
-		cancel() // release the timer ctx; the retry below re-arms its own
-		ix.spawnLocked(spaceId, min(backoff*2, spawnRetryMax))
-	}()
-}
-
-// cancelRetryLocked drops the space's scheduled spawn retry, if any.
-func (ix *Indexer) cancelRetryLocked(spaceId string) {
-	if cancel, ok := ix.retries[spaceId]; ok {
-		cancel()
-		delete(ix.retries, spaceId)
+		sp.opened = make(chan struct{})
+		ix.mu.Unlock()
 	}
 }
 
-// dropSpace stops the space's worker (or discards its open in flight,
-// or its pending spawn retry) and removes its index data.
+func (ix *Indexer) endSpawnLocked(spaceId string, sp *spawn) {
+	if ix.spawns[spaceId] == sp {
+		delete(ix.spawns, spaceId)
+	}
+}
+
+// openWorker is the workers cache's load. Its ctx ends when dropSpace or
+// Close overtakes the open; the cache then stops the worker it returns.
+func (ix *Indexer) openWorker(ctx context.Context, spaceId string, _ struct{}) (*spaceWorker, error) {
+	sp, err := ix.spaces().Get(ctx, spaceId)
+	if err != nil {
+		return nil, err
+	}
+	w := newSpaceWorker(ix, sp)
+	w.open(ctx)
+	if err := ctx.Err(); err != nil {
+		w.cancel()
+		return nil, err
+	}
+	w.start()
+	return w, nil
+}
+
 func (ix *Indexer) dropSpace(spaceId string) {
 	ix.mu.Lock()
 	if ix.closing {
@@ -649,25 +605,22 @@ func (ix *Indexer) dropSpace(spaceId string) {
 	}
 	ix.drops.Add(1)
 	defer ix.drops.Done()
-	ix.cancelRetryLocked(spaceId)
-	delete(ix.opening, spaceId)
+	if sp := ix.spawns[spaceId]; sp != nil {
+		sp.cancel()
+		delete(ix.spawns, spaceId)
+	}
 	if ix.bootDropped != nil {
 		ix.bootDropped[spaceId] = struct{}{}
 	}
-	w := ix.workers[spaceId]
-	delete(ix.workers, spaceId)
 	ix.mu.Unlock()
-	if w != nil {
-		w.stop()
-	}
-	l := ix.alignLock(spaceId)
-	l.Lock()
-	defer l.Unlock()
-	// Best-effort, and the budget starts after the alignment in flight,
-	// if any, released the lock.
-	dropCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := ix.store.DropSpace(dropCtx, spaceId); err != nil {
+	_, _, err := ix.workers.Section(context.Background(), spaceId, ocache2.Exclusive, func(context.Context) (*spaceWorker, error) {
+		// Best-effort, and the budget starts after the open in flight,
+		// if any, has ended.
+		dropCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return nil, ix.store.DropSpace(dropCtx, spaceId)
+	})
+	if err != nil {
 		ix.lg.Warn("drop space index", zap.String("spaceId", spaceId), zap.Error(err))
 	}
 }
@@ -692,9 +645,11 @@ func (ix *Indexer) Sync(ctx context.Context) error {
 		}
 	}
 	ix.mu.Lock()
-	opens := make([]<-chan struct{}, 0, len(ix.opening))
-	for _, op := range ix.opening {
-		opens = append(opens, op.done)
+	opens := make([]<-chan struct{}, 0, len(ix.spawns))
+	for _, sp := range ix.spawns {
+		if sp.opened != nil {
+			opens = append(opens, sp.opened)
+		}
 	}
 	ix.mu.Unlock()
 	for _, done := range opens {
@@ -704,13 +659,7 @@ func (ix *Indexer) Sync(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	ix.mu.Lock()
-	workers := make([]*spaceWorker, 0, len(ix.workers))
-	for _, w := range ix.workers {
-		workers = append(workers, w)
-	}
-	ix.mu.Unlock()
-	for _, w := range workers {
+	for _, w := range ix.workers.Snapshot() {
 		if err := w.advance(ctx); err != nil {
 			return err
 		}
