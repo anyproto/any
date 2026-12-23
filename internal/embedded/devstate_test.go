@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,15 +31,6 @@ type controllableListener struct {
 	mode    int // 0 live, 1 parked, 2 failing
 	mu      sync.Mutex
 	closeOp sync.Once
-}
-
-func newControllableListener(inner net.Listener) *controllableListener {
-	return &controllableListener{
-		inner:  inner,
-		addr:   inner.Addr(),
-		killed: make(chan struct{}),
-		closed: make(chan struct{}),
-	}
 }
 
 func (l *controllableListener) killParked() {
@@ -91,6 +83,15 @@ func (l *controllableListener) Close() error {
 }
 
 func (l *controllableListener) Addr() net.Addr { return l.addr }
+
+func newControllableListener(inner net.Listener) *controllableListener {
+	return &controllableListener{
+		inner:  inner,
+		addr:   inner.Addr(),
+		killed: make(chan struct{}),
+		closed: make(chan struct{}),
+	}
+}
 
 type sseStream struct {
 	resp  *http.Response
@@ -199,6 +200,19 @@ func withListenHook(t *testing.T, fn func(network, addr string) (net.Listener, e
 	t.Cleanup(func() {
 		handleMu.Lock()
 		listenFn = prev
+		handleMu.Unlock()
+	})
+}
+
+func withDeviceStateObserver(t *testing.T, fn func(state anysyncsdk.DeviceState, socketsLost bool)) {
+	t.Helper()
+	handleMu.Lock()
+	prev := onDeviceStateFn
+	onDeviceStateFn = fn
+	handleMu.Unlock()
+	t.Cleanup(func() {
+		handleMu.Lock()
+		onDeviceStateFn = prev
 		handleMu.Unlock()
 	})
 }
@@ -655,4 +669,219 @@ func TestSetDeviceState_LifecycleStress(t *testing.T) {
 	close(stop)
 	wg.Wait()
 	assert.Empty(t, unexpected)
+}
+
+func TestSetDeviceState_RememberedBeforeStartAndAcrossStop(t *testing.T) {
+	type delivery struct {
+		state       anysyncsdk.DeviceState
+		socketsLost bool
+	}
+	var mu sync.Mutex
+	var got []delivery
+	resetGot := func() {
+		mu.Lock()
+		got = got[:0]
+		mu.Unlock()
+	}
+	snapshotGot := func() []delivery {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+	withDeviceStateObserver(t, func(state anysyncsdk.DeviceState, socketsLost bool) {
+		mu.Lock()
+		got = append(got, delivery{state: state, socketsLost: socketsLost})
+		mu.Unlock()
+	})
+
+	opts := func(dir string) Options {
+		return Options{DataDir: dir, ListenAddr: loopbackEphemeral, NodeconfYAML: nodeconfFixture(t)}
+	}
+
+	t.Run("before first Start", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		resetGot()
+
+		_, err := SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+
+		res, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), res.ListenerGeneration)
+		bootAccount(t, res.Address)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
+
+	t.Run("between Stop and Start", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		resetGot()
+
+		_, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		Stop(true)
+
+		_, err = SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+
+		res, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		bootAccount(t, res.Address)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
+
+	t.Run("set while running persists across Stop and Start", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		resetGot()
+
+		_, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		_, err = SetDeviceState(DeviceBackground)
+		require.NoError(t, err)
+		Stop(true)
+
+		res, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		bootAccount(t, res.Address)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
+
+	t.Run("reaches standalone account booted during Start", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		dir := t.TempDir()
+
+		// Create an on-disk standalone account first, then stop.
+		first, err := StartWithResult(opts(dir))
+		require.NoError(t, err)
+		bootAccount(t, first.Address)
+		Stop(true)
+
+		resetGot()
+		_, err = SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+
+		res, err := StartWithResult(opts(dir))
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), res.ListenerGeneration)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
+
+	t.Run("invalid state while stopped does not mutate remembered state", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		resetGot()
+
+		_, err := SetDeviceState(DeviceState(99))
+		require.ErrorIs(t, err, ErrBadOptions)
+
+		res, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		bootAccount(t, res.Address)
+		assert.Empty(t, snapshotGot())
+		Stop(true)
+
+		_, err = SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+		_, err = SetDeviceState(DeviceState(99))
+		require.ErrorIs(t, err, ErrBadOptions)
+
+		res, err = StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		bootAccount(t, res.Address)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
+
+	t.Run("pre-Start background overridden mid-Start on standalone account", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		dir := t.TempDir()
+
+		first, err := StartWithResult(opts(dir))
+		require.NoError(t, err)
+		bootAccount(t, first.Address)
+		Stop(true)
+
+		resetGot()
+		_, err = SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+
+		var injected atomic.Bool
+		var midErr error
+		withListenHook(t, func(network, address string) (net.Listener, error) {
+			if injected.CompareAndSwap(false, true) {
+				_, midErr = SetDeviceState(DeviceForeground)
+			}
+			return net.Listen(network, address)
+		})
+
+		res, err := StartWithResult(opts(dir))
+		require.NoError(t, err)
+		require.ErrorIs(t, midErr, ErrNotRunning)
+		assert.Equal(t, int64(1), res.ListenerGeneration)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 2)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+		assert.Equal(t, anysyncsdk.DeviceForeground, calls[1].state)
+		assert.False(t, calls[1].socketsLost)
+	})
+
+	t.Run("remembered state survives failed Start", func(t *testing.T) {
+		resetState(t)
+		defer resetState(t)
+		resetGot()
+
+		_, err := SetDeviceState(DeviceBackground)
+		require.ErrorIs(t, err, ErrNotRunning)
+
+		bad := opts(t.TempDir())
+		bad.Mode = "bogus"
+		_, err = StartWithResult(bad)
+		require.ErrorIs(t, err, ErrBadOptions)
+
+		var failBind atomic.Bool
+		failBind.Store(true)
+		withListenHook(t, func(network, address string) (net.Listener, error) {
+			if failBind.Swap(false) {
+				return nil, errors.New("simulated bind failure")
+			}
+			return net.Listen(network, address)
+		})
+		_, err = StartWithResult(opts(t.TempDir()))
+		require.Error(t, err)
+		assert.Equal(t, CodeBootFailed, Code(err))
+
+		res, err := StartWithResult(opts(t.TempDir()))
+		require.NoError(t, err)
+		bootAccount(t, res.Address)
+
+		calls := snapshotGot()
+		require.Len(t, calls, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, calls[0].state)
+		assert.False(t, calls[0].socketsLost)
+	})
 }

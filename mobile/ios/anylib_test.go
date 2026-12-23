@@ -201,6 +201,9 @@ func TestSetDeviceState(t *testing.T) {
 	afterStop := setDeviceState(0)
 	assert.Equal(t, embedded.CodeNotRunning, afterStop.code)
 	assert.Zero(t, afterStop.listenerGeneration)
+	// Restore process-global device state to foreground for subsequent tests.
+	restore := setDeviceState(1)
+	assert.Equal(t, embedded.CodeNotRunning, restore.code)
 }
 
 // TestStartEngine_AlreadyRunning asserts a second start while one is up

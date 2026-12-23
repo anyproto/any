@@ -295,6 +295,13 @@ func (l *relistener) noteAccepted(conn net.Conn) {
 	l.mu.Unlock()
 }
 
+// InitialDeviceState seeds a server's remembered device state before any
+// account engine boots.
+type InitialDeviceState struct {
+	Seq   uint64
+	State anysyncsdk.DeviceState
+}
+
 // Control is an in-process host's handle on a running server.
 type Control struct {
 	d  *deps

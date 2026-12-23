@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync/app/logger"
 	"go.uber.org/zap"
@@ -21,10 +22,6 @@ const gracefulShutdownDeadline = 10 * time.Second
 // RunOptions tweaks server.Run behaviour without bloating its signature.
 // All fields are optional and zero-valued by default.
 type RunOptions struct {
-	// ControlToken is the managed-mode control token an in-process host
-	// supplies. Empty on a managed server means "mint one and announce
-	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
-	ControlToken string
 	// Ready, if non-nil, is invoked once the TCP listener has bound but
 	// before Echo starts serving. It receives the actually-bound address
 	// (resolving "127.0.0.1:0" to the OS-picked host:port) so embedders
@@ -42,6 +39,15 @@ type RunOptions struct {
 	Control func(*Control)
 	// Listen overrides net.Listen when non-nil.
 	Listen func(network, addr string) (net.Listener, error)
+	// InitialDeviceState, if non-nil, seeds the server's remembered device
+	// state before any account engine boots.
+	InitialDeviceState *InitialDeviceState
+	// OnDeviceState, if non-nil, observes every SDK.SetDeviceState delivery.
+	OnDeviceState func(state anysyncsdk.DeviceState, socketsLost bool)
+	// ControlToken is the managed-mode control token an in-process host
+	// supplies. Empty on a managed server means "mint one and announce
+	// it on stdout" (the CLI / sidecar path). Ignored in standalone.
+	ControlToken string
 }
 
 // Run starts the HTTP server and blocks until ctx is cancelled or
@@ -130,6 +136,18 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		runCtx:       ctx,
 		controlToken: controlToken,
 		engineClosed: opts.EngineClosed,
+	}
+	if opts.OnDeviceState != nil {
+		onState := opts.OnDeviceState
+		deps.onDeviceState = func(_ *anysyncsdk.SDK, state anysyncsdk.DeviceState, socketsLost bool) {
+			onState(state, socketsLost)
+		}
+	}
+	if opts.InitialDeviceState != nil {
+		deps.deviceStateSet = true
+		deps.deviceState = opts.InitialDeviceState.State
+		deps.deviceStateSeq = 1
+		deps.deviceStateInputSeq = opts.InitialDeviceState.Seq
 	}
 	// Covers every early return past a successful boot (a bind
 	// failure, for one): the engine's goroutines are joined and its

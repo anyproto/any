@@ -62,6 +62,10 @@ func resetState(t *testing.T) {
 			t.Fatal("timed out waiting for prior hard-stop drain")
 		}
 	}
+	handleMu.Lock()
+	stateSeq = 0
+	desiredState = DeviceForeground
+	handleMu.Unlock()
 }
 
 func TestStartAddressStop(t *testing.T) {
@@ -441,7 +445,7 @@ func TestStartWaitsForGracefulStop(t *testing.T) {
 
 	done := make(chan struct{})
 	handleMu.Lock()
-	handle = &serverHandle{cancel: func() {}, done: done, addr: "127.0.0.1:1"}
+	handle = &serverHandle{cancel: func() {}, done: done}
 	handleMu.Unlock()
 	stopped := make(chan struct{})
 	go func() { Stop(true); close(stopped) }()

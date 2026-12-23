@@ -679,6 +679,48 @@ func TestDeviceState_AllFourEngineStatesAndReplayOrdering(t *testing.T) {
 		require.Len(t, calls, 2)
 		assert.Equal(t, anysyncsdk.DeviceForeground, calls[1].state)
 	})
+
+	t.Run("InitialDeviceState reaches booted engine and seeds seq", func(t *testing.T) {
+		var mu sync.Mutex
+		var got []deviceStateCall
+		opts := RunOptions{
+			InitialDeviceState: &InitialDeviceState{State: anysyncsdk.DeviceBackground, Seq: 2},
+			OnDeviceState: func(state anysyncsdk.DeviceState, socketsLost bool) {
+				mu.Lock()
+				got = append(got, deviceStateCall{state: state, socketsLost: socketsLost})
+				mu.Unlock()
+			},
+		}
+		srv := startControlledServer(t, opts, "", "")
+		bootTestAccountHTTP(t, srv.addr, "", `{}`)
+
+		mu.Lock()
+		first := slices.Clone(got)
+		mu.Unlock()
+		require.Len(t, first, 1)
+		assert.Equal(t, anysyncsdk.DeviceBackground, first[0].state)
+		assert.False(t, first[0].socketsLost)
+
+		// A seq older than InitialDeviceState.Seq (2) is ignored directly.
+		_, _, err := srv.ctl.SetDeviceState(anysyncsdk.DeviceForeground, 1)
+		require.NoError(t, err)
+		mu.Lock()
+		afterStale := slices.Clone(got)
+		mu.Unlock()
+		require.Len(t, afterStale, 1)
+
+		// A newer seq overrides InitialDeviceState; a later lower seq is ignored.
+		_, _, err = srv.ctl.SetDeviceState(anysyncsdk.DeviceForeground, 3)
+		require.NoError(t, err)
+		_, _, err = srv.ctl.SetDeviceState(anysyncsdk.DeviceBackground, 2)
+		require.NoError(t, err)
+
+		mu.Lock()
+		final := slices.Clone(got)
+		mu.Unlock()
+		require.Len(t, final, 2)
+		assert.Equal(t, anysyncsdk.DeviceForeground, final[1].state)
+	})
 }
 
 func TestRelistener_RebindTransientAddrInUseAndCloseDuringRetry(t *testing.T) {

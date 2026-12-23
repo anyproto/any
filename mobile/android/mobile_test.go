@@ -165,6 +165,9 @@ func TestSetDeviceState(t *testing.T) {
 	afterStop := SetDeviceState(DeviceBackground)
 	assert.Equal(t, embedded.CodeNotRunning, afterStop.Code)
 	assert.Zero(t, afterStop.ListenerGeneration)
+	// Restore process-global device state to foreground for subsequent tests.
+	restore := SetDeviceState(DeviceForeground)
+	assert.Equal(t, embedded.CodeNotRunning, restore.Code)
 }
 
 // TestStopNow proves the hard-stop forwarder tears the server down: after

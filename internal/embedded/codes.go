@@ -27,8 +27,8 @@ const (
 	// it refused (indexer.ErrIndexRebuildRequired). The host deletes the
 	// account's index dir and retries.
 	CodeIndexRebuildRequired int32 = 4
-	// CodeBadOptions: the mode, the control token or the nodeconf is
-	// invalid (ErrBadOptions). A host bug, never retryable.
+	// CodeBadOptions: the mode, the control token, the nodeconf, or the
+	// device state is invalid (ErrBadOptions). A host bug, never retryable.
 	CodeBadOptions int32 = 5
 	// CodeStorageFull: the disk is full (server.StorageFull). The host
 	// frees space and retries.
@@ -37,7 +37,8 @@ const (
 	// that fails its checksum (server.StoreCorrupt). It is never repaired
 	// in place.
 	CodeStoreCorrupt int32 = 7
-	// CodeNotRunning: SetDeviceState found no running server (ErrNotRunning).
+	// CodeNotRunning: SetDeviceState found no running server (ErrNotRunning);
+	// the state is remembered for the next Start.
 	CodeNotRunning int32 = 8
 	// CodeListenFailed: the server is running without a listening socket
 	// (ErrListen). Call again, or stop and start.
