@@ -316,7 +316,7 @@ func buildEcho(d *deps) *echo.Echo {
 		registerUIRoutes(e)
 	}
 
-	e.Any("/debug/pprof/*", echo.WrapHandler(http.DefaultServeMux))
+	e.GET("/debug/pprof/*", echo.WrapHandler(http.DefaultServeMux))
 
 	return e
 }
