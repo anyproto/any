@@ -1,6 +1,6 @@
 ---
 title: iOS
-description: Embed the any server in an iOS app with any.xcframework — a C-archive with five exported functions — then talk HTTP to it on loopback.
+description: Embed the any server in an iOS app with any.xcframework — a C-archive with eight exported functions — then talk HTTP to it on loopback.
 order: 70
 ---
 # iOS
@@ -19,25 +19,27 @@ Unzip and add `any.xcframework` to your target as an embedded binary. The archiv
 
 ## The surface
 
-The header exposes seven functions. Strings are C strings:
+The header exposes eight functions. Strings are C strings:
 
 | Function | Purpose |
 |----------|---------|
 | `AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs) -> AnyLibStartResult` | Boot the engine (standalone mode). Blocks until the listener is up. |
 | `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
+| `AnyLibSetDeviceState(state) -> AnyLibStartResult` | Report the app's lifecycle state (`0` background, `1` foreground). Checks the loopback listener in either state, replaces it only if dead, updates the SDK device state (flushing dead network connections before returning when due), and returns the live `address` and `listenerGeneration`. |
 | `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
 | `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
 | `AnyLibTrim()` | Returns the heap the engine no longer uses to the OS. Blocks for two garbage collections; call it off the main thread. |
 | `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
 | `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
 
-`AnyLibStart` hands back a struct, by value, with everything you need to react:
+`AnyLibStart`, `AnyLibStartWithMode`, and `AnyLibSetDeviceState` hand back a struct, by value, with everything you need to react:
 
 ```c
 typedef struct {
-    int32_t code;         // 0 ok
-    char    address[64];  // "127.0.0.1:53421" when code == 0
-    char    message[512]; // the engine's own detail when code != 0
+    int32_t code;               // 0 ok
+    int64_t listenerGeneration; // 1 on start, incremented on each listener replacement; 0 on failure
+    char    address[64];        // "127.0.0.1:53421" when code == 0
+    char    message[512];       // the engine's own detail when code != 0
 } AnyLibStartResult;
 ```
 
@@ -45,14 +47,16 @@ Both buffers are always NUL-terminated, so a long message loses its tail rather 
 
 | `code` | Meaning |
 |--------|---------|
-| `0` | Up. `address` holds the bound host:port. |
+| `0` | Up. `address` holds the bound host:port and `listenerGeneration` is the current listener generation (`1` initially, incremented on each replacement). |
 | `1` | An instance is already running in this process — stop it first. |
 | `2` | Bad data dir: empty, or not creatable. |
 | `3` | Boot failed. `message` says why. |
 | `4` | The search index could not be rebuilt: the boot removes an index this build cannot open and recreates it, and the removal or the fresh db failed too. Delete the account's index directory and retry; "reset local data" is the fallback. Only a start that boots an account already on disk returns it; a start that comes up unauthorized (managed, or standalone with no account) reports a failed rebuild on `POST /v1/auth` as `500 internal`. |
-| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, or a `nodeconfYAML` that isn't YAML or names no `networkId`. A host bug — never retryable. |
+| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, a `nodeconfYAML` that isn't YAML or names no `networkId`, or an invalid `state` passed to `AnyLibSetDeviceState`. A host bug — never retryable. |
 | `6` | The disk is full: the data dir, the account dir or a store could not be written. Free space and retry. A full disk is `6` even when it broke the data dir or an index rebuild; on `POST /v1/auth` it is `507 storage.no_space`. |
 | `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). On `POST /v1/auth` it is `500 sdk.store_corrupt`. |
+| `8` | Not running: `AnyLibSetDeviceState` found no running server. Start it first. |
+| `9` | Listen failed: the server is running without a listening socket after a dead listener could not be rebound. Retry `AnyLibSetDeviceState`, then stop and start if it keeps failing. |
 
 New codes are only ever added: treat a code you don't know like `3`.
 
@@ -66,6 +70,7 @@ import AnyLib
 final class AnyBackend {
     static let shared = AnyBackend()
     private(set) var baseURL: URL!
+    private(set) var listenerGeneration: Int64 = 0
 
     func start() throws {
         let dataDir = FileManager.default
@@ -83,6 +88,22 @@ final class AnyBackend {
                           userInfo: [NSLocalizedDescriptionKey: read(&res.message)])
         }
         baseURL = URL(string: "http://\(read(&res.address))/v1")!
+        listenerGeneration = res.listenerGeneration
+    }
+
+    /// Report 0 (background) or 1 (foreground); returns true when the client
+    /// must reopen SSE streams and reset its HTTP transport.
+    func setDeviceState(_ state: Int32) throws -> Bool {
+        var res = AnyLibSetDeviceState(state)
+        guard res.code == 0 else {
+            throw NSError(domain: "any", code: Int(res.code),
+                          userInfo: [NSLocalizedDescriptionKey: read(&res.message)])
+        }
+        let nextURL = URL(string: "http://\(read(&res.address))/v1")!
+        let changed = nextURL != baseURL || res.listenerGeneration != listenerGeneration
+        baseURL = nextURL
+        listenerGeneration = res.listenerGeneration
+        return changed
     }
 
     func stop() { AnyLibStop() }
@@ -144,7 +165,8 @@ for try await line in bytes.lines { /* accumulate until "" then dispatch on even
 ## Lifecycle notes
 
 - **One instance per process.** A second `AnyLibStart` while running fails; stop first.
-- **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler; `AnyLibStop()` drains open streams with a 10 s ceiling.
+- **Foreground and background.** Send both states with `AnyLibSetDeviceState`: `0` when entering background and `1` on return (and `0` again on a silent push before using HTTP). After sending `0` on background, hold a `UIApplication.shared.beginBackgroundTask` for about 5 s so the SDK's 3 s grace period and P2P pause finish before iOS suspends the process. On return (or silent push), wait for `AnyLibSetDeviceState` to return before firing the first HTTP request. If `listenerGeneration` or `address` changed, update `baseURL`, cancel existing SSE streams, reset idle `URLSession` connections, and resubscribe; otherwise keep open streams as they are. Restart the server only when `AnyLibSetDeviceState` fails (code `8`, or code `9` after a retry).
+- **Background expiry.** Call `AnyLibStopNow()` from a deadline-bounded task expiration handler when shutting down; `AnyLibStop()` drains open streams with a 10 s ceiling. Neither waits on an in-progress `AnyLibSetDeviceState`.
 - **Memory.** `AnyLibStop()` returns the engine's heap to the OS before it returns, unless a request outlives its 10 s drain; then, and after `AnyLibStopNow()`, that happens only when the teardown ends, which a suspension can cut off. On `didReceiveMemoryWarningNotification`, call `AnyLibTrim()` from a background queue while the engine runs.
 - **Push.** Start with the push node and cache each space's `SpaceInfo.push` keys in a shared-access-group keychain item so the Notification Service Extension can decrypt while the server is not running ([Push](../notifications/push.html)).
 

@@ -1019,7 +1019,9 @@ auth UI may offer. These rules are normative for every client:
    same screen is where a launch lands when `GET /v1/auth` reports
    `login`.
 10. **Re-read the bound address after any lifecycle transition.** A
-    `:0` server gets a different port on respawn.
+    `:0` server gets a different port on respawn, and an embedded
+    server's `SetDeviceState` may rebind to a new port when the old one
+    was taken (§ 19).
 11. **Never treat loopback as authenticated.** Any same-user process can
     reach the API; the mode gates express ownership, not
     authentication. A managed host keeps its control token to itself.
@@ -1414,6 +1416,39 @@ record may stand, without its token or its notifications.
 A child the coordinator refused answers neither code: the mint and the
 add answer the code of its refusal at once (§ 17), and waiting does not
 clear it.
+
+## 19. Mobile lifecycle: send both states, gate wake requests, track `listenerGeneration`
+
+Mobile apps embedding the server (`any.xcframework` on iOS, `any.aar`
+on Android) keep the engine running across locks and background phases
+by reporting lifecycle transitions through `SetDeviceState(state)`
+(`0` background, `1` foreground) instead of stopping and restarting the
+engine.
+
+- **Send both states.** Report `background` (`0`) when the app leaves
+  the screen and `foreground` (`1`) when it returns. On a background
+  wake (such as a silent push), send `background` (`0`) again before
+  making HTTP requests so a dead listener is replaced and stale SDK
+  connections are flushed.
+- **Hold a background task on iOS.** After sending `background` (`0`)
+  on iOS, keep a `beginBackgroundTask` alive for about 5 s so the SDK's
+  3 s grace period and P2P pause complete before iOS suspends the
+  process.
+- **Wait for the answer before the first request on wake.** On return
+  to foreground (or on a silent push wake), hold outgoing HTTP requests
+  until `SetDeviceState` returns. That guarantees requests hit the live
+  loopback address after any listener replacement and run on a flushed
+  SDK connection pool.
+- **Reopen streams when `listenerGeneration` or `address` changes.**
+  Record `address` and `listenerGeneration` from `Start` (`1`
+  initially) and compare them against each `SetDeviceState` result.
+  When either value changes, update the base URL, cancel open SSE
+  streams, reset idle HTTP connections, and resubscribe; when neither
+  changes, keep existing streams open.
+- **Restart only on failure.** Code `8` (not running) means the server
+  must be started. Code `9` (listen failed) leaves the engine running
+  without a listener: retry `SetDeviceState`, then stop and start if
+  binding still fails.
 
 ## See also
 
