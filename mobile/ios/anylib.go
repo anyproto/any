@@ -46,7 +46,7 @@ package main
 //      state passed to AnyLibSetDeviceState)
 //   6  the disk is full (free space and retry)
 //   7  the account's sdk.db is damaged (never repaired in place)
-//   8  not running (start the engine first)
+//   8  not running (the state is remembered for the next start)
 //   9  listen failed (the engine is up without a listening socket; retry,
 //      or stop and start)
 typedef struct {
@@ -232,7 +232,9 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 
 // AnyLibSetDeviceState reports the app's lifecycle state (0 background,
 // 1 foreground), replacing a dead loopback listener and returning the
-// current address and listenerGeneration.
+// current address and listenerGeneration. Call it off the main thread: in
+// rare cases the listener probe can take up to about a second. Safe when
+// not running (returns code 8 and remembers the state for the next start).
 //
 //export AnyLibSetDeviceState
 func AnyLibSetDeviceState(state C.int32_t) C.AnyLibStartResult {

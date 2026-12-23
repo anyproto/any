@@ -62,9 +62,10 @@ func StartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mod
 	return err
 }
 
-// Device states for SetDeviceState.
 const (
+	// DeviceBackground reports the app left the screen and may be suspended.
 	DeviceBackground int32 = int32(embedded.DeviceBackground)
+	// DeviceForeground reports the app returned to the screen.
 	DeviceForeground int32 = int32(embedded.DeviceForeground)
 )
 
@@ -95,7 +96,9 @@ func StartWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, m
 
 // SetDeviceState reports the app's lifecycle state (DeviceBackground or
 // DeviceForeground), replaces a dead loopback listener, and returns the
-// current Address and ListenerGeneration.
+// current Address and ListenerGeneration. Call it off the main thread: in
+// rare cases the listener probe can take up to about a second. Safe when
+// not running (returns code 8 and remembers the state for the next Start).
 func SetDeviceState(state int32) *StartResult {
 	res, err := embedded.SetDeviceState(embedded.DeviceState(state))
 	if err != nil {

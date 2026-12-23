@@ -1425,11 +1425,16 @@ by reporting lifecycle transitions through `SetDeviceState(state)`
 (`0` background, `1` foreground) instead of stopping and restarting the
 engine.
 
-- **Send both states.** Report `background` (`0`) when the app leaves
-  the screen and `foreground` (`1`) when it returns. On a background
-  wake (such as a silent push), send `background` (`0`) again before
-  making HTTP requests so a dead listener is replaced and stale SDK
-  connections are flushed.
+- **Send both states, off the main thread.** Report `background` (`0`)
+  when the app leaves the screen and `foreground` (`1`) when it
+  returns. On a background wake (such as a silent push), send
+  `background` (`0`) again before making HTTP requests so a dead
+  listener is replaced and stale SDK connections are flushed. A state
+  sent before `Start` (or between `Stop` and `Start`) answers code `8`
+  and is remembered for the next `Start`. Call `SetDeviceState` off the
+  main thread (as with `Stop`): it normally finishes in milliseconds,
+  but in rare cases (such as another process taking the old port) the
+  check can take about a second.
 - **Hold a background task on iOS.** After sending `background` (`0`)
   on iOS, keep a `beginBackgroundTask` alive for about 5 s so the SDK's
   3 s grace period and P2P pause complete before iOS suspends the

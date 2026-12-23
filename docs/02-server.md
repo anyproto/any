@@ -242,26 +242,29 @@ failed):
 
 - **Listener check and replacement.** Every call, in either state,
   dials the bound loopback address and confirms that this server's
-  `Accept` received the connection (a 200 ms dial limit with at least
-  50 ms reserved for the accept wait so a slow wake or another process
-  on the port is handled accurately). A healthy listener stays
-  untouched. A dead listener is closed first, rebound on the same port
-  with short retries, and falls back to an ephemeral loopback port if
-  the port is taken. The HTTP server, engine, account, control token,
-  and streams on live connections stay intact. `listenerGeneration`
-  starts at `1` on `Start` and increments on each replacement;
-  `Address()` and `<account-dir>/server.addr` follow the replacement.
-  If binding fails, `SetDeviceState` returns code `9` while keeping the
-  engine running so the next call can retry.
+  `Accept` received the connection (a 1 s limit with at least 50 ms
+  reserved for the accept wait so a busy wake or another process on the
+  port is handled accurately). The call normally finishes in
+  milliseconds, can take about a second in rare cases (such as when
+  another process took the old port), and belongs off the main thread.
+  A healthy listener stays untouched. A dead listener is closed first,
+  rebound on the same port with short retries, and falls back to an
+  ephemeral loopback port if the port is taken. The HTTP server,
+  engine, account, control token, and streams on live connections stay
+  intact. `listenerGeneration` starts at `1` on `Start` and increments
+  on each replacement; `Address()` and `<account-dir>/server.addr`
+  follow the replacement. If binding fails, `SetDeviceState` returns
+  code `9` while keeping the engine running so the next call can retry.
 - **SDK state and pool flush.** Each call forwards the state and
   whether the listener was dead to `SDK.SetDeviceState` before
   returning, flushing dead network connections synchronously when due
   and pausing P2P transports (mDNS, global P2P connector, iroh) after
-  a 3 s grace in background while keeping loopback HTTP open. With no
-  engine booted yet, during a boot, while a login waits for its first
-  sync, or across an account switch, the server remembers the latest
-  state and applies it to the engine's SDK without overwriting a newer
-  call.
+  a 3 s grace in background while keeping loopback HTTP open. A state
+  reported before `Start` or between `Stop` and `Start` answers code
+  `8` and is remembered for the next `Start`; with no engine booted
+  yet, during a boot, while a login waits for its first sync, or across
+  an account switch, the server remembers the latest state and applies
+  it to the engine's SDK without overwriting a newer call.
 - **Non-blocking stop.** `Stop` and `StopNow` never wait for an
   in-progress `SetDeviceState` or rebind.
 
@@ -291,10 +294,8 @@ stop` errors and stopping is the host's job.
 `POST /v1/shutdown` stays outside the auth guard so an unauthorized
 managed server is still stoppable by its host. After the graceful
 timeout, in-flight requests are aborted and the process exits with 0.
-On an embedded server, when `RunWith` exits on its own (such as via
-`POST /v1/shutdown`), the package handle clears before completion is
-signalled so `Address()` reads empty, `SetDeviceState` answers code
-`8`, and the next `Start` succeeds.
+On an embedded server, after the server ends by itself, `Address()` is
+empty and `Start` works again.
 
 ## Single-instance lock
 
