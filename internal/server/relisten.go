@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net"
 	"sync"
@@ -12,7 +13,7 @@ import (
 )
 
 const (
-	checkDialTimeout   = 200 * time.Millisecond
+	checkDialTimeout   = time.Second
 	checkAcceptMinWait = 50 * time.Millisecond
 )
 
@@ -31,6 +32,8 @@ var rebindBackoffs = [...]time.Duration{
 type relistener struct {
 	inner       net.Listener
 	addr        net.Addr
+	dialCtx     context.Context
+	dialCancel  context.CancelFunc
 	cond        *sync.Cond
 	accepted    map[string]struct{}
 	closedCh    chan struct{}
@@ -48,9 +51,12 @@ func newRelistener(inner net.Listener, listen func(network, addr string) (net.Li
 	if listen == nil {
 		listen = net.Listen
 	}
+	dialCtx, dialCancel := context.WithCancel(context.Background())
 	l := &relistener{
 		inner:       inner,
 		addr:        inner.Addr(),
+		dialCtx:     dialCtx,
+		dialCancel:  dialCancel,
 		accepted:    make(map[string]struct{}, 8),
 		closedCh:    make(chan struct{}),
 		listen:      listen,
@@ -181,6 +187,7 @@ func (l *relistener) Close() error {
 	l.closed = true
 	l.innerSeq++
 	close(l.closedCh)
+	l.dialCancel()
 	l.cond.Broadcast()
 	if l.inner == nil {
 		return nil
@@ -241,7 +248,7 @@ func (l *relistener) checkAlive(dialTimeout, minAcceptWait time.Duration) (alive
 	}()
 
 	totalDeadline := time.Now().Add(dialTimeout)
-	conn, dialErr := net.DialTimeout("tcp", addr, dialTimeout)
+	conn, dialErr := (&net.Dialer{Timeout: dialTimeout}).DialContext(l.dialCtx, "tcp", addr)
 	if dialErr != nil {
 		l.mu.Lock()
 		closed := l.closed

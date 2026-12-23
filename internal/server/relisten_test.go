@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -85,15 +86,6 @@ type killableListener struct {
 	park    bool
 }
 
-func newKillableListener(inner net.Listener) *killableListener {
-	return &killableListener{
-		inner:  inner,
-		addr:   inner.Addr(),
-		killed: make(chan struct{}),
-		closed: make(chan struct{}),
-	}
-}
-
 func (l *killableListener) killParked() {
 	l.mu.Lock()
 	if l.park {
@@ -130,9 +122,34 @@ func (l *killableListener) Close() error {
 
 func (l *killableListener) Addr() net.Addr { return l.addr }
 
+func newKillableListener(inner net.Listener) *killableListener {
+	return &killableListener{
+		inner:  inner,
+		addr:   inner.Addr(),
+		killed: make(chan struct{}),
+		closed: make(chan struct{}),
+	}
+}
+
 type testSSEStream struct {
 	resp  *http.Response
 	lines chan string
+}
+
+func (s *testSSEStream) want(t *testing.T, sub string) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case line, ok := <-s.lines:
+			require.True(t, ok, "stream closed waiting for %q", sub)
+			if strings.Contains(line, sub) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for %q on SSE stream", sub)
+		}
+	}
 }
 
 func openTestEventStream(t *testing.T, addr string) *testSSEStream {
@@ -153,56 +170,11 @@ func openTestEventStream(t *testing.T, addr string) *testSSEStream {
 	return s
 }
 
-func (s *testSSEStream) want(t *testing.T, sub string) {
-	t.Helper()
-	deadline := time.After(5 * time.Second)
-	for {
-		select {
-		case line, ok := <-s.lines:
-			require.True(t, ok, "stream closed waiting for %q", sub)
-			if strings.Contains(line, sub) {
-				return
-			}
-		case <-deadline:
-			t.Fatalf("timed out waiting for %q on SSE stream", sub)
-		}
-	}
-}
-
-func testFreshClient() *http.Client {
-	return &http.Client{
-		Transport: &http.Transport{DisableKeepAlives: true},
-		Timeout:   10 * time.Second,
-	}
-}
-
-func testPublishDeviceEvent(t *testing.T, addr, typ string) {
-	t.Helper()
-	body := `{"scope":"device","type":"` + typ + `","data":{}}`
-	resp, err := testFreshClient().Post("http://"+addr+"/v1/events", "application/json", strings.NewReader(body))
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	require.Less(t, resp.StatusCode, 300, "%s", raw)
-}
-
-func testCheckHealth(addr string) error {
-	resp, err := testFreshClient().Get("http://" + addr + "/v1/health")
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(resp.Status)
-	}
-	return nil
-}
-
 type controlledServer struct {
-	dir    string
-	addr   string
 	ctl    *Control
 	runErr <-chan error
+	dir    string
+	addr   string
 }
 
 func startControlledServer(t *testing.T, opts RunOptions, mode, controlToken string) controlledServer {
@@ -248,6 +220,35 @@ func startControlledServer(t *testing.T, opts RunOptions, mode, controlToken str
 		}
 	})
 	return controlledServer{dir: dir, addr: addr, ctl: ctl, runErr: errCh}
+}
+
+func testFreshClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true},
+		Timeout:   10 * time.Second,
+	}
+}
+
+func testPublishDeviceEvent(t *testing.T, addr, typ string) {
+	t.Helper()
+	body := `{"scope":"device","type":"` + typ + `","data":{}}`
+	resp, err := testFreshClient().Post("http://"+addr+"/v1/events", "application/json", strings.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	require.Less(t, resp.StatusCode, 300, "%s", raw)
+}
+
+func testCheckHealth(addr string) error {
+	resp, err := testFreshClient().Get("http://" + addr + "/v1/health")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New(resp.Status)
+	}
+	return nil
 }
 
 func bootTestAccountHTTP(t *testing.T, addr, controlToken, body string) api.AuthResponse {
@@ -351,6 +352,67 @@ func TestRelistener_CheckAliveSlowWakeMinAcceptWait(t *testing.T) {
 	alive, err := rl.checkAlive(10*time.Millisecond, 80*time.Millisecond)
 	require.NoError(t, err)
 	assert.True(t, alive)
+}
+
+func TestRelistener_CheckAliveLateAccept400ms(t *testing.T) {
+	srv := startControlledServer(t, RunOptions{
+		Listen: func(network, address string) (net.Listener, error) {
+			raw, err := net.Listen(network, address)
+			if err != nil {
+				return nil, err
+			}
+			return &delayedAcceptListener{Listener: raw, delay: 400 * time.Millisecond}, nil
+		},
+	}, "", "")
+	var rec deviceStateRecorder
+	srv.ctl.d.onDeviceState = rec.record
+	bootTestAccountHTTP(t, srv.addr, "", `{}`)
+
+	gotAddr, gen, err := srv.ctl.SetDeviceState(anysyncsdk.DeviceForeground, 0)
+	require.NoError(t, err)
+	assert.Equal(t, srv.addr, gotAddr)
+	assert.Equal(t, int64(1), gen, "healthy listener with 400ms late Accept must not be replaced")
+	calls := rec.snapshot()
+	require.Len(t, calls, 1)
+	assert.False(t, calls[0].socketsLost)
+}
+
+func TestRelistener_CheckAliveUnderCPUContention(t *testing.T) {
+	srv := startControlledServer(t, RunOptions{}, "", "")
+	// Ensure e.Start("") is parked in Accept before saturating all Ps.
+	require.NoError(t, testCheckHealth(srv.addr))
+
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	spinners := max(8, 4*runtime.GOMAXPROCS(0))
+	for range spinners {
+		wg.Go(func() {
+			x := 1
+			for !stop.Load() {
+				for range 200000 {
+					x = x*31 + 7
+				}
+			}
+			runtime.KeepAlive(x)
+		})
+	}
+	t.Cleanup(func() {
+		stop.Store(true)
+		wg.Wait()
+	})
+
+	falseDead := 0
+	for range 15 {
+		alive, err := srv.ctl.ln.checkAlive(checkDialTimeout, checkAcceptMinWait)
+		require.NoError(t, err)
+		if !alive {
+			falseDead++
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	stop.Store(true)
+	wg.Wait()
+	assert.Zero(t, falseDead, "healthy listener falsely reported dead under CPU contention")
 }
 
 func TestRelistener_CheckPortTakenByForeignListener(t *testing.T) {
