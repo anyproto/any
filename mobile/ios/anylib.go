@@ -1,10 +1,10 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes eight C entry points the Swift
+// the modernc SQLite shim) and exposes nine C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow, AnyLibTrim,
-// AnyLibDumpGoroutines and AnyLibVersion.
+// AnyLibStartWithTokens, AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow,
+// AnyLibTrim, AnyLibDumpGoroutines and AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -25,7 +25,7 @@ package main
 /*
 #include <stdint.h>
 
-// AnyLibStartResult carries the outcome of AnyLibStart, AnyLibStartWithMode,
+// AnyLibStartResult carries the outcome of the three AnyLibStart functions
 // and AnyLibSetDeviceState: the status code, listener generation, bound
 // address, and — on failure — the engine's explanation.
 //
@@ -87,15 +87,16 @@ type startResult struct {
 // production push node when nodeconfYAML is empty too, and turn push off
 // when it is not. mode/controlToken select the ownership mode ("" =
 // standalone; "managed" needs a non-empty controlToken).
-func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) startResult {
+func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) startResult {
 	res, err := embedded.StartWithResult(embedded.Options{
-		DataDir:      dataDir,
-		ListenAddr:   listenAddr,
-		NodeconfYAML: nodeconfYAML,
-		PushPeerId:   pushPeerId,
-		PushAddrs:    pushAddrs,
-		Mode:         mode,
-		ControlToken: controlToken,
+		DataDir:       dataDir,
+		ListenAddr:    listenAddr,
+		NodeconfYAML:  nodeconfYAML,
+		PushPeerId:    pushPeerId,
+		PushAddrs:     pushAddrs,
+		Mode:          mode,
+		ControlToken:  controlToken,
+		RequireTokens: requireTokens,
 	})
 	if err != nil {
 		return startResult{code: embedded.Code(err), message: err.Error()}
@@ -219,6 +220,16 @@ func toCResult(res startResult) C.AnyLibStartResult {
 //
 //export AnyLibStartWithMode
 func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char) C.AnyLibStartResult {
+	return AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, 0)
+}
+
+// AnyLibStartWithTokens is AnyLibStartWithMode plus the token
+// requirement: with a non-zero requireTokens the engine refuses a call
+// without a token. A managed host gets one from POST /v1/tokens, which
+// takes controlToken.
+//
+//export AnyLibStartWithTokens
+func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char, requireTokens C.int32_t) C.AnyLibStartResult {
 	return toCResult(startEngine(
 		C.GoString(dataDir),
 		C.GoString(listenAddr),
@@ -227,6 +238,7 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 		C.GoString(pushAddrs),
 		C.GoString(mode),
 		C.GoString(controlToken),
+		requireTokens != 0,
 	))
 }
 

@@ -21,6 +21,7 @@ package main
 import (
 	"bytes"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,7 +71,7 @@ func cleanupEngine(t *testing.T) {
 // start boots with push off — the arguments every lifecycle test shares.
 func start(t *testing.T, dataDir string) startResult {
 	t.Helper()
-	return startEngine(dataDir, loopbackEphemeral, nodeconfFixture(t), "", "", "", "")
+	return startEngine(dataDir, loopbackEphemeral, nodeconfFixture(t), "", "", "", "", false)
 }
 
 // dialAddr asserts the address is bound and reachable: a TCP dial
@@ -131,7 +132,7 @@ func TestStartEngine_BadOptions(t *testing.T) {
 		"managed without token": {"managed", ""},
 		"unknown mode":          {"hosted", "tok"},
 	} {
-		res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", in[0], in[1])
+		res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", in[0], in[1], false)
 		if res.code != embedded.CodeBadOptions {
 			t.Fatalf("%s: code %d (%q), want embedded.CodeBadOptions (%d)", name, res.code, res.message, embedded.CodeBadOptions)
 		}
@@ -144,7 +145,7 @@ func TestStartEngine_BadOptions(t *testing.T) {
 	}
 
 	// A managed start with a token boots (unauthorized, as managed does).
-	res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok")
+	res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", false)
 	require.Equal(t, embedded.CodeOK, res.code, res.message)
 	assert.Equal(t, int64(1), res.listenerGeneration)
 	stopEngine(true)
@@ -333,5 +334,25 @@ func TestDumpGoroutines_Codes(t *testing.T) {
 	}
 	if code := dumpGoroutines(filepath.Join(t.TempDir(), "missing", "g.txt")); code != 1 {
 		t.Fatalf("dump into a missing dir: code %d, want 1", code)
+	}
+}
+
+// TestStartEngine_RequireTokens: the last argument reaches the engine.
+func TestStartEngine_RequireTokens(t *testing.T) {
+	cleanupEngine(t)
+	for _, required := range []bool{false, true} {
+		res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", required)
+		if res.code != embedded.CodeOK {
+			t.Fatalf("start: %+v", res)
+		}
+		resp, err := http.Get("http://" + res.address + "/v1/auth")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if refused := resp.StatusCode == http.StatusUnauthorized; refused != required {
+			t.Fatalf("requireTokens %v: a call without a token got %d", required, resp.StatusCode)
+		}
+		stopEngine(true)
 	}
 }

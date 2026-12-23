@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/config"
+	"github.com/anyproto/any/internal/server"
 )
 
 // nodeconfFixture is the in-repo sanitized placeholder
@@ -522,4 +523,37 @@ func TestSelfShutdownClearsHandle(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, nextAddr)
 	Stop(true)
+}
+
+// TestRequireTokens: the option reaches the running server, and off is the
+// default.
+func TestRequireTokens(t *testing.T) {
+	if assembleConfig(Options{}).Auth.RequireTokens {
+		t.Fatal("tokens are required without the option")
+	}
+	resetState(t)
+	defer resetState(t)
+	root := t.TempDir()
+	addr, err := Start(Options{DataDir: root, ListenAddr: loopbackEphemeral, NodeconfYAML: nodeconfFixture(t), RequireTokens: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, _ := server.ReadServerToken(root, addr)
+	for token, want := range map[string]int{"": http.StatusUnauthorized, own: http.StatusOK} {
+		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/v1/auth", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET /v1/auth with token %t: %d, want %d", token != "", resp.StatusCode, want)
+		}
+	}
 }

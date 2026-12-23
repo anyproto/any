@@ -210,12 +210,16 @@ type Options struct {
 	// listener is up, so a PUT /v1/local-discovery could not precede it.
 	LocalDiscovery *bool
 	// ControlToken gates the managed control operations (POST/DELETE
-	// /v1/auth, POST /v1/shutdown, PUT /v1/local-discovery). Required
-	// when Mode is "managed":
-	// an in-process host has no stdout handshake to receive a minted
-	// one, and without a token any other process on the device could
-	// switch the account. Ignored in standalone.
+	// /v1/auth, POST /v1/shutdown, POST /v1/tokens, …). Required when
+	// Mode is "managed": an in-process host has no stdout handshake to
+	// receive a minted one, and without a token any other process on the
+	// device could switch the account. Ignored in standalone.
 	ControlToken string
+	// RequireTokens is auth.requireTokens: the server refuses a call
+	// without a token. A managed host gets its token from POST /v1/tokens
+	// with ControlToken; a standalone one reads the server's own from
+	// DataDir (docs/32-local-auth.md).
+	RequireTokens bool
 }
 
 // validateOptions checks the host-controlled fields that have no
@@ -257,6 +261,7 @@ func assembleConfig(opts Options) config.Config {
 	// Every in-process boot is headless — no /ui debug harness, no
 	// advertising log.
 	cfg.WebUI.Enabled = false
+	cfg.Auth.RequireTokens = opts.RequireTokens
 	// Push node: plain field fill — the config.Push tristate does
 	// the enablement on its own (nil Enabled + non-empty PeerId + addrs ⇒
 	// Active). Empty inputs leave the defaults for ApplyPushDefaults.

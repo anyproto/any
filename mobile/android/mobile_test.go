@@ -9,6 +9,7 @@ package mobile
 
 import (
 	"net"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -168,6 +169,29 @@ func TestSetDeviceState(t *testing.T) {
 	// Restore process-global device state to foreground for subsequent tests.
 	restore := SetDeviceState(DeviceForeground)
 	assert.Equal(t, embedded.CodeNotRunning, restore.Code)
+}
+
+// TestStartWithTokens: the last argument reaches the server.
+func TestStartWithTokens(t *testing.T) {
+	reset(t)
+	defer reset(t)
+	for _, required := range []bool{false, true} {
+		res := StartWithTokens(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", required)
+		if res.Code != embedded.CodeOK {
+			t.Fatalf("start: %+v", res)
+		}
+		resp, err := http.Get("http://" + res.Address + "/v1/auth")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if refused := resp.StatusCode == http.StatusUnauthorized; refused != required {
+			t.Fatalf("requireTokens %v: a call without a token got %d", required, resp.StatusCode)
+		}
+		if err := Stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // TestStopNow proves the hard-stop forwarder tears the server down: after
