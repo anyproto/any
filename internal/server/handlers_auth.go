@@ -136,11 +136,6 @@ func (d *deps) rootWalletID(c echo.Context) string {
 //	@Failure	507	{object}	api.ErrorEnvelope
 //	@Router		/auth [post]
 func (d *deps) authorize(c echo.Context) error {
-	// Token first: an untokened caller on a managed server learns
-	// nothing about the body vocabulary or the mode's refusals.
-	if !d.requireControl(c) {
-		return nil
-	}
 	req, ok := bindBodyStrict[api.AuthRequest](c, "modes: {} generates a new account, {\"mnemonic\": …[, \"index\": N]} restores, {\"accountId\": …} selects a local wallet; \"replace\": true switches a managed server to the named account")
 	if !ok {
 		return nil
@@ -300,9 +295,6 @@ func (d *deps) deauthorize(c echo.Context) error {
 		return writeError(c, http.StatusForbidden, "auth.not_managed",
 			"standalone server: sign out by stopping it", nil)
 	}
-	if !d.requireControl(c) {
-		return nil
-	}
 	d.teardownEngine(authLog, api.SubscribeClosedDeauthorized)
 	return c.NoContent(http.StatusNoContent)
 }
@@ -322,9 +314,6 @@ func (d *deps) deauthorize(c echo.Context) error {
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/auth/login [delete]
 func (d *deps) loginDiscard(c echo.Context) error {
-	if !d.requireControl(c) {
-		return nil
-	}
 	err := d.discardLogin(authLog)
 	switch {
 	case err == nil:

@@ -1983,7 +1983,7 @@ const docTemplate = `{
                         "$ref": "#/components/schemas/api.LoginState"
                     },
                     "networkId": {
-                        "description": "NetworkId is the any-sync network this server joins: the networkId\nof the nodeconf it started with. Set whether or not an account is\nauthorized. The server names no networks; clients map well-known\nids to names themselves.",
+                        "description": "NetworkId is the any-sync network this server joins: the networkId\nof the nodeconf it started with. In every full reply, whether or not\nan account is authorized. The server names no networks; clients map\nwell-known ids to names themselves.",
                         "type": "string"
                     },
                     "startedAt": {
@@ -1991,6 +1991,10 @@ const docTemplate = `{
                     },
                     "status": {
                         "type": "string"
+                    },
+                    "tokensRequired": {
+                        "description": "TokensRequired says that the server refuses a call without a token.",
+                        "type": "boolean"
                     },
                     "version": {
                         "type": "string"
@@ -4453,6 +4457,30 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.TokenRequest": {
+                "properties": {
+                    "name": {
+                        "description": "Name says who the token is for. It goes to the server log.",
+                        "type": "string"
+                    },
+                    "tiedToAccount": {
+                        "description": "TiedToAccount makes the token end with the open account's session:\non logout, on an account switch and when the server stops.",
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "api.TokenResponse": {
+                "properties": {
+                    "token": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "api.TypeDatasetsListResponse": {
                 "properties": {
                     "datasets": {
@@ -6661,6 +6689,7 @@ const docTemplate = `{
         },
         "/health": {
             "get": {
+                "description": "On a server that requires tokens, a call without one gets ` + "`" + `status` + "`" + `, ` + "`" + `version` + "`" + ` and ` + "`" + `tokensRequired` + "`" + ` only.",
                 "responses": {
                     "200": {
                         "content": {
@@ -18842,6 +18871,90 @@ const docTemplate = `{
                     "sync"
                 ]
             }
+        },
+        "/tokens": {
+            "post": {
+                "description": "The token opens every route but the ones that need the server owner's credential, this one included. It is in this reply only: the server keeps its hash, in memory, so it ends when the server stops. With ` + "`" + `tiedToAccount` + "`" + ` it also ends on logout and on an account switch, and needs an open account.",
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.TokenRequest",
+                                "summary": "body",
+                                "description": "Who the token is for, and whether it ends with the open account's session"
+                            }
+                        }
+                    },
+                    "description": "Who the token is for, and whether it ends with the open account's session",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.TokenResponse"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Create an app token (full access)",
+                "tags": [
+                    "auth"
+                ]
+            }
         }
     },
     "openapi": "3.1.0",
@@ -18856,7 +18969,7 @@ const docTemplate = `{
 var SwaggerInfo = &swag.Spec{
 	Version:          "1.0",
 	Title:            "Any API",
-	Description:      "Local HTTP/JSON API wrapping any-sync-sdk. Localhost-only, no auth in v1. A request that names an object (an objectId in the path, body or query string) takes the full id or a short id, the head of the id: an optional \"bafyrei\", then 5 to 52 of the characters that follow it ([a-z2-7]). A short id several objects share answers 409 object.ambiguous_id.",
+	Description:      "Local HTTP/JSON API wrapping any-sync-sdk. Localhost-only. A caller sends its token as `Authorization: Bearer <token>`; that is optional unless the server requires tokens (`tokensRequired` in GET /v1/health), and a wrong token is always refused. A request that names an object (an objectId in the path, body or query string) takes the full id or a short id, the head of the id: an optional \"bafyrei\", then 5 to 52 of the characters that follow it ([a-z2-7]). A short id several objects share answers 409 object.ambiguous_id.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

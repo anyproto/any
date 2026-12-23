@@ -82,6 +82,7 @@ func TestRouteAccess_SensitiveRoutes(t *testing.T) {
 		"POST /v1/account/deletion",
 		"POST /v1/auth",
 		"POST /v1/shutdown",
+		"POST /v1/tokens",
 		"PUT /v1/local-discovery",
 	}, routesWith(accessControl))
 

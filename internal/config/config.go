@@ -53,9 +53,16 @@ type WebUI struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+// WebUIEnabled reports whether the server mounts /ui. The harness sends no
+// token, so a server that requires them has no use for it.
+func (c Config) WebUIEnabled() bool { return c.WebUI.Enabled && !c.Auth.RequireTokens }
+
 type Auth struct {
 	WalletPath string `yaml:"walletPath"`
 	PasskeyEnv string `yaml:"passkeyEnv"`
+	// RequireTokens makes the server refuse a call without a token
+	// (docs/32-local-auth.md). A token that is sent is checked either way.
+	RequireTokens bool `yaml:"requireTokens"`
 }
 
 type Network struct {

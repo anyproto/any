@@ -65,9 +65,6 @@ func (d *deps) accountGet(c echo.Context) error {
 //	@Failure		503	{object}	api.ErrorEnvelope
 //	@Router			/account/deletion [post]
 func (d *deps) accountDeletionRequest(c echo.Context) error {
-	if !d.requireControl(c) {
-		return nil
-	}
 	st, err := d.sdk.Account().RequestDeletion(c.Request().Context())
 	if err != nil {
 		return accountDeletionError(c, err)
@@ -87,13 +84,6 @@ func (d *deps) accountDeletionRequest(c echo.Context) error {
 //	@Failure		503	{object}	api.ErrorEnvelope
 //	@Router			/account/deletion [delete]
 func (d *deps) accountDeletionRevert(c echo.Context) error {
-	if !d.requireControl(c) {
-		return nil
-	}
-	return d.revertDeletionLive(c)
-}
-
-func (d *deps) revertDeletionLive(c echo.Context) error {
 	st, err := d.sdk.Account().RevertDeletion(c.Request().Context())
 	if err != nil {
 		return accountDeletionError(c, err)
@@ -106,9 +96,6 @@ func (d *deps) revertDeletionLive(c echo.Context) error {
 // and the network, not the account's data. The call runs as a goroutine
 // of the waiting engine, so a teardown cancels and joins it.
 func (d *deps) accountDeletionRevertWaiting(c echo.Context, w *loginWait) error {
-	if !d.requireControl(c) {
-		return nil
-	}
 	type result struct {
 		st  space.AccountDeletion
 		err error
@@ -132,7 +119,7 @@ func (d *deps) accountDeletionRevertWaiting(c echo.Context, w *loginWait) error 
 	}
 	d.openMu.Unlock()
 	if !stillWaiting {
-		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.revertDeletionLive(c) }); ran {
+		if ran, err := d.runOnOpenedLogin(c, w, func() error { return d.accountDeletionRevert(c) }); ran {
 			return err
 		}
 		return writeError(c, http.StatusServiceUnavailable, "server.unavailable",

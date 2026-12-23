@@ -421,7 +421,7 @@ func isolateEnv(t *testing.T) {
 		"ANY_DATA_DIR", "ANY_MODE", "ANY_ACCOUNT", "ANY_LISTEN_ADDR", "ANY_WALLET_PATH", "ANY_LOG_LEVEL",
 		"ANY_WALLET_PASSKEY", "XDG_CONFIG_HOME", "ANY_NETWORK_NODECONF_PATH",
 		"ANY_PUSH_ENABLED", "ANY_PUSH_PEER_ID", "ANY_PUSH_ADDRS",
-		"ANY_ACCESS_REDEEM_URL", "ANY_P2P_GLOBAL_ENABLED",
+		"ANY_ACCESS_REDEEM_URL", "ANY_P2P_GLOBAL_ENABLED", "ANY_AUTH_REQUIRE_TOKENS",
 		"ANY_INDEX_ENABLED", "ANY_INDEX_EMBEDDER", "ANY_INDEX_EMBED_START_DELAY",
 		"ANY_INDEX_OLLAMA_URL", "ANY_INDEX_OLLAMA_MODEL",
 		"ANY_INDEX_OPENAI_BASE_URL", "ANY_INDEX_OPENAI_MODEL",
@@ -471,4 +471,33 @@ func TestLoad_GlobalP2PEnvOverride(t *testing.T) {
 			t.Error("a value that cannot be read must fail, not silently keep the layer on")
 		}
 	})
+}
+
+// TestLoad_RequireTokens: off by default, the environment wins over the
+// file, and a value it cannot parse is an error rather than "off".
+func TestLoad_RequireTokens(t *testing.T) {
+	isolateEnv(t)
+	cfg, err := Load(Flags{})
+	if err != nil || cfg.Auth.RequireTokens || !cfg.WebUIEnabled() {
+		t.Fatalf("default: %+v, /ui %v, %v", cfg.Auth, cfg.WebUIEnabled(), err)
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("auth:\n  requireTokens: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(Flags{ConfigPath: path}); err != nil || !cfg.Auth.RequireTokens || cfg.WebUIEnabled() {
+		t.Fatalf("file: %+v, /ui %v, %v", cfg.Auth, cfg.WebUIEnabled(), err)
+	}
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "false")
+	if cfg, err = Load(Flags{ConfigPath: path}); err != nil || cfg.Auth.RequireTokens {
+		t.Fatalf("env over file: %+v, %v", cfg.Auth, err)
+	}
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "1")
+	if cfg, err = Load(Flags{}); err != nil || !cfg.Auth.RequireTokens {
+		t.Fatalf("env: %+v, %v", cfg.Auth, err)
+	}
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "yes please")
+	if _, err = Load(Flags{}); err == nil {
+		t.Fatal("a value that is no boolean was accepted")
+	}
 }

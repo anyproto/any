@@ -64,14 +64,23 @@ func requireJSONBody(next echo.HandlerFunc) echo.HandlerFunc {
 		case bareType(req.Header.Get(echo.HeaderContentType)) == echo.MIMEApplicationJSON:
 		case req.Method == http.MethodGet, req.Method == http.MethodHead:
 		case isRawBodyRoute(c.Path()):
-		case c.Path() == "/v1", c.Path() == "/v1/*":
-			// Unmatched route: nothing reads the body.
 		case hasBody(req):
 			return writeError(c, http.StatusUnsupportedMediaType, "request.unsupported_media_type",
 				"unsupported Content-Type, expected application/json", nil)
 		}
 		return next(c)
 	}
+}
+
+// writeNotOpen refuses a call that needs an open account; w is the login
+// that waits, nil when none does.
+func writeNotOpen(c echo.Context, w *loginWait) error {
+	if w != nil {
+		return writeError(c, http.StatusServiceUnavailable, "auth.login_pending",
+			"the account is logging in: the server waits for its first sync from a sync node or another device of the account — follow GET /v1/auth?wait=<revision>", nil)
+	}
+	return writeError(c, http.StatusUnauthorized, "auth.required",
+		"no account authorized — POST /v1/auth first", nil)
 }
 
 func buildEcho(d *deps) *echo.Echo {
@@ -92,15 +101,16 @@ func buildEcho(d *deps) *echo.Echo {
 		},
 	}))
 	e.Use(middleware.RequestID())
+	if d.cfg.Auth.RequireTokens {
+		e.Use(requireLocalHost)
+	}
 	e.Use(serverTimingMiddleware)
 	// Desktop-shell webview origins (any-ui PR-095 / PR #162): the bundled
 	// SPA runs at a custom-scheme origin and must pass browser-side CORS to
 	// reach this loopback API (REST + SSE). Fixed allowlist — no remote web
 	// page can ever carry these origins (custom schemes are unclaimable by
-	// web content; RFC 6761 pins `.localhost` to loopback), and local
-	// processes were never gated by CORS, so the loopback-only listen stays
-	// the trust boundary. This is the one named exception to the "no CORS
-	// in v1" stance (docs/03-api.md § Middleware). No-op for
+	// web content; RFC 6761 pins `.localhost` to loopback); a local process
+	// is gated by its token, not by CORS (docs/32-local-auth.md). No-op for
 	// requests without an Origin header (curl / CLI / same-origin).
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{
@@ -113,7 +123,7 @@ func buildEcho(d *deps) *echo.Echo {
 		// (GET /v1/spaces/:spaceId/files/:fileId/content); the control
 		// token is what the shell's webview logs a managed server in
 		// with (docs/08-clients.md § 14).
-		AllowHeaders: []string{echo.HeaderContentType, echo.HeaderAccept, "Range", api.ControlTokenHeader},
+		AllowHeaders: []string{echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization, "Range", api.ControlTokenHeader},
 		// Retry-After of 409 space.not_pushed: a browser hides a response
 		// header from a cross-origin page unless it is exposed.
 		ExposeHeaders: []string{echo.HeaderRetryAfter},
@@ -125,6 +135,8 @@ func buildEcho(d *deps) *echo.Echo {
 		Limit:   "1M",
 	}))
 	e.Use(httpLogMiddleware())
+	// After CORS, so a webview can read a refusal; before the engine gate.
+	e.Use(d.checkToken)
 
 	v1 := e.Group("/v1")
 	v1.Use(requireJSONBody)
@@ -147,12 +159,7 @@ func buildEcho(d *deps) *echo.Echo {
 	v1.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			switch c.Path() {
-			case "/v1/health", "/v1/shutdown", "/v1/openapi.json", "/v1/auth", "/v1/auth/login", "/v1/local-discovery":
-				return next(c)
-			case "/v1/*":
-				// Unmatched route — echo's not-found pattern. Pass it
-				// through so it renders a 404 rather than masking
-				// unknown paths as auth.required.
+			case "/v1/health", "/v1/shutdown", "/v1/openapi.json", "/v1/auth", "/v1/auth/login", "/v1/tokens", "/v1/local-discovery":
 				return next(c)
 			}
 			if h := d.enterGate(); h != nil {
@@ -189,7 +196,8 @@ func buildEcho(d *deps) *echo.Echo {
 				}
 				return next(c)
 			}
-			if w := d.login.Load(); w != nil {
+			w := d.login.Load()
+			if w != nil {
 				// Account routes a waiting login serves: reverting a pending
 				// deletion, or redeeming an access code that grants a sync plan.
 				if c.Path() == "/v1/account/deletion" && c.Request().Method == http.MethodDelete {
@@ -198,11 +206,8 @@ func buildEcho(d *deps) *echo.Echo {
 				if c.Path() == "/v1/account/access-code" && c.Request().Method == http.MethodPost {
 					return d.accountRedeemAccessCodeWaiting(c, w)
 				}
-				return writeError(c, http.StatusServiceUnavailable, "auth.login_pending",
-					"the account is logging in: the server waits for its first sync from a sync node or another device of the account — follow GET /v1/auth?wait=<revision>", nil)
 			}
-			return writeError(c, http.StatusUnauthorized, "auth.required",
-				"no account authorized — POST /v1/auth first", nil)
+			return writeNotOpen(c, w)
 		}
 	})
 	v1.GET("/health", d.health)
@@ -211,6 +216,8 @@ func buildEcho(d *deps) *echo.Echo {
 	// Registered before the tech-space guard: the auth routes take no
 	// spaceId, and the guard's engine read belongs inside the gate.
 	registerAuthRoutes(v1, d)
+	// Exempt from the guard too: the host mints before the first login.
+	v1.POST("/tokens", d.tokenCreate)
 	// The local-discovery switch is exempt from the guard like /v1/auth:
 	// the host states it BEFORE the first boot, so that boot starts
 	// discovery in the right state (local_discovery.go). The handlers
@@ -312,7 +319,7 @@ func buildEcho(d *deps) *echo.Echo {
 	// The /ui debug harness is mounted only when enabled (default on).
 	// App-embedded boots run headless (embedded.Start sets this false),
 	// so /ui and /ui/ 404 there. See `webUI` in docs/05-config.md.
-	if d.cfg.WebUI.Enabled {
+	if d.cfg.WebUIEnabled() {
 		registerUIRoutes(e)
 	}
 

@@ -53,8 +53,8 @@ type routeAccess struct {
 }
 
 // routeAccessRules gives every route its access rule, keyed "METHOD
-// <registered pattern>"; nothing refuses a request by it. To add a route,
-// judge what its handler does, not its method; in doubt, be stricter.
+// <registered pattern>"; checkToken goes by it. To add a route, judge what
+// its handler does, not its method; in doubt, be stricter.
 var routeAccessRules = map[string]routeAccess{
 	// The server and the login.
 	"GET /v1/health":          {rule: accessPublic},
@@ -64,6 +64,7 @@ var routeAccessRules = map[string]routeAccess{
 	"POST /v1/auth":           {rule: accessControl},
 	"DELETE /v1/auth":         {rule: accessControl},
 	"DELETE /v1/auth/login":   {rule: accessControl},
+	"POST /v1/tokens":         {rule: accessControl},
 	"GET /v1/local-discovery": {rule: accessFull},
 	"PUT /v1/local-discovery": {rule: accessControl},
 	"GET /v1/debug/p2p":       {rule: accessFull},

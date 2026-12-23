@@ -1,9 +1,8 @@
 package api
 
 // ControlTokenHeader carries the managed-mode control token. A managed
-// server accepts POST/DELETE /v1/auth and POST /v1/shutdown only with
-// the token its spawning host holds; a standalone server refuses those
-// operations regardless (docs/03-api.md § Auth).
+// server accepts the operations of its owner only with the token its
+// spawning host holds (docs/32-local-auth.md § Owner's operations).
 const ControlTokenHeader = "X-Any-Control-Token"
 
 // AuthAccount is one locally-available account in AuthStatusResponse.
