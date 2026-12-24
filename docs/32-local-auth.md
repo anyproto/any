@@ -390,7 +390,8 @@ Both calls are the owner's (§ Owner's operations).
 - `syncing: true`: this device has not seen all spaces and marks yet. Say so,
   and read the list again every few seconds while the window is open. A space
   it could not read yet is in the list without marks, and whether it is shared
-  is then not known: `shared` is `false`.
+  is then not known: `shared` is `false`, but for a one-to-one space, which
+  always is.
 - **Only the answer counts**, not what was asked. `spaces` and `allSpaces`
   are as in § Keys, and `bundles` says which of the uses a space is for:
   none, one or several, in one entry per space. What the tool is told then is

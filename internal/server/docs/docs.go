@@ -411,7 +411,7 @@ const docTemplate = `{
                         "type": "boolean"
                     },
                     "shared": {
-                        "description": "Shared reports whether somebody else is in the space. Like Installed it\nis false while the space has not arrived on this device.",
+                        "description": "Shared reports whether somebody else is in the space. It is certain only\nwhen Installed is true.",
                         "type": "boolean"
                     },
                     "spaceId": {
@@ -4723,7 +4723,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "shared": {
-                        "description": "Shared reports whether somebody else is in the space. It is false, and\nBundles empty, while the space has not arrived on this device.",
+                        "description": "Shared reports whether somebody else is in the space. While the space\nhas not arrived on this device Bundles is empty, and Shared false unless\nit is a one-to-one space.",
                         "type": "boolean"
                     },
                     "spaceId": {

@@ -370,7 +370,7 @@ func TestAppMarks_Shared(t *testing.T) {
 
 	t.Run("while another space loads", func(t *testing.T) {
 		ctx := t.Context()
-		loading := team[:10] + "xx" + team[12:]
+		loading := unknownSpaceId(team)
 		node.syncSrv.hold.Store(loading, make(chan struct{}))
 		require.NoError(t, s.d.sdk.Spaces().Track(ctx, loading))
 		go func() { _, _ = s.d.sdk.Spaces().Get(ctx, loading) }() // as the indexer does
@@ -386,6 +386,9 @@ func TestAppMarks_Shared(t *testing.T) {
 		assert.True(t, syncing)
 		assert.Equal(t, api.WantedSyncing, private)
 	})
+
+	s.ok(t, http.MethodPost, "/v1/spaces/"+team+"/acl/remove", `{"identities":["`+member+`"]}`, app)
+	isShared(t, false)
 }
 
 // TestIndexSynced: seeded is enough on the account's only device; with others a
