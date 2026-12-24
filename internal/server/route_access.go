@@ -53,6 +53,13 @@ var routeAccessRules = map[string]routeAccess{
 	"PUT /v1/local-discovery": {rule: accessControl},
 	"GET /v1/debug/p2p":       {rule: accessFull},
 
+	// A tool asks for a key without a token and collects it with the secret
+	// of its request. Only the owner sees and answers the requests.
+	"POST /v1/key-requests":             {rule: accessPublic},
+	"POST /v1/key-requests/:id/collect": {rule: accessPublic},
+	"GET /v1/key-requests":              {rule: accessControl},
+	"PUT /v1/key-requests/:id":          {rule: accessControl},
+
 	// The account.
 	"GET /v1/account":                   {rule: accessAnyToken},
 	"PUT /v1/account/metadata":          {rule: accessFull},

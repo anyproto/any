@@ -229,6 +229,7 @@ func buildEcho(d *deps) *echo.Echo {
 
 	registerAccountRoutes(v1, d)
 	registerKeyRoutes(v1, d)
+	registerKeyRequestRoutes(v1, d)
 	registerSpaceRoutes(v1, d)
 	// Per-space bundles registry (handlers_bundles.go) — what clients
 	// have installed into a space.

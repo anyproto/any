@@ -69,19 +69,25 @@ func TestRouteAccess_SpaceSource(t *testing.T) {
 // TestRouteAccess_SensitiveRoutes pins the sets below by name. They are
 // exact: a route that joins or leaves one needs an edit here too.
 func TestRouteAccess_SensitiveRoutes(t *testing.T) {
-	assert.Equal(t, []string{"GET /v1/health"}, routesWith(accessPublic))
+	assert.Equal(t, []string{
+		"GET /v1/health",
+		"POST /v1/key-requests",
+		"POST /v1/key-requests/:id/collect",
+	}, routesWith(accessPublic))
 
 	assert.Equal(t, []string{
 		"DELETE /v1/account/deletion",
 		"DELETE /v1/auth",
 		"DELETE /v1/auth/login",
 		"DELETE /v1/keys/:id",
+		"GET /v1/key-requests",
 		"GET /v1/keys",
 		"POST /v1/account/deletion",
 		"POST /v1/auth",
 		"POST /v1/keys",
 		"POST /v1/shutdown",
 		"POST /v1/tokens",
+		"PUT /v1/key-requests/:id",
 		"PUT /v1/keys/:id",
 		"PUT /v1/local-discovery",
 	}, routesWith(accessControl))

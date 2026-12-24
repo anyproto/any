@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -35,7 +36,21 @@ type keyRecord struct {
 	api.KeyInfo
 	Hash      string     `json:"hash"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Wanted has each bundle the tool asked a space for, and the ids of the
+	// spaces the owner chose for it (key_requests.go).
+	Wanted map[string][]string `json:"wanted,omitempty"`
 }
+
+// newKey returns the record of a new key, and its text, which is not kept.
+func newKey(name, app string) (text string, rec keyRecord) {
+	text = mintToken()
+	return text, keyRecord{
+		KeyInfo: api.KeyInfo{Id: newKeyId(), Name: name, App: app, CreatedAt: keyTime()},
+		Hash:    hashKey(text),
+	}
+}
+
+func newKeyId() string { return mintToken()[:16] }
 
 // apiKey is the part of a token that a key has. Only lastUsed moves; any
 // other change makes a new apiKey.
@@ -99,8 +114,12 @@ type keyStore struct {
 	techSpaceId string
 	// byHash is the copy: keyRecord.Hash → *apiToken.
 	byHash sync.Map
-	// mu lets one change at a time write its row and then the copy.
+	// mu lets one change at a time write its row and then the copy. It
+	// guards requests too.
 	mu sync.Mutex
+	// requests holds the tools' requests for a key (key_requests.go), oldest
+	// first.
+	requests []*keyRequest
 }
 
 // openKeys loads the keys kept in the account's database.
@@ -212,19 +231,20 @@ func (s *keyStore) byId(id string) *apiToken {
 }
 
 // create makes a key and returns its text, which is not kept.
-func (s *keyStore) create(ctx context.Context, info api.KeyInfo) (api.KeyCreateResponse, error) {
-	text := mintToken()
-	info.Id, info.CreatedAt = mintToken()[:16], keyTime()
+func (s *keyStore) create(ctx context.Context, name, app string, access api.KeyAccess) (api.KeyCreateResponse, error) {
+	text, rec := newKey(name, app)
+	rec.KeyAccess = access
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.save(ctx, keyRecord{KeyInfo: info, Hash: hashKey(text)}, nil); err != nil {
+	if err := s.save(ctx, rec, nil); err != nil {
 		return api.KeyCreateResponse{}, err
 	}
-	return api.KeyCreateResponse{Key: text, KeyInfo: info}, nil
+	return api.KeyCreateResponse{Key: text, KeyInfo: rec.KeyInfo}, nil
 }
 
 // replace gives a key another name and other access, and ends its open
-// streams: a client that still may opens them again.
+// streams: a client that still may opens them again. What a space was chosen
+// for is forgotten with the space.
 func (s *keyStore) replace(ctx context.Context, id, name string, access api.KeyAccess) (api.KeyInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -234,6 +254,12 @@ func (s *keyStore) replace(ctx context.Context, id, name string, access api.KeyA
 	}
 	rec := old.key.record()
 	rec.Name, rec.KeyAccess = name, access
+	rec.Wanted = maps.Clone(rec.Wanted)
+	for bundle, ids := range rec.Wanted {
+		rec.Wanted[bundle] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+			return !slices.ContainsFunc(access.Spaces, func(sp api.KeySpace) bool { return sp.SpaceId == id })
+		})
+	}
 	if err := s.save(ctx, rec, nil); err != nil {
 		return api.KeyInfo{}, err
 	}
@@ -255,7 +281,7 @@ func (s *keyStore) addSpace(ctx context.Context, id, spaceId string) error {
 	return s.save(ctx, rec, old)
 }
 
-// revoke removes a key and ends its open streams.
+// revoke removes a key and ends its open streams and its requests.
 func (s *keyStore) revoke(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -268,6 +294,7 @@ func (s *keyStore) revoke(ctx context.Context, id string) error {
 	}
 	s.byHash.Delete(old.key.Hash)
 	old.key.end()
+	s.requests = slices.DeleteFunc(s.requests, func(r *keyRequest) bool { return r.KeyId == id })
 	return nil
 }
 

@@ -7,7 +7,8 @@ the owner's credential says who may operate it.
 
 By default the token is optional: a call without one is served, but for
 the owner's operations of a managed server. With tokens required, every
-call but `GET /v1/health` needs a credential (§ Requiring tokens). Either way
+call needs a credential but `GET /v1/health` and the two with which a tool
+gets its key (§ Requiring tokens). Either way
 **a token that is sent is checked**: a wrong one is refused, never treated
 as no token.
 
@@ -15,7 +16,7 @@ as no token.
 
 | Credential | Sent as | Opens |
 |---|---|---|
-| none | — | while tokens are optional: everything, but for the owner's operations of a managed server; once they are required: `GET /v1/health` |
+| none | — | while tokens are optional: everything, but for the owner's operations of a managed server; once they are required: `GET /v1/health`, asking for a key and collecting it (§ Asking for a key) |
 | app token | `Authorization: Bearer <token>` | everything but the owner's operations |
 | key | `Authorization: Bearer <key>` | the spaces the user chose (§ Keys) |
 | server token, standalone server only | `Authorization: Bearer <token>` | everything |
@@ -41,6 +42,7 @@ required.
 |---|---|
 | create an app token | `POST /v1/tokens` |
 | list, create, change and revoke keys | `GET` / `POST /v1/keys`, `PUT` / `DELETE /v1/keys/:id` |
+| list the requests for a key, allow or deny one | `GET /v1/key-requests`, `PUT /v1/key-requests/:id` |
 | open, switch or sign out the account | `POST` / `DELETE /v1/auth` |
 | end a login that waits for its first sync | `DELETE /v1/auth/login` |
 | delete the account, or revert that | `POST` / `DELETE /v1/account/deletion` |
@@ -132,7 +134,8 @@ space neither reads nor changes another.**
 ```
 
 The reply is the only place `key` ever appears. The CLI form is `any key
-create`, `list`, `change` and `revoke` (`01-cli.md`).
+create`, `list`, `change` and `revoke` (`01-cli.md`). A tool can also ask
+for its key, and the user allows it (§ Asking for a key).
 
 | Field | |
 |---|---|
@@ -146,7 +149,8 @@ A key may start with no space at all and create its own. The tech space is
 never one of a key's spaces, with `allSpaces` neither.
 
 `PUT /v1/keys/:id` replaces the name and all the access. `GET /v1/keys/me`
-tells a tool what its own key opens, and an app token `{"fullAccess":
+tells a tool what its own key opens, with `wanted` when the tool has asked
+for spaces (§ The answer for each use), and an app token `{"fullAccess":
 true}`. `lastUsedAt` is saved every few minutes and when the account
 closes, so a crash can lose the last of it.
 
@@ -188,6 +192,160 @@ A tool tells two refusals apart:
 - `401 token.invalid`: an account is open and has no such key. The key was
   revoked, or it belongs to another account. The tool stops and asks the
   user for a new one.
+
+## Asking for a key
+
+A tool without a key asks for one and shows a short code. The user sees the
+request in the app or in the terminal, compares the code, picks the spaces
+and allows it. The tool then collects its key. Nothing is typed into the
+tool.
+
+### For the developer of a tool
+
+**1. Ask.** No token is needed. `app` is the slug of your tool, by the rule
+of `app` in § Keys, and stays the same forever. `spaces` names each use you
+have for a space, or is left out.
+
+```json
+// POST /v1/key-requests
+{ "app": "any-agents", "name": "Any Agents",
+  "spaces": [
+    { "bundle": "app:any-agents/private", "title": "Memories and sessions", "access": "write" },
+    { "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" } ] }
+// 201
+{ "id": "7d1c…", "secret": "e02b…", "code": "K7P4QX", "expiresAt": "2026-01-01T10:05:00Z" }
+```
+
+`bundle` is the id of the bundle that marks a space for this use:
+`app:<your slug>/<use>`, where you choose `<use>`, by the rule of `app` too.
+You install it yourself in step 5.
+
+**2. Show the code**, with both ways to answer: "Allow Any Agents in Any,
+code K7P4QX, or run `any key approve K7P4QX`".
+
+**3. Collect**, every second or two until `expiresAt`:
+
+```json
+// POST /v1/key-requests/7d1c…/collect
+{ "secret": "e02b…" }
+// 200, the user has not answered yet
+{ "status": "waiting" }
+// 200, the user has allowed it
+{ "status": "allowed", "key": "9c1e…",
+  "id": "1f0a…", "name": "Any Agents", "app": "any-agents",
+  "spaces": [ { "spaceId": "bafy…", "access": "write" } ],
+  "createdAt": "2026-01-01T10:01:30Z",
+  "wanted": [
+    { "bundle": "app:any-agents/private", "state": "approved",
+      "spaces": [ { "spaceId": "bafy…", "access": "write", "installed": false } ] },
+    { "bundle": "app:any-agents/team", "state": "not_approved", "spaces": [] } ] }
+```
+
+| Answer | What to do |
+|---|---|
+| `403 key_request.denied` | the user said no: stop, and do not ask again by yourself |
+| `404 key_request.not_found` | the request is over: its time is up, it was collected, the account was closed, or the key it was made with was revoked. Also for a wrong secret. Ask again if you have no key |
+| `401 auth.required` | no account is open any more, so the request is over too |
+
+**4. Keep the key** where only the user can read it, and send it as
+`Authorization: Bearer <key>`. The key comes once: a second collect is a
+`404`. What else it opens and how it ends is in § Keys.
+
+**5. Go through `wanted`** (§ The answer for each use) and install your
+bundle in each approved space with `access: "write"` and `installed: false`.
+That marks the space, also for the user's other devices and for its members.
+A space you only read you use as it is, without the bundle.
+
+```json
+// POST /v1/spaces/bafy…/bundles
+{ "id": "app:any-agents/private", "name": "Any Agents", "xKey": "any-agents-private", "hidden": true }
+```
+
+It installs nothing where the bundle is already.
+
+**To ask for more spaces later**, send the same request with your key in
+`Authorization`; `app` must be the app of the key. The user is asked again.
+The reply to the collect then has no `key`: the one you have goes on, with
+its streams. If the user picks a space that the key already has, the new
+access replaces the old; the rest of what the key opens stays. After a denial
+it is as it was. A key with full access has nothing to add: a request with
+it, or with an app token, asks for a new key like one without a token.
+
+`POST /v1/key-requests` also answers `401 auth.required` or `503
+auth.login_pending` while no account is open (try again later), `429
+key_request.too_many` while 5 requests wait for an answer, and `403
+request.from_web_page` to any call with an `Origin` header.
+
+### The answer for each use
+
+`wanted` has an entry for each `bundle` the tool has asked for with this key,
+sorted by the bundle's id. `GET /v1/keys/me` gives it too, as of now.
+
+| `state` | Meaning | What the tool does |
+|---|---|---|
+| `approved` | the listed spaces of the key serve this use | uses them. `access` is what the user gave, which may be less than was asked |
+| `not_approved` | the user chose no space for it | says so. It creates a space only when the user asks for that |
+| `none` | no space of the account carries the bundle | creates a space (`POST /v1/spaces`), which joins the key, and installs the bundle there |
+| `syncing` | this device does not know yet whether there is one | asks `GET /v1/keys/me` again later, and creates nothing |
+
+**The user's choice decides which spaces serve a use.** A space the user
+chose for one or more uses serves exactly those, whatever bundles it carries.
+A space chosen for none, because the tool created it or got it without a use,
+serves the uses whose bundle it carries. Taking a space away from the key
+(`PUT /v1/keys/:id`) also forgets what it was chosen for.
+
+A tool handles all four states. This server does not look for the bundle in
+spaces the key does not name, so it answers `approved` and `not_approved`
+only.
+
+### For the app that shows the request
+
+Both calls are the owner's (§ Owner's operations).
+
+```json
+// GET /v1/key-requests
+{ "requests": [
+  { "id": "7d1c…", "code": "K7P4QX", "app": "any-agents", "name": "Any Agents",
+    "spaces": [
+      { "bundle": "app:any-agents/private", "title": "Memories and sessions", "access": "write" },
+      { "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" } ],
+    "createdAt": "2026-01-01T10:00:00Z", "expiresAt": "2026-01-01T10:05:00Z" } ] }
+
+// PUT /v1/key-requests/7d1c… → 204
+{ "decision": "allow",
+  "spaces": [ { "spaceId": "bafy…", "access": "write", "bundles": ["app:any-agents/private"] } ] }
+// or
+{ "decision": "deny" }
+```
+
+- The list has the requests that wait for an answer, oldest first. Subscribe
+  to `key_request.created` first (`21-events.md`), then read the list after
+  every `ready` and on each event: the bus replays nothing. The event is on
+  this device's bus, carries nothing, and any app with full access can send
+  one: only the list tells what is asked.
+- `keyId` is there when a tool asks for more spaces for the key it has.
+  `GET /v1/keys` has that key and what it opens now.
+- **`name`, `app` and `title` are the tool's own words**, and nobody has
+  verified them. Show the name with the slug, and the code to compare. They
+  are plain text without control characters: at most 100 characters each,
+  and at most 10 uses.
+- **Only the answer counts**, not what was asked. `spaces` and `allSpaces`
+  are as in § Keys, and `bundles` says which of the uses a space is for:
+  none, one or several, in one entry per space. A use that no entry names is
+  `not_approved`, with `allSpaces` too: that opens every space and chooses
+  none.
+- An answer without any space is fine. The key then opens the spaces the tool
+  creates with it.
+- For a key that exists, an entry replaces its access to that space and
+  `allSpaces` its access to all; the rest of what the key opens stays.
+- A space must be an active one of the account: `404 space.not_found` for a
+  deleted one too.
+- `404 key_request.not_found`: the request is over or was answered elsewhere.
+  Close the window.
+
+A request ends 5 minutes after it was made, answered or not, when the
+account closes, and when the key it was made with is revoked. Nothing of it is stored. The key is made when the tool
+collects it, so an allowed request that nobody collects leaves none.
 
 ## The server token
 
@@ -237,7 +395,8 @@ or the `requireTokens` argument of `Mobile.startWithTokens` and
 on:
 
 - **A call without a token answers `401 token.invalid`**, on every route
-  but `GET /v1/health`, those outside `/v1` included: `/debug/pprof/*`
+  but `GET /v1/health`, `POST /v1/key-requests` and `POST
+  /v1/key-requests/:id/collect`, those outside `/v1` included: `/debug/pprof/*`
   takes a token. The owner's operations of a managed server take the
   control token instead (`403 control.forbidden`).
 - **`/ui` is not served.** A page loaded by address cannot send a header.
@@ -284,6 +443,7 @@ CORS preflights carry no credentials and are answered before the check;
 | `403 control.forbidden` | managed: the control token is missing or wrong |
 | `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know |
 | `403 request.foreign_host` | tokens are required and `Host` names another machine |
+| `403 request.from_web_page` | a request for a key with an `Origin` header |
 
 ## What it does not do
 

@@ -311,6 +311,24 @@ components:
           type: array
           uniqueItems: false
       type: object
+    api.ApprovedSpace:
+      properties:
+        access:
+          enum:
+          - read
+          - write
+          type: string
+        installed:
+          description: |-
+            Installed reports whether the space carries the bundle on this device.
+            When it does not, the tool installs it (POST /v1/spaces/:id/bundles).
+          type: boolean
+        spaceId:
+          type: string
+      required:
+      - access
+      - spaceId
+      type: object
     api.AuthAccount:
       properties:
         default:
@@ -1042,6 +1060,27 @@ components:
           - active
           - deletion_pending
           type: string
+      type: object
+    api.ChosenSpace:
+      properties:
+        access:
+          enum:
+          - read
+          - write
+          type: string
+        bundles:
+          description: |-
+            Bundles names the uses the space is for, by the `bundle` of the
+            request.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        spaceId:
+          type: string
+      required:
+      - access
+      - spaceId
       type: object
     api.CollectionInfo:
       properties:
@@ -1988,6 +2027,63 @@ components:
       required:
       - name
       type: object
+    api.KeyCollectRequest:
+      properties:
+        secret:
+          type: string
+      required:
+      - secret
+      type: object
+    api.KeyCollectResponse:
+      properties:
+        allSpaces:
+          description: AllSpaces gives the key every space of the account, also a
+            future one.
+          enum:
+          - read
+          - write
+          type: string
+        app:
+          type: string
+        createdAt:
+          type: string
+        fullAccess:
+          description: |-
+            FullAccess opens what an app token opens: everything but the owner's
+            operations. Excludes the other two.
+          type: boolean
+        id:
+          type: string
+        key:
+          description: |-
+            Key is the new key, in this reply only. Absent when the request was
+            made with a key: that one goes on, with more spaces.
+          type: string
+        lastUsedAt:
+          description: LastUsedAt is absent on a key that was never used.
+          type: string
+        name:
+          type: string
+        spaces:
+          description: Spaces gives it single spaces. An entry wins over AllSpaces.
+          items:
+            $ref: '#/components/schemas/api.KeySpace'
+          type: array
+          uniqueItems: false
+        status:
+          enum:
+          - waiting
+          - allowed
+          type: string
+        wanted:
+          description: |-
+            Wanted has an entry for each bundle the tool ever asked a space for
+            with this key.
+          items:
+            $ref: '#/components/schemas/api.WantedAnswer'
+          type: array
+          uniqueItems: false
+      type: object
     api.KeyCreateRequest:
       properties:
         allSpaces:
@@ -2090,6 +2186,141 @@ components:
         keys:
           items:
             $ref: '#/components/schemas/api.KeyInfo'
+          type: array
+          uniqueItems: false
+      type: object
+    api.KeyMeResponse:
+      properties:
+        allSpaces:
+          description: AllSpaces gives the key every space of the account, also a
+            future one.
+          enum:
+          - read
+          - write
+          type: string
+        app:
+          type: string
+        createdAt:
+          type: string
+        fullAccess:
+          description: |-
+            FullAccess opens what an app token opens: everything but the owner's
+            operations. Excludes the other two.
+          type: boolean
+        id:
+          type: string
+        lastUsedAt:
+          description: LastUsedAt is absent on a key that was never used.
+          type: string
+        name:
+          type: string
+        spaces:
+          description: Spaces gives it single spaces. An entry wins over AllSpaces.
+          items:
+            $ref: '#/components/schemas/api.KeySpace'
+          type: array
+          uniqueItems: false
+        wanted:
+          description: |-
+            Wanted has an entry for each bundle the tool ever asked a space for
+            with this key.
+          items:
+            $ref: '#/components/schemas/api.WantedAnswer'
+          type: array
+          uniqueItems: false
+      type: object
+    api.KeyRequest:
+      properties:
+        app:
+          type: string
+        code:
+          type: string
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        id:
+          type: string
+        keyId:
+          description: KeyId is set when a tool asks for more spaces for the key it
+            has.
+          type: string
+        name:
+          type: string
+        spaces:
+          items:
+            $ref: '#/components/schemas/api.WantedSpace'
+          type: array
+          uniqueItems: false
+      type: object
+    api.KeyRequestAnswer:
+      properties:
+        allSpaces:
+          description: AllSpaces gives the key every space of the account, also a
+            future one.
+          enum:
+          - read
+          - write
+          type: string
+        decision:
+          enum:
+          - allow
+          - deny
+          type: string
+        spaces:
+          description: Spaces gives it single spaces. An entry wins over AllSpaces.
+          items:
+            $ref: '#/components/schemas/api.ChosenSpace'
+          type: array
+          uniqueItems: false
+      required:
+      - decision
+      type: object
+    api.KeyRequestCreate:
+      properties:
+        app:
+          description: |-
+            App is the slug of the tool, by the rule of KeyCreateRequest.App. With
+            a key it is the app of that key.
+          type: string
+        name:
+          description: |-
+            Name is what the user sees: at most 100 characters, without control
+            characters and line breaks. Nothing verifies it.
+          type: string
+        spaces:
+          description: |-
+            Spaces is what the tool needs a space for, at most 10. A tool that
+            needs none leaves it out.
+          items:
+            $ref: '#/components/schemas/api.WantedSpace'
+          type: array
+          uniqueItems: false
+      required:
+      - app
+      - name
+      type: object
+    api.KeyRequestCreated:
+      properties:
+        code:
+          description: |-
+            Code is for the user to compare with the one the app or the terminal
+            shows. It opens nothing.
+          type: string
+        expiresAt:
+          description: ExpiresAt is when the request ends, answered or not.
+          type: string
+        id:
+          type: string
+        secret:
+          description: Secret collects the answer (POST /v1/key-requests/:id/collect).
+          type: string
+      type: object
+    api.KeyRequestListResponse:
+      properties:
+        requests:
+          items:
+            $ref: '#/components/schemas/api.KeyRequest'
           type: array
           uniqueItems: false
       type: object
@@ -4140,6 +4371,46 @@ components:
         updated:
           type: integer
       type: object
+    api.WantedAnswer:
+      properties:
+        bundle:
+          type: string
+        spaces:
+          description: Spaces is empty unless the state is approved.
+          items:
+            $ref: '#/components/schemas/api.ApprovedSpace'
+          type: array
+          uniqueItems: false
+        state:
+          enum:
+          - approved
+          - not_approved
+          - none
+          - syncing
+          type: string
+      type: object
+    api.WantedSpace:
+      properties:
+        access:
+          enum:
+          - read
+          - write
+          type: string
+        bundle:
+          description: |-
+            Bundle is the id of the bundle that marks a space for this use:
+            app:<app>/<use>, such as app:any-agents/team. The use is written by the
+            rule of an app.
+          type: string
+        title:
+          description: Title tells the user what the space is for, by the rule of
+            Name.
+          type: string
+      required:
+      - access
+      - bundle
+      - title
+      type: object
 externalDocs:
   description: ""
   url: ""
@@ -5525,6 +5796,200 @@ paths:
       summary: Subscribe to identities directory changes (SSE)
       tags:
       - identities
+  /key-requests:
+    get:
+      description: Oldest first. `name`, `app` and `title` are the tool's own words,
+        not verified.
+      parameters:
+      - description: 'managed servers: the control token'
+        in: header
+        name: X-Any-Control-Token
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.KeyRequestListResponse'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
+      summary: List the requests for a key that wait for an answer
+      tags:
+      - keys
+    post:
+      description: Needs no token. The user sees the request with its code, chooses
+        the spaces and allows or denies it; the tool collects the answer with the
+        secret. Sent with a limited key, it asks for more spaces for that key. The
+        request ends after 5 minutes, and when the account closes. Unknown fields
+        are ignored.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.KeyRequestCreate'
+              description: Who asks, and what it needs a space for
+              summary: body
+        description: Who asks, and what it needs a space for
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.KeyRequestCreated'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: auth.required — no account is open; token.invalid — the key
+            sent has ended
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: request.from_web_page — the call has an Origin header; token.forbidden
+            — the key sent is of another app
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: key_request.too_many — 5 requests wait for an answer
+      summary: Ask the user for a key
+      tags:
+      - keys
+  /key-requests/{id}:
+    put:
+      description: The key opens what the answer names, not what the tool asked for;
+        without spaces, only those the tool creates. A request is answered once.
+      parameters:
+      - description: 'managed servers: the control token'
+        in: header
+        name: X-Any-Control-Token
+        schema:
+          type: string
+      - description: Request id
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.KeyRequestAnswer'
+              description: The decision, and the spaces
+              summary: body
+        description: The decision, and the spaces
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: key_request.not_found — it has ended or has its answer; space.not_found
+      summary: Allow or deny a request for a key
+      tags:
+      - keys
+  /key-requests/{id}/collect:
+    post:
+      description: 'Needs no token but the secret of the request. While the user has
+        not answered, the reply is `waiting` alone. Once allowed, it has the key,
+        once: the request is over then.'
+      parameters:
+      - description: Request id
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.KeyCollectRequest'
+              description: The secret of the request
+              summary: body
+        description: The secret of the request
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.KeyCollectResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: key_request.denied
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: key_request.not_found — it has ended or was collected, or the
+            secret is wrong
+      summary: Collect the answer to a request for a key
+      tags:
+      - keys
   /keys:
     get:
       parameters:
@@ -5604,8 +6069,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
-          description: space.not_found — the account has no such space; the tech space
-            is none either
+          description: space.not_found — no active space of the account; the tech
+            space is none either
       summary: Create a key for an outside tool
       tags:
       - keys
@@ -5710,14 +6175,15 @@ paths:
       - keys
   /keys/me:
     get:
-      description: A key is described as in the list. An app token, and the token
-        of the server itself, answer `fullAccess` alone.
+      description: 'A key is described as in the list, with `wanted`: what became
+        of each space the tool has asked for (`POST /v1/key-requests`). An app token,
+        and the token of the server itself, answer `fullAccess` alone.'
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/api.KeyInfo'
+                $ref: '#/components/schemas/api.KeyMeResponse'
           description: OK
         "401":
           content:

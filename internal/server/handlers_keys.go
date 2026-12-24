@@ -23,7 +23,8 @@ func registerKeyRoutes(g *echo.Group, d *deps) {
 	g.DELETE("/keys/:id", d.keyRevoke)
 }
 
-// appSlugRe is the shape of KeyCreateRequest.App.
+// appSlugRe is the shape of KeyCreateRequest.App, and of the use in the
+// bundle ids of an app.
 var appSlugRe = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
 // ownApps are the slugs of the apps that call with an app token, not a key.
@@ -50,10 +51,10 @@ func (d *deps) keyList(c echo.Context) error {
 // keyMe handles GET /v1/keys/me.
 //
 //	@Summary		What the token of this call allows
-//	@Description	A key is described as in the list. An app token, and the token of the server itself, answer `fullAccess` alone.
+//	@Description	A key is described as in the list, with `wanted`: what became of each space the tool has asked for (`POST /v1/key-requests`). An app token, and the token of the server itself, answer `fullAccess` alone.
 //	@Tags			keys
 //	@Produce		json
-//	@Success		200	{object}	api.KeyInfo
+//	@Success		200	{object}	api.KeyMeResponse
 //	@Failure		401	{object}	api.ErrorEnvelope	"token.invalid — also for a call without a token to a server that requires none"
 //	@Router			/keys/me [get]
 func (d *deps) keyMe(c echo.Context) error {
@@ -64,7 +65,7 @@ func (d *deps) keyMe(c echo.Context) error {
 	case tok.key == nil:
 		return c.JSON(http.StatusOK, api.KeyInfo{KeyAccess: api.KeyAccess{FullAccess: true}})
 	}
-	return c.JSON(http.StatusOK, tok.key.record().KeyInfo)
+	return c.JSON(http.StatusOK, d.keyAnswer(c.Request().Context(), tok.key.record()))
 }
 
 // keyCreate handles POST /v1/keys. No @Accept, as on childRemoveMembers.
@@ -79,25 +80,22 @@ func (d *deps) keyMe(c echo.Context) error {
 //	@Failure		400					{object}	api.ErrorEnvelope
 //	@Failure		401					{object}	api.ErrorEnvelope
 //	@Failure		403					{object}	api.ErrorEnvelope
-//	@Failure		404					{object}	api.ErrorEnvelope	"space.not_found — the account has no such space; the tech space is none either"
+//	@Failure		404					{object}	api.ErrorEnvelope	"space.not_found — no active space of the account; the tech space is none either"
 //	@Router			/keys [post]
 func (d *deps) keyCreate(c echo.Context) error {
 	req, ok := bindBodyStrict[api.KeyCreateRequest](c, "")
 	if !ok {
 		return nil
 	}
-	if req.App != "" && !appSlugRe.MatchString(req.App) {
-		return writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"app must be lowercase letters, digits and \"-\", at most 64 characters", map[string]any{"field": "app"})
-	}
-	if slices.Contains(ownApps, req.App) {
-		return writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"this app is one of Any's own and gets no key", map[string]any{"field": "app"})
+	if req.App != "" {
+		if errResp, done := checkApp(c, req.App); done {
+			return errResp
+		}
 	}
 	if errResp, done := d.checkKeyBody(c, req.Name, req.KeyAccess); done {
 		return errResp
 	}
-	out, err := d.keys.Load().create(c.Request().Context(), api.KeyInfo{Name: req.Name, App: req.App, KeyAccess: req.KeyAccess})
+	out, err := d.keys.Load().create(c.Request().Context(), req.Name, req.App, req.KeyAccess)
 	if err != nil {
 		return sdkOpError(c, err, nil)
 	}
@@ -165,21 +163,41 @@ func keyError(c echo.Context, err error, id string) error {
 	return sdkOpError(c, err, nil)
 }
 
-// checkKeyBody refuses a key without a name, and access that is unclear or
-// names a space the account does not have. The tech space is not in its list.
-func (d *deps) checkKeyBody(c echo.Context, name string, access api.KeyAccess) (error, bool) {
-	invalid := func(field, message string) (error, bool) {
-		return writeError(c, http.StatusBadRequest, "request.invalid_field", message, map[string]any{"field": field}), true
+func invalidField(c echo.Context, field, message string) (error, bool) {
+	return writeError(c, http.StatusBadRequest, "request.invalid_field", message, map[string]any{"field": field}), true
+}
+
+// checkApp refuses what is no slug, and the slugs of Any's own apps.
+func checkApp(c echo.Context, app string) (error, bool) {
+	if !appSlugRe.MatchString(app) {
+		return invalidField(c, "app", "app must be lowercase letters, digits and \"-\", at most 64 characters")
 	}
+	if slices.Contains(ownApps, app) {
+		return invalidField(c, "app", "this app is one of Any's own and gets no key")
+	}
+	return nil, false
+}
+
+// checkKeyBody refuses a key without a name, and access that checkKeyAccess
+// refuses.
+func (d *deps) checkKeyBody(c echo.Context, name string, access api.KeyAccess) (error, bool) {
 	if strings.TrimSpace(name) == "" {
 		return writeError(c, http.StatusBadRequest, "request.missing_field", "name required", nil), true
 	}
+	return d.checkKeyAccess(c, access)
+}
+
+// keyLevels are the values of an access.
+var keyLevels = []string{api.KeyAccessRead, api.KeyAccessWrite}
+
+// checkKeyAccess refuses access that is unclear or names what is no active
+// space of the account. The tech space is not in its list.
+func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (error, bool) {
 	if access.FullAccess && (access.AllSpaces != "" || len(access.Spaces) > 0) {
-		return invalid("fullAccess", "fullAccess stands alone, without allSpaces and spaces")
+		return invalidField(c, "fullAccess", "fullAccess stands alone, without allSpaces and spaces")
 	}
-	levels := []string{api.KeyAccessRead, api.KeyAccessWrite}
-	if access.AllSpaces != "" && !slices.Contains(levels, access.AllSpaces) {
-		return invalid("allSpaces", `allSpaces must be "read" or "write"`)
+	if access.AllSpaces != "" && !slices.Contains(keyLevels, access.AllSpaces) {
+		return invalidField(c, "allSpaces", `allSpaces must be "read" or "write"`)
 	}
 	infos, err := d.sdk.Spaces().List(c.Request().Context())
 	if err != nil {
@@ -187,13 +205,13 @@ func (d *deps) checkKeyBody(c echo.Context, name string, access api.KeyAccess) (
 	}
 	for i, sp := range access.Spaces {
 		field := fmt.Sprintf("spaces[%d]", i)
-		if !slices.Contains(levels, sp.Access) {
-			return invalid(field+".access", `access must be "read" or "write"`)
+		if !slices.Contains(keyLevels, sp.Access) {
+			return invalidField(c, field+".access", `access must be "read" or "write"`)
 		}
 		if slices.ContainsFunc(access.Spaces[:i], func(other api.KeySpace) bool { return other.SpaceId == sp.SpaceId }) {
-			return invalid(field+".spaceId", "the space is named twice")
+			return invalidField(c, field+".spaceId", "the space is named twice")
 		}
-		if !slices.ContainsFunc(infos, func(info space.SpaceInfo) bool { return info.Id == sp.SpaceId }) {
+		if !slices.ContainsFunc(infos, func(info space.SpaceInfo) bool { return info.Id == sp.SpaceId && info.Status == space.StatusActive }) {
 			return writeError(c, http.StatusNotFound, "space.not_found", "the account has no such space",
 				map[string]any{"spaceId": sp.SpaceId, "field": field + ".spaceId"}), true
 		}

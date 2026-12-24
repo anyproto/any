@@ -53,6 +53,7 @@ var strictBodySchemas = []string{
 	"api.TokenRequest",
 	"api.KeyCreateRequest",
 	"api.KeyChangeRequest",
+	"api.KeyRequestAnswer",
 	"api.ACLAcceptRequest",
 	"api.ACLAddRequest",
 	"api.ACLChangePermissionsRequest",

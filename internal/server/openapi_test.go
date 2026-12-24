@@ -95,6 +95,8 @@ func TestOpenAPI_RequiredBodies(t *testing.T) {
 		"/children/{childId}/acl/ownership": {"api.ACLOwnershipRequest", []string{"newOwner", "oldOwnerPerm"}},
 		"/tokens":                           {"api.TokenRequest", []string{"name"}},
 		"/keys":                             {"api.KeyCreateRequest", []string{"name"}},
+		"/key-requests":                     {"api.KeyRequestCreate", []string{"app", "name"}},
+		"/key-requests/{id}/collect":        {"api.KeyCollectRequest", []string{"secret"}},
 	} {
 		var op struct {
 			RequestBody struct {
