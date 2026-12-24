@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"time"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
@@ -189,10 +188,9 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	defer func() { _ = ln.Close() }()
 	e.Listener = ln
 	boundAddr := ln.Addr().String()
-	tokenFile := config.ServerTokenPath(root, ln.Addr().(*net.TCPAddr).AddrPort())
 	if !cfg.Managed() {
-		if err := deps.writeServerToken(tokenFile); err != nil {
-			_ = ln.Close()
+		path := config.ServerTokenPath(root, ln.Addr().(*net.TCPAddr).AddrPort())
+		if err := deps.writeServerToken(path); err != nil {
 			return fmt.Errorf("server token file: %w", err)
 		}
 	}
@@ -233,11 +231,11 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	case <-shutdown:
 		lg.Info("shutdown: POST /v1/shutdown")
 	case err := <-serveErr:
-		_ = os.Remove(tokenFile)
+		deps.removeServerToken()
 		return fmt.Errorf("listen: %w", err)
 	}
 	// While the address in its name is still this server's.
-	_ = os.Remove(tokenFile)
+	deps.removeServerToken()
 
 	// Tear the engine down first so streaming handlers write their
 	// final `closed` frame and every in-flight request drains before

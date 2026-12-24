@@ -1455,7 +1455,8 @@ engine.
   to foreground (or on a silent push wake), hold outgoing HTTP requests
   until `SetDeviceState` returns. That guarantees requests hit the live
   loopback address after any listener replacement and run on a flushed
-  SDK connection pool.
+  SDK connection pool. A request sent before can reach another program
+  that has taken the port, and gives it your token.
 - **Reopen streams when `listenerGeneration` or `address` changes.**
   Record `address` and `listenerGeneration` from `Start` (`1`
   initially) and compare them against each `SetDeviceState` result.

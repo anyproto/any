@@ -3,14 +3,17 @@ package server
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,7 +23,7 @@ import (
 
 // runServer runs a whole server that requires tokens, offline, and returns
 // its address. stop ends it and waits; the test's end does so too.
-func runServer(t *testing.T, root, addr, mode string) (bound string, stop func()) {
+func runServer(t *testing.T, root, addr, mode string, opts ...func(*RunOptions)) (bound string, stop func()) {
 	t.Helper()
 	cfg := config.Defaults()
 	cfg.DataDir, cfg.Listen.Addr, cfg.Mode = root, addr, mode
@@ -29,8 +32,12 @@ func runServer(t *testing.T, root, addr, mode string) (bound string, stop func()
 	cfg.Auth.RequireTokens = true
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, done := make(chan string, 1), make(chan error, 1)
+	run := RunOptions{Ready: func(addr string) { ready <- addr }}
+	for _, opt := range opts {
+		opt(&run)
+	}
 	go func() {
-		done <- RunWith(ctx, cfg, RunOptions{Ready: func(addr string) { ready <- addr }})
+		done <- RunWith(ctx, cfg, run)
 		close(done)
 	}()
 	stop = func() {
@@ -103,6 +110,42 @@ func TestServerToken_Restart(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	status, _ = callServer(t, http.MethodGet, addr, "/v1/auth", old)
 	assert.Equal(t, http.StatusUnauthorized, status, "the token before")
+}
+
+// TestServerToken_ReplacedListener: a server that moves to another port keeps
+// its token, in the file of its new address, and takes that file away.
+func TestServerToken_ReplacedListener(t *testing.T) {
+	root := t.TempDir()
+	var first *killableListener
+	var ctl *Control
+	addr, stop := runServer(t, root, "127.0.0.1:0", config.ModeStandalone, func(o *RunOptions) {
+		o.Control = func(c *Control) { ctl = c }
+		o.Listen = func(network, addr string) (net.Listener, error) {
+			if first != nil && addr == first.Addr().String() {
+				return nil, syscall.EADDRINUSE // another program has the port
+			}
+			ln, err := net.Listen(network, addr)
+			if err != nil || first != nil {
+				return ln, err
+			}
+			first = newKillableListener(ln)
+			return first, nil
+		}
+	})
+	token, old := ReadServerToken(root, addr)
+	require.NotEmpty(t, token)
+
+	first.killParked()
+	next, _, err := ctl.SetDeviceState(anysyncsdk.DeviceForeground, 0)
+	require.NoError(t, err)
+	moved, file := ReadServerToken(root, next)
+	assert.Equal(t, token, moved)
+	assert.NoFileExists(t, old)
+	status, body := callServer(t, http.MethodGet, next, "/v1/auth", token)
+	assert.Equal(t, http.StatusOK, status, body)
+
+	stop()
+	assert.NoFileExists(t, file)
 }
 
 // TestServerToken_Managed: a managed server leaves no token.

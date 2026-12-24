@@ -120,7 +120,9 @@ The CLI reads the file when there is one and sends the token, so `any
 - **One file per address.** Two servers can share a data root with
   different accounts. The name carries the address the server is bound to,
   so a client reads the token of the very server it is about to call. In
-  an IPv6 address `:` is written `_`.
+  an IPv6 address `:` is written `_`. When an embedded server moves to
+  another port (`02-server.md` § Embedded listener and device state), it
+  keeps its token and renames the file.
 - **Written before the first request is served**, with or without an
   account, over a file that is there.
 - **Only the user can read it**, like `wallet.key`: mode 0600 on Linux and
