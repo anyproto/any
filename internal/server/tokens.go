@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/netip"
@@ -124,8 +125,7 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 			tok, sent = d.fileLinkToken(c)
 		}
 		if sent && tok == nil {
-			// It may be a key: a tool tries again on this, and gives up on
-			// token.invalid.
+			// It may be a key: its tool tries again on this.
 			if !keys.open() {
 				return writeError(c, http.StatusUnauthorized, "auth.required",
 					"no account is open, so the token cannot be checked", nil)
@@ -136,8 +136,10 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 		switch {
 		case access.rule == accessPublic:
 		case access.rule == accessControl && d.cfg.Managed():
-			if !d.requireControl(c) {
-				return nil
+			control := c.Request().Header.Get(api.ControlTokenHeader)
+			if d.controlToken == "" || subtle.ConstantTimeCompare([]byte(control), []byte(d.controlToken)) != 1 {
+				return writeError(c, http.StatusForbidden, "control.forbidden",
+					"managed server: this operation requires the control token ("+api.ControlTokenHeader+")", nil)
 			}
 		case tok == nil && d.cfg.Auth.RequireTokens:
 			return writeError(c, http.StatusUnauthorized, "token.invalid",
