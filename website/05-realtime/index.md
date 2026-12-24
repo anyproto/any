@@ -35,7 +35,7 @@ The callback streams (sync status, members, identities, file status) never drop 
 
 All reasons mean the same thing for the client: the stream is over — open a fresh request. There is no replay and no resume cursor; the new snapshot already reflects current state, which is cheaper than shipping the gap. A broken connection can end a stream with no `closed` frame at all — an account switch can swallow the final `deauthorized` — so re-read `GET /v1/auth` before every reconnect and stop if it is not the account the view belongs to.
 
-A tool with a limited [key](../operations/security-model.html#keys-for-outside-tools) can't call `GET /v1/auth`. It reads `GET /v1/keys/me` instead: `200` lists the spaces it still has, `401 auth.required` means no account is open, so wait and ask again, and `401 token.invalid` means the key has ended, so stop.
+A tool with a limited [key](../operations/security-model.html#keys-for-outside-tools) can't call `GET /v1/auth`. It reads `GET /v1/keys/me` instead: `200` lists the spaces it still has, `401 auth.required` means no account is open, so wait and ask again, and `401 token.invalid` means the key was revoked or another account is open, so keep the key, stop, and tell the user.
 
 ```
 client                          any (127.0.0.1:2046)
@@ -55,7 +55,7 @@ client                          any (127.0.0.1:2046)
 
 ## Why SSE and not WebSocket
 
-The server pushes; the client never sends control frames into an open subscription. SSE is plain HTTP/1.1 — it works through any proxy, is debuggable with `curl -N`, and needs no upgrade handshake. The one wrinkle is that windowed subscribes are `POST` (the filter body does not fit a query string), so the browser's `EventSource` does not apply to them; clients use `fetch` with a streaming body and parse frames themselves. See [Subscribe](subscribe.html) for a complete example.
+The server pushes; the client never sends control frames into an open subscription. SSE is plain HTTP/1.1 — it works through any proxy, is debuggable with `curl -N`, and needs no upgrade handshake. The browser's `EventSource` does not fit: windowed subscribes are `POST` (the filter body does not fit a query string), and it can't send a token. Clients use `fetch` with a streaming body and parse frames themselves. See [Subscribe](subscribe.html) for a complete example.
 
 ## Budget your live surface
 

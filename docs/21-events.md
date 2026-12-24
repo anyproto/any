@@ -179,10 +179,11 @@ Network-scope subscriptions have extra rules:
 `data.spaceId` is the **target** space to open — independent of the
 envelope's `spaceId` (which is scope routing and absent on device scope) —
 so one subscription drives navigation anywhere. `source` is a free-form
-publisher hint, UI display only. A UI window mounts one
-`EventSource('/v1/events/subscribe?scope=device&type=ui.*')` and dispatches
-`event` frames into navigation; unknown `ui.*` types are ignored. The
-server does not validate `ui.*` payloads.
+publisher hint, UI display only. A UI window opens one
+`GET /v1/events/subscribe?scope=device&type=ui.*` with a streaming `fetch`
+(an `EventSource` can't send a token) and dispatches `event` frames into
+navigation; unknown `ui.*` types are ignored. The server does not validate
+`ui.*` payloads.
 
 ### `process.*` — the process helper (doc 22)
 

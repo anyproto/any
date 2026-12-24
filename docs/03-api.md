@@ -210,43 +210,9 @@ header (`403 control.forbidden` without), a standalone server answers
 or a signal. Outside the auth guard, so an unauthorized managed server
 is still stoppable.
 
-`POST /v1/tokens` takes `{name, tiedToAccount?}` and answers `201
-{token}`, the only reply that ever has the token. It is the owner's
-operation (`403 control.forbidden` on a managed server without the control
-token, `403 token.forbidden` for an app token) and works before an account
-is open, except that a tied token needs one: `401 auth.required`, or `503
-auth.login_pending` while a login waits. Contract: `32-local-auth.md`.
-
-`POST /v1/keys` takes `{name, app?, spaces?: [{spaceId, access}],
-allSpaces?, fullAccess?}`, where `access` and `allSpaces` are `read` or
-`write`, and answers `201 {key, …}` with the key's record; no other reply
-has `key`. The record, which `GET /v1/keys` lists as `{keys: [...]}`, is the
-request plus `id`, `createdAt` and `lastUsedAt` (absent until the first
-use). `PUT /v1/keys/:id` takes the same body without `app` and answers the
-new record; `DELETE` answers `204`. All need an open account. Errors: `400
-request.invalid_field` for a bad `app` slug, an access other than the two, a
-space named twice, or `fullAccess` beside another; `404 space.not_found`
-for what is no active space of the account, the tech space included; `404
-key.not_found`. `GET /v1/keys/me` answers a key its record, with `wanted`
-when its tool has asked for spaces, and an app token `{fullAccess: true}`;
-without a token it is `401 token.invalid`. What a key opens:
-`32-local-auth.md` § Keys.
-
-`POST /v1/key-requests` takes `{app, name, spaces?: [{bundle, title,
-access}]}`, ignores fields it does not know, and answers `201 {id, secret,
-code, expiresAt}`. Errors: `400 request.invalid_field`, `403
-request.from_web_page` with an `Origin` header, `403 token.forbidden` with a
-key of another app, `429 key_request.too_many`. `POST …/collect` takes
-`{secret}` and answers `{status: "waiting"}`, or `{status: "allowed", key?,
-…}` with the key's record and `wanted`, once; `403 key_request.denied`, `404
-key_request.not_found`. `GET /v1/key-requests` lists `{requests: [{id, code,
-app, name, keyId?, spaces, createdAt, expiresAt}], spaces: [{spaceId, name,
-shared, bundles}], syncing}`: a request's `spaces` is what the tool wants, the
-other one the spaces to choose from. `PUT` takes `{decision:
-"allow" | "deny", spaces?: [{spaceId, access, bundles?}], allSpaces?}` and
-answers `204`; `404 key_request.not_found` for a request that has ended or
-has its answer, `404 space.not_found`. All need an open account. The whole
-flow with an example: `32-local-auth.md` § Asking for a key.
+The bodies, replies and errors of `/v1/tokens`, `/v1/keys` and
+`/v1/key-requests`: `32-local-auth.md` § App tokens, § Keys and § Asking for a
+key.
 
 `/v1/openapi.json` serves the **OpenAPI 3.1** document generated from
 the handler annotations and the `internal/api` request structs — the

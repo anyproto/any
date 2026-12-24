@@ -42,8 +42,8 @@ Every error response — regardless of status code — has the same body:
 Two 401s of the server itself, and a client must tell them apart:
 `auth.required` — no account is booted yet (`03-api.md` § Auth), so a
 token the server does not know cannot be checked either, and
-`token.invalid` — the caller needs another token, which says nothing
-about the account (`32-local-auth.md`). 403 covers what a valid caller may not
+`token.invalid` — the call has no valid token, which is no reason for a
+sign-in screen (`32-local-auth.md`). 403 covers what a valid caller may not
 do: the token rules (`token.forbidden`, `request.foreign_host`),
 permission rules
 (`chat.not_author`, `acl.forbidden`, `space.read_only`,

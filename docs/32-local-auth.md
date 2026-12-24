@@ -212,9 +212,10 @@ space neither reads nor changes another.**
   "spaces": [ … ], "createdAt": "2026-01-01T10:00:00Z" }
 ```
 
-The reply is the only place `key` ever appears. The CLI form is `any key
-create`, `list`, `change` and `revoke` (`01-cli.md`). A tool can also ask
-for its key, and the user allows it (§ Asking for a key).
+The reply is the only place `key` ever appears; the rest of it is the key's
+record. The CLI form is `any key create`, `list`, `change` and `revoke`
+(`01-cli.md`). A tool can also ask for its key, and the user allows it
+(§ Asking for a key).
 
 | Field | |
 |---|---|
@@ -227,11 +228,23 @@ for its key, and the user allows it (§ Asking for a key).
 A key may start with no space at all and create its own. The tech space is
 never one of a key's spaces, with `allSpaces` neither.
 
-`PUT /v1/keys/:id` replaces the name and all the access. `GET /v1/keys/me`
-tells a tool what its own key opens, with `wanted` when the tool has asked
-for spaces (§ The answer for each use), and an app token `{"fullAccess":
-true}`. `lastUsedAt` is saved every few minutes and when the account
-closes, so a crash can lose the last of it.
+`GET /v1/keys` answers `{"keys": [...]}` with the records. `PUT
+/v1/keys/:id` takes the body of the create without `app`, replaces the name
+and all the access, and answers the new record. `DELETE /v1/keys/:id` revokes
+the key: `204`. `GET /v1/keys/me` tells a tool what its own key opens, with
+`wanted` when the tool has asked for spaces (§ The answer for each use), and
+an app token `{"fullAccess": true}`; without a token it is `401
+token.invalid`. `lastUsedAt` is absent until the first use; it is saved every
+few minutes and when the account closes, so a crash can lose the last of it.
+
+| Error | When |
+|---|---|
+| `400 request.invalid_field` | a bad `app`, an access other than the two, a space named twice, `fullAccess` beside another |
+| `404 space.not_found` | `spaces` names what is no active space of the account, or the tech space |
+| `404 key.not_found` | the account has no such key |
+
+A space that is deleted stays in the `spaces` of a key. Leave it out of the
+next `PUT`, which refuses it like any other that is not active.
 
 ### What a key without full access opens
 
@@ -273,8 +286,14 @@ A tool tells two refusals apart:
   or before a sign-in, so the server cannot check the key. The tool keeps
   its key and tries again later.
 - `401 token.invalid`: an account is open and has no such key. The key was
-  revoked, or it belongs to another account. The tool stops and asks for a
-  new one, without sending the old one along (§ Asking for a key).
+  revoked, or the user has switched to another account, and then it works
+  again once its own is open. The tool can't tell which, so it keeps the key,
+  pauses, tells the user, and tries the key again now and then. **It asks for
+  a new key only when the user starts that**, without sending the old one
+  along (§ Asking for a key).
+
+So store a key together with the `id` of its account, from `GET /v1/account`.
+A new key replaces the one of the same account and no other.
 
 ## Asking for a key
 
@@ -284,6 +303,11 @@ and allows it. The tool then collects its key. Nothing is typed into the
 tool.
 
 ### For the developer of a tool
+
+**Find the server.** It listens on `http://127.0.0.1:2046`, unless the user
+gives your tool another address. `GET /v1/health` answers without a key.
+While its `tokensRequired` is `false` or absent, every call is served without
+one and you need none; with `true`, ask.
 
 **1. Ask.** No token is needed. `app` is the slug of your tool, by the rule
 of `app` in § Keys, and stays the same forever. `spaces` names each use you
@@ -307,7 +331,9 @@ names a space: nothing in the answer depends on it.
 **2. Show the code**, with both ways to answer: "Allow Any Agents in Any,
 code K7P4QX, or run `any key approve K7P4QX`".
 
-**3. Collect**, every second or two until `expiresAt`:
+**3. Collect**, every second or two until `expiresAt`. Wait at least 5 s for
+each reply: the server may take two to look into the spaces, and the key is
+lost with a reply that you don't wait for. `GET /v1/keys/me` takes as long.
 
 ```json
 // POST /v1/key-requests/7d1c…/collect
@@ -334,7 +360,9 @@ code K7P4QX, or run `any key approve K7P4QX`".
 
 **4. Keep the key** where only the user can read it, and send it as
 `Authorization: Bearer <key>`. The key comes once: a second collect is a
-`404`. What else it opens and how it ends is in § Keys.
+`404`. What else it opens and how it ends is in § Keys. If you lose it and ask
+again, you get a second key and the first goes on: tell the user to revoke it
+in the app or with `any key list` and `any key revoke <id>`.
 
 **5. Go through `wanted`** (§ The answer for each use) and install your
 bundle in each approved space with `access: "write"` and `installed: false`.
@@ -364,7 +392,8 @@ A space you only read you use as it is, without the bundle.
   serve a use that needs one, let the user pick.
 
 **To ask for more spaces later**, send the same request with your key in
-`Authorization`; `app` must be the app of the key. The user is asked again.
+`Authorization`; `app` must be the app of the key (`403 token.forbidden`).
+The user is asked again.
 The reply to the collect then has no `key`: the one you have goes on, with
 its streams. If the user picks a space that the key already has, the new
 access replaces the old; the rest of what the key opens stays. After a denial
@@ -373,8 +402,10 @@ it, or with an app token, asks for a new key like one without a token.
 
 `POST /v1/key-requests` also answers `401 auth.required` or `503
 auth.login_pending` while no account is open (try again later), `429
-key_request.too_many` while 5 requests wait for an answer, and `403
-request.from_web_page` to any call with an `Origin` header.
+key_request.too_many` while 5 requests wait for an answer, `400
+request.invalid_field` for a bad slug, bundle or access, and `403
+request.from_web_page` to any call with an `Origin` header. It ignores fields
+it does not know.
 
 ### The answer for each use
 
@@ -485,8 +516,9 @@ Both calls are the owner's (§ Owner's operations).
   Close the window.
 
 A request ends 5 minutes after it was made, answered or not, when the
-account closes, and when the key it was made with is revoked. Nothing of it is stored. The key is made when the tool
-collects it, so an allowed request that nobody collects leaves none.
+account closes, and when the key it was made with is revoked. Nothing of it
+is stored. The key is made when the tool collects it, so an allowed request
+that nobody collects leaves none.
 
 ## The server token
 
@@ -531,8 +563,13 @@ auth:
 
 or with `ANY_AUTH_REQUIRE_TOKENS=true`, `embedded.Options.RequireTokens`,
 or the `requireTokens` argument of `Mobile.startWithTokens` and
-`AnyLibStartWithTokens`. It is fixed for the life of the process. With it
-on:
+`AnyLibStartWithTokens`. It is fixed for the life of the process.
+
+**On a standalone server, look through `any key list` first** and revoke what
+you don't know: while tokens are optional, any program on the machine can
+create a key there, or allow its own request.
+
+With tokens required:
 
 - **A call without a token answers `401 token.invalid`**, on every route
   but `GET /v1/health`, `POST /v1/key-requests` and `POST

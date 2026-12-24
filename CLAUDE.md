@@ -121,7 +121,7 @@ CI and release artifacts: `docs/18-ci.md`.
   map 1:1 onto endpoints.** No convenience endpoints that aggregate SDK
   calls. The consumer-side exceptions are search and backlinks (the
   local index), the event bus and processes, the local store, the editor
-  markdown bridge and catalog setup.
+  markdown bridge, catalog setup, and tokens, keys and key requests.
 - **Localhost-only.** The listener refuses non-loopback addresses. There
   is no rate limiting. `/v1` answers `401 auth.required` until an account
   is booted. CORS admits only the fixed desktop-shell allowlist in

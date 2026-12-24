@@ -80,18 +80,15 @@ Filters are repeatable query parameters — **AND across dimensions, OR within o
 | `type` | exact (`process.progress`) or prefix with a trailing `.*` (`process.*` matches `process` and everything under it) |
 | `target` | exact |
 
-The stream is `GET`, so a browser can mount a plain `EventSource`. Close it on `closed` and on `error`: an `EventSource` reconnects by itself, possibly under another account — re-read `GET /v1/auth` before opening a replacement ([Realtime](index.html)):
+Read it with a streaming `fetch`, which can send a token, and parse the frames as in [Subscriptions](subscribe.html#client-example-fetch-streaming-no-eventsource). Re-read `GET /v1/auth` before you open a replacement ([Realtime](index.html)):
 
 ```js
-const es = new EventSource("http://127.0.0.1:2046/v1/events/subscribe?scope=device&type=ui.*");
-es.addEventListener("event", (e) => {
-  const ev = JSON.parse(e.data);
-  if (ev.type === "ui.open_object") router.open(ev.data.spaceId, ev.data.objectId);
-});
-const closeStream = () => es.close();
-es.addEventListener("closed", closeStream);
-es.addEventListener("error", closeStream);
-// Also call es.close() when the view closes.
+const res = await fetch("http://127.0.0.1:2046/v1/events/subscribe?scope=device&type=ui.*",
+  { headers: { Authorization: `Bearer ${token}` }, signal });
+// For each frame of res.body:
+function onFrame(event, ev) {
+  if (event === "event" && ev.type === "ui.open_object") router.open(ev.data.spaceId, ev.data.objectId);
+}
 ```
 
 ```bash
@@ -137,7 +134,7 @@ A persisted event log would replay its history to every reconnecting subscriber 
 | `key_request.created` | device | none — an outside tool [asks for a key](../operations/security-model.html#a-tool-asks-for-its-key); read `GET /v1/key-requests` |
 | `editor.cursor` | space | presence; a **self-owned** type that maps into the pub/sub namespace only the sender's account can publish to, making it spoof-proof at publisher, relay and receiver |
 
-A UI window mounts one `EventSource('/v1/events/subscribe?scope=device&type=ui.*')` and dispatches into navigation; unknown `ui.*` types are ignored.
+A UI window opens one `GET /v1/events/subscribe?scope=device&type=ui.*` and dispatches into navigation; unknown `ui.*` types are ignored.
 
 ## Limits
 

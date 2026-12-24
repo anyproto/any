@@ -58,12 +58,9 @@ load. Clients never branch on the mode
 string: `GET /v1/auth` reports the operations the server accepts as
 `capabilities` bits (`03-api.md` § Auth).
 
-**Control token.** A managed server accepts `POST`/`DELETE /v1/auth`,
-`DELETE /v1/auth/login`, `POST /v1/tokens`, the `/v1/keys` routes but
-`GET /v1/keys/me`, `GET /v1/key-requests`, `PUT /v1/key-requests/:id`,
-`POST /v1/shutdown`,
-`PUT /v1/local-discovery` and `POST`/`DELETE /v1/account/deletion` only
-with the `X-Any-Control-Token` header — otherwise any same-user process
+**Control token.** A managed server accepts the owner's operations
+(`32-local-auth.md` § Owner's operations), sign-in and shutdown among them,
+only with the `X-Any-Control-Token` header — otherwise any same-user process
 on the loopback could log it into a different account, stop it, or delete
 the account from the network. A CLI-spawned managed server mints the
 token and prints it as the second line of the stdout handshake

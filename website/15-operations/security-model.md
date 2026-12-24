@@ -34,6 +34,8 @@ It is off by default, and fixed until the server restarts. With it on:
 - an `<img>` or a `<video>` needs a [signed link](#file-links);
 - a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`.
 
+On a standalone server, look through `any key list` before you turn it on, and revoke what you don't know: until then any program on the machine can create a key.
+
 The CLI goes on working on a standalone server. For another program, create a token:
 
 ```bash
@@ -92,7 +94,7 @@ any key create "Any Agents" --app any-agents --space "$SPACE=write"
 
 `any key list` shows the keys and when each was last used. `any key change <id> <name>` with the same flags replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.
 
-A key belongs to one account and works while that account is open. While none is, during a restart or before a sign-in, it answers `401 auth.required`: the tool keeps its key and tries again later. `401 token.invalid` is final, the key was revoked or belongs to another account, and the tool asks you for a new one. `GET /v1/keys/me` tells a tool what its key opens.
+A key belongs to one account and works while that account is open. While none is, during a restart or before a sign-in, it answers `401 auth.required`: the tool keeps its key and tries again later. `401 token.invalid` means that the key was revoked or that another account is open; after a switch back it works again. So the tool keeps the key, with the account's `id` from `GET /v1/account`, pauses and tells you, and asks for a new one only when you start that. A tool that lost its key gets a second one: revoke the first. `GET /v1/keys/me` tells a tool what its key opens.
 
 ### A tool asks for its key
 
@@ -108,50 +110,33 @@ The command shows who asks and what for, lets you pick the spaces, and asks to c
 any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
 ```
 
-**If you write such a tool**, it takes two calls, both without a token. First ask, with a slug of your own and the uses you have for a space, each as `app:<slug>/<use>`:
+**If you write such a tool**, [Local auth](https://github.com/anyproto/any/blob/main/docs/32-local-auth.md#asking-for-a-key) has the whole contract: every answer and error, and what to do on a second device. In short:
 
-```bash
-curl -s -X POST http://127.0.0.1:2046/v1/key-requests -H 'Content-Type: application/json' -d '{
-  "app": "any-agents", "name": "Any Agents",
-  "spaces": [{ "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" }]
-}'
-```
+1. Find the server: `http://127.0.0.1:2046`, unless the user gives your tool another address. `GET /v1/health` answers without a token. While its `tokensRequired` is `false` or absent, you need no key.
+2. Ask, with a slug of your own and the uses you have for a space, each as `app:<slug>/<use>`. The reply has an `id`, a `secret` and the `code` to show:
 
-```json
-{ "id": "7d1c…", "secret": "e02b…", "code": "K7P4QX", "expiresAt": "2026-01-01T10:05:00Z" }
-```
+   ```bash
+   curl -s -X POST http://127.0.0.1:2046/v1/key-requests -H 'Content-Type: application/json' -d '{
+     "app": "any-agents", "name": "Any Agents",
+     "spaces": [{ "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" }]
+   }'
+   ```
 
-Show the code to the user, and collect every second or two until `expiresAt`, five minutes later:
+3. Collect every second or two, for five minutes at most. `{"status": "waiting"}` means that the user has not answered; after `403 key_request.denied` don't ask again by yourself. The `key` comes once, so wait at least 5 s for each reply, and keep it where only the user can read it:
 
-```bash
-curl -s -X POST http://127.0.0.1:2046/v1/key-requests/7d1c…/collect -H 'Content-Type: application/json' -d '{ "secret": "e02b…" }'
-```
+   ```bash
+   curl -s -X POST http://127.0.0.1:2046/v1/key-requests/$ID/collect -H 'Content-Type: application/json' -d "{\"secret\": \"$SECRET\"}"
+   ```
 
-```json
-{
-  "status": "allowed",
-  "key": "9c1e…",
-  "id": "1f0a…",
-  "name": "Any Agents",
-  "app": "any-agents",
-  "spaces": [{ "spaceId": "bafy…", "access": "write" }],
-  "createdAt": "2026-01-01T10:01:30Z",
-  "wanted": [{
-    "bundle": "app:any-agents/team",
-    "state": "approved",
-    "spaces": [{ "spaceId": "bafy…", "access": "write", "installed": false, "shared": true }]
-  }]
-}
-```
+4. Go through `wanted`, which says for each use whether you got a space, may create one or have to wait. In a space you got to write, install your bundle: it marks the space for your tool on all of the user's devices.
 
-- While the user has not answered, the reply is `{"status": "waiting"}`. `403 key_request.denied` means no: don't ask again by yourself. `404 key_request.not_found` means that the request is over.
-- The key comes once. Keep it where only the user can read it.
-- `wanted` says what became of each use, and `GET /v1/keys/me` repeats it later. `approved`: use the listed spaces, and install your bundle where `access` is `write` and `installed` is false (`POST /v1/spaces/:spaceId/bundles`), which marks the space for the user's other devices. A space you only read you use as it is. Don't make that bundle `derived`: such a one can't be removed. On `409 bundle.not_ready` the space hasn't arrived on this device: try again before you use it. `403 space.read_only` means that you only read in this space: use it like that. `not_approved`: a space carries your bundle and the user didn't give it to you for this use, so say so and create one only when asked. `none`: no space carries your bundle, so create one if you need it, and install the bundle. If you have spaces from before that you never marked, install your bundles there before you ask. `syncing`: this device hasn't seen all spaces yet, so create nothing and ask again every few seconds.
-- `shared` says that somebody else is in the space, and any member who can write there may have marked it. Ask your user before you put private data into it, and when several spaces serve a use that needs one.
-- Trust `shared: false` only together with `installed: true`: both are also `false` for a space this device hasn't read yet. So install the bundle and read `GET /v1/keys/me` again before you put private data there.
-- `none` is certain. With one device on the account it comes at once, also offline. With several, the network has to confirm the spaces after each start of the server, so offline the answer stays `syncing` until the user picks a space for you.
-- To ask for more spaces later, send the same request with your key in `Authorization`. The key stays the same. If the user picks a space that the key already has, the new access replaces the old; the rest of what the key opens stays.
-- `429 key_request.too_many` means that five requests already wait. A request with an `Origin` header answers `403 request.from_web_page`: a web page can't ask.
+   ```bash
+   curl -s -X POST "http://127.0.0.1:2046/v1/spaces/$SPACE/bundles" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{
+     "id": "app:any-agents/team", "name": "Any Agents", "xKey": "any-agents-team", "hidden": true
+   }'
+   ```
+
+5. Before you put private data into a space, read `GET /v1/keys/me`. With `shared: true` somebody else is in the space, so ask your user first. `shared: false` counts only together with `installed: true`.
 
 ## CORS: a fixed allowlist, not a hole
 
