@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -199,7 +200,11 @@ func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (error, bool
 	if access.AllSpaces != "" && !slices.Contains(keyLevels, access.AllSpaces) {
 		return invalidField(c, "allSpaces", `allSpaces must be "read" or "write"`)
 	}
-	infos, err := d.sdk.Spaces().List(c.Request().Context())
+	// The list waits for each space that is loading. One it no longer waits
+	// for is still in it, with its status.
+	ctx, cancel := context.WithTimeout(c.Request().Context(), marksTimeout)
+	defer cancel()
+	infos, err := d.sdk.Spaces().List(ctx)
 	if err != nil {
 		return sdkOpError(c, err, nil), true
 	}

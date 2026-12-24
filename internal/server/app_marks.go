@@ -17,7 +17,7 @@ import (
 
 // marksTimeout bounds each half of the search for marked spaces: the list of
 // spaces, then the look into them. Only a space that is not on this device yet
-// takes that long; the caller asks again.
+// takes that long; the caller asks again. checkKeyAccess lists with it too.
 const marksTimeout = time.Second
 
 // appBundlePrefix starts the ids of the bundles by which apps mark their

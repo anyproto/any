@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -368,23 +370,34 @@ func TestAppMarks_Shared(t *testing.T) {
 	s.ok(t, http.MethodPost, "/v1/spaces/"+team+"/acl/add", `{"accounts":[{"identity":"`+member+`","permission":"reader"}]}`, app)
 	isShared(t, true)
 
-	t.Run("while another space loads", func(t *testing.T) {
+	t.Run("while other spaces load", func(t *testing.T) {
 		ctx := t.Context()
-		loading := unknownSpaceId(team)
-		node.syncSrv.hold.Store(loading, make(chan struct{}))
-		require.NoError(t, s.d.sdk.Spaces().Track(ctx, loading))
-		go func() { _, _ = s.d.sdk.Spaces().Get(ctx, loading) }() // as the indexer does
+		var loading string
+		for i := range 4 {
+			loading = team[:strings.LastIndexByte(team, '.')+1] + strconv.Itoa(i+1)
+			node.syncSrv.hold.Store(loading, make(chan struct{}))
+			require.NoError(t, s.d.sdk.Spaces().Track(ctx, loading))
+			go func(id string) { _, _ = s.d.sdk.Spaces().Get(ctx, id) }(loading) // as the indexer does
+		}
 		require.Eventually(t, func() bool {
 			start := time.Now()
 			_, err := s.d.sdk.Spaces().List(ctx)
-			return err == nil && time.Since(start) > marksTimeout/2
-		}, 20*time.Second, 10*time.Millisecond, "the SDK's list waits for the load")
+			return err == nil && time.Since(start) > 3*marksTimeout
+		}, 20*time.Second, 10*time.Millisecond, "the SDK's list waits for each load")
 
 		start := time.Now()
 		syncing, private := isShared(t, true)
 		assert.Less(t, time.Since(start), 5*marksTimeout, "two searches of two seconds at most")
 		assert.True(t, syncing)
 		assert.Equal(t, api.WantedSyncing, private)
+
+		// The user can choose a space that is still loading, and does not wait.
+		request := s.listed(t).Requests[0].Id
+		start = time.Now()
+		rec := s.answer(t, request, `{"decision":"allow"`+oneSpace(loading, "write")+`}`, s.owner)
+		assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body)
+		assert.Less(t, time.Since(start), 2*marksTimeout)
+		s.ask(t, askBody, nil)
 	})
 
 	s.ok(t, http.MethodPost, "/v1/spaces/"+team+"/acl/remove", `{"identities":["`+member+`"]}`, app)
