@@ -74,10 +74,9 @@ func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete
 	for i, info := range infos {
 		pair := info.Type == space.SpaceTypeOneToOne
 		_, ours := d.derivedSpaceForUse(info.AnySpaceType)
-		optional := pair || ours || d.isDerivedSpaceId(info.Id)
 		spaces[i] = api.SpaceMarks{SpaceId: info.Id, Name: info.Name, Shared: pair, Bundles: []string{}}
 		wg.Go(func() {
-			if !d.readMarks(ctx, &spaces[i], onlyDevice) && !optional {
+			if !d.readMarks(ctx, &spaces[i], onlyDevice) && !pair && !ours {
 				unseen.Store(true)
 			}
 		})

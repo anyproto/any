@@ -254,14 +254,6 @@ func (d *deps) keyAnswer(ctx context.Context, rec keyRecord) api.KeyMeResponse {
 	if !complete {
 		missing = api.WantedSyncing
 	}
-	// In the order of the key, so what a tool finds first stays the first.
-	position := func(sp api.SpaceMarks) int {
-		if i := slices.IndexFunc(rec.Spaces, func(own api.KeySpace) bool { return own.SpaceId == sp.SpaceId }); i >= 0 {
-			return i
-		}
-		return len(rec.Spaces)
-	}
-	slices.SortStableFunc(spaces, func(a, b api.SpaceMarks) int { return position(a) - position(b) })
 	chosen := slices.Concat(slices.Collect(maps.Values(rec.Wanted))...)
 	for _, bundle := range slices.Sorted(maps.Keys(rec.Wanted)) {
 		answer := api.WantedAnswer{Bundle: bundle, State: missing, Spaces: []api.ApprovedSpace{}}

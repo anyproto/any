@@ -175,12 +175,13 @@ func TestKeyRequest_Flow(t *testing.T) {
 	assert.Equal(t, got.Wanted, me().Wanted, "not marked yet")
 	mark(created, "private", key)
 	mark(third, "private", app)
-	private.State = api.WantedApproved
-	private.Spaces = []api.ApprovedSpace{
+	now := me().Wanted
+	assert.Equal(t, api.WantedApproved, now[0].State)
+	assert.ElementsMatch(t, []api.ApprovedSpace{
 		{KeySpace: thirdRead, Installed: true},
 		{KeySpace: api.KeySpace{SpaceId: created, Access: "write"}, Installed: true},
-	}
-	assert.Equal(t, []api.WantedAnswer{private, got.Wanted[1]}, me().Wanted)
+	}, now[0].Spaces)
+	assert.Equal(t, got.Wanted[1], now[1])
 
 	// A space that the user deletes is no answer, chosen or not.
 	for _, spaceId := range []string{created, third, other} {
