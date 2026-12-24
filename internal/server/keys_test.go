@@ -396,11 +396,8 @@ func TestKey_Streams(t *testing.T) {
 	}
 	stay := func(streams map[string]chan client.SSEFrame) {
 		t.Helper()
-		s.ok(t, http.MethodPost, "/v1/spaces/"+own+"/objects", `{"type":"page"}`, app)
-		for event := ""; event != "changes"; { // the snapshot comes before it
-			event = waitFrame(t, streams["objects"], 10*time.Second).Event
-			require.Contains(t, []string{"snapshot", "changes"}, event)
-		}
+		added := s.ok(t, http.MethodPost, "/v1/spaces/"+own+"/objects", `{"type":"page"}`, app)
+		awaitWindowedEvent(t, streams["objects"], added["objectId"].(string), windowedAdded)
 	}
 
 	revoked, revokedId := s.key(t, oneSpace(own, "read"))

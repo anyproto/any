@@ -264,6 +264,11 @@ func TestKey_ForeignIds(t *testing.T) {
 			cancel()
 			what := fmt.Sprintf("%s with foreign %v: %d %s", call, foreign, rec.Code, rec.Body)
 			assert.NotContains(t, rec.Body.String(), "SECRET", what)
+			for _, name := range []string{"propId", "shelfPropId", "partId", "defId", "fieldId", "fileId", "version"} {
+				if ids[name] != other[name] { // the call does not send it
+					assert.NotContains(t, rec.Body.String(), other[name], what)
+				}
+			}
 			assert.NotEqual(t, http.StatusInternalServerError, rec.Code, what)
 			assert.Empty(t, refusal(rec), "the check let it through, so the handler has to refuse: %s", what)
 			switch {
