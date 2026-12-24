@@ -56,8 +56,9 @@ auth:
                                       # per account
   passkeyEnv: ANY_WALLET_PASSKEY      # env var name to read the passkey from
   requireTokens: false                # refuse every call without a token but
-                                      # GET /v1/health, and a foreign Host;
-                                      # /ui is not served (32-local-auth.md)
+                                      # GET /v1/health and a tool's request
+                                      # for a key, and a foreign Host; /ui is
+                                      # not served (32-local-auth.md)
 
 # any-sync network. Precedence: inline nodeconf → nodeconfPath → the
 # EMBEDDED default (internal/config/nodeconf-prod.yml), which is the

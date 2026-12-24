@@ -48,6 +48,9 @@ any key create <name> [--app SLUG] [ACCESS]                       # POST /v1/key
 any key list                                                      # GET /v1/keys
 any key change <id> <name> ACCESS                                 # PUT /v1/keys/:id: replaces the name and all the access
 any key revoke <id>                                               # DELETE /v1/keys/:id
+any key requests                                                  # GET /v1/key-requests: the tools that wait for your answer
+any key approve <code> [--space ID=read|write[:BUNDLE]]... [--all-spaces read|write] [--yes]   # PUT /v1/key-requests/:id: asks which spaces, then to confirm
+any key deny <code>                                               # PUT /v1/key-requests/:id
 #   ACCESS: [--space ID=read|write]... [--all-spaces read|write] [--full-access]
 any stop [--config PATH] [--data-dir PATH] [--account ID]         # signal the server holding the account lock
 any version                                                       # binary version, plus the server's when one runs

@@ -32,7 +32,7 @@ Every error response — regardless of status code — has the same body:
 | 410    | Deleted for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413    | Body over the 1 MB cap (`request.too_large`; file attach, the avatar upload and the local store import are exempt), `account.icon_too_large`, or `history.view_too_large` |
 | 415    | `request.unsupported_media_type` — a body that is not `application/json`; `account.icon_not_image` — the avatar upload is not one of the accepted image formats (by signature; SVG refused) |
-| 429    | `access.rate_limited`                                          |
+| 429    | `access.rate_limited`, `key_request.too_many`                  |
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
@@ -79,6 +79,10 @@ request.foreign_host             # 403 — tokens are required and the Host head
 token.invalid                    # 401 — the token is malformed, unknown or ended (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
 token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a route it never opens; a route without an access rule is a 404, not this
 key.not_found                    # 404 — no key of the open account has this id
+request.from_web_page            # 403 — POST /v1/key-requests with an Origin header: a web page cannot ask for a key
+key_request.denied               # 403 — collect: the user denied the request for a key
+key_request.not_found            # 404 — the request has ended, was answered (PUT) or collected, or the secret is wrong; one answer for all of them
+key_request.too_many             # 429 — POST /v1/key-requests while 5 requests wait for the user's answer
 
 auth.required                    # 401 — server unauthorized; POST /v1/auth first. Also any call with a token the server does not know while no account is open: it may be a key, so a tool keeps it and tries again (`32-local-auth.md` § Keys)
 auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait=<revision>

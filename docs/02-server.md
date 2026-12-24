@@ -60,7 +60,8 @@ string: `GET /v1/auth` reports the operations the server accepts as
 
 **Control token.** A managed server accepts `POST`/`DELETE /v1/auth`,
 `DELETE /v1/auth/login`, `POST /v1/tokens`, the `/v1/keys` routes but
-`GET /v1/keys/me`, `POST /v1/shutdown`,
+`GET /v1/keys/me`, `GET /v1/key-requests`, `PUT /v1/key-requests/:id`,
+`POST /v1/shutdown`,
 `PUT /v1/local-discovery` and `POST`/`DELETE /v1/account/deletion` only
 with the `X-Any-Control-Token` header — otherwise any same-user process
 on the loopback could log it into a different account, stop it, or delete

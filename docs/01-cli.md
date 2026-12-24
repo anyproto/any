@@ -7,7 +7,8 @@
 - **Running the server is an explicit subcommand.** `any run`.
 - **Commands that work on the server's data map 1:1 onto endpoints:**
   one invocation makes one request, and a few, such as `any aggregate`,
-  pick the endpoint by their flags. Not every endpoint has a command; the ones below without one are
+  pick the endpoint by their flags. `any key approve` and `any key deny` first
+  read what they answer. Not every endpoint has a command; the ones below without one are
   HTTP-only (`03-api.md`). A few commands work without HTTP: `any init`
   and `any debug neural-engine` need no server, and `any stop` signals
   the server that holds the account's instance lock, failing when none
@@ -43,6 +44,10 @@ any key list                     # GET /v1/keys
 any key change <id> <name> [--space ID=read|write]... [--all-spaces read|write] [--full-access]
                                  # PUT /v1/keys/:id — replaces the name and all the access
 any key revoke <id>              # DELETE /v1/keys/:id
+any key requests                 # GET /v1/key-requests — the tools that wait for your answer
+any key approve <code> [--space ID=read|write[:BUNDLE]]... [--all-spaces read|write] [--yes]
+                                 # PUT /v1/key-requests/:id — allow a tool that asks for a key
+any key deny <code>              # PUT /v1/key-requests/:id
 any stop [--data-dir DIR] [--config PATH] [--account ID]
                                  # signal the server serving the data dir's account
 any version                      # print the binary version, and the server's when one answers
@@ -100,6 +105,16 @@ makes it.
 the spaces the tool creates with it. `any key change` needs at least one
 flag, and what it leaves out is taken away. What a key opens is in
 `32-local-auth.md` § Keys.
+
+`any key approve <code>` answers a tool that asks for a key; the code is the
+one the tool shows. It looks the request up by its code, shows who asks and
+what for, asks which of your spaces the tool gets for each use, and asks to
+confirm. All of that is on stderr, and anything but `y` or `yes` allows
+nothing and exits 1. With `--space` or `--all-spaces` it only asks to
+confirm; with `--yes` it asks nothing and gives what the flags say, which
+without either flag is no space but those the tool creates. `:BUNDLE` says
+which use of the request the space is for; repeat the flag for a space with
+several. `any key deny <code>` refuses the tool.
 
 `any stop` sends no HTTP: it finds the server serving the data dir's
 account by its held instance lock, sends it `SIGTERM`, waits for the

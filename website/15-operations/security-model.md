@@ -29,7 +29,7 @@ auth:
 
 It is off by default, and fixed until the server restarts. With it on:
 
-- every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only `GET /v1/health` answers without one, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
+- every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only three calls answer without one: `GET /v1/health`, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network, and the two with which a tool [asks for a key](#a-tool-asks-for-its-key) and collects it. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
 - the `/ui` debug page is not served;
 - a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`.
 
@@ -74,6 +74,62 @@ any key create "Any Agents" --app any-agents --space "$SPACE=write"
 `any key list` shows the keys and when each was last used. `any key change <id> <name>` with the same flags replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.
 
 A key belongs to one account and works while that account is open. While none is, during a restart or before a sign-in, it answers `401 auth.required`: the tool keeps its key and tries again later. `401 token.invalid` is final, the key was revoked or belongs to another account, and the tool asks you for a new one. `GET /v1/keys/me` tells a tool what its key opens.
+
+### A tool asks for its key
+
+You don't have to create the key and paste it into the tool. The tool asks and shows a short code, and you allow it:
+
+```bash
+any key approve K7P4QX
+```
+
+The command shows who asks and what for, lets you pick the spaces, and asks to confirm. Check that the code is the one your tool shows: the name is the tool's own, and nobody has verified it. The tool gets what you pick, not what it wants. `any key deny K7P4QX` refuses it, and `any key requests` lists the tools that wait. In a script, name the spaces and skip the questions:
+
+```bash
+any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
+```
+
+**If you write such a tool**, it takes two calls, both without a token. First ask, with a slug of your own and the uses you have for a space, each as `app:<slug>/<use>`:
+
+```bash
+curl -s -X POST http://127.0.0.1:2046/v1/key-requests -H 'Content-Type: application/json' -d '{
+  "app": "any-agents", "name": "Any Agents",
+  "spaces": [{ "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" }]
+}'
+```
+
+```json
+{ "id": "7d1c…", "secret": "e02b…", "code": "K7P4QX", "expiresAt": "2026-01-01T10:05:00Z" }
+```
+
+Show the code to the user, and collect every second or two until `expiresAt`, five minutes later:
+
+```bash
+curl -s -X POST http://127.0.0.1:2046/v1/key-requests/7d1c…/collect -H 'Content-Type: application/json' -d '{ "secret": "e02b…" }'
+```
+
+```json
+{
+  "status": "allowed",
+  "key": "9c1e…",
+  "id": "1f0a…",
+  "name": "Any Agents",
+  "app": "any-agents",
+  "spaces": [{ "spaceId": "bafy…", "access": "write" }],
+  "createdAt": "2026-01-01T10:01:30Z",
+  "wanted": [{
+    "bundle": "app:any-agents/team",
+    "state": "approved",
+    "spaces": [{ "spaceId": "bafy…", "access": "write", "installed": false }]
+  }]
+}
+```
+
+- While the user has not answered, the reply is `{"status": "waiting"}`. `403 key_request.denied` means no: don't ask again by yourself. `404 key_request.not_found` means that the request is over.
+- The key comes once. Keep it where only the user can read it.
+- `wanted` says what became of each use, and `GET /v1/keys/me` repeats it later. `approved`: use the listed spaces, and install your bundle where `access` is `write` and `installed` is false (`POST /v1/spaces/:spaceId/bundles`), which marks the space for the user's other devices. A space you only read you use as it is. `not_approved`: the user chose no space, so say so and create one only when asked. `none`: there is no such space, so create it and install the bundle. `syncing`: not known yet, so ask again later. The server answers the first two; handle all four.
+- To ask for more spaces later, send the same request with your key in `Authorization`. The key stays the same. If the user picks a space that the key already has, the new access replaces the old; the rest of what the key opens stays.
+- `429 key_request.too_many` means that five requests already wait. A request with an `Origin` header answers `403 request.from_web_page`: a web page can't ask.
 
 ## CORS: a fixed allowlist, not a hole
 

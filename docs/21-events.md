@@ -231,6 +231,13 @@ target.
 { "state": "pending", "deleteAt": "2026-09-19T17:06:40Z", "fetchedAt": "2026-08-20T17:06:40Z" }
 ```
 
+### `key_request.created` — a tool asks for a key (device scope)
+
+Published when an outside tool has made a request for a key
+(docs/32-local-auth.md § Asking for a key). It has no data and no target:
+the app that shows such requests reads `GET /v1/key-requests` after every
+`ready` and on this event.
+
 ## Scopes over the network
 
 `account` and `space` events ride the SDK's ephemeral pub/sub
@@ -317,8 +324,8 @@ interest on it). Approximate by design.
   taps observe every publish loss-free (the process registry is one).
   Created lazily via `deps.eventsHub()` — no engine/SDK dependency.
   `any`-internal producers (the indexer's process updates,
-  `links.updated` and `account.deletion`, wired in `engine.go`) publish
-  through it directly.
+  `links.updated` and `account.deletion`, wired in `engine.go`, and
+  `key_request.created`) publish through it directly.
 - `internal/server/handlers_events.go` — `eventsPublish` (strict bind →
   validate → stamp sender → route by scope through `publishScoped`) and
   `eventsSubscribe` (parse filters → acquire network interests → the

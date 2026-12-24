@@ -190,8 +190,8 @@ A tool tells two refusals apart:
   or before a sign-in, so the server cannot check the key. The tool keeps
   its key and tries again later.
 - `401 token.invalid`: an account is open and has no such key. The key was
-  revoked, or it belongs to another account. The tool stops and asks the
-  user for a new one.
+  revoked, or it belongs to another account. The tool stops and asks for a
+  new one, without sending the old one along (§ Asking for a key).
 
 ## Asking for a key
 

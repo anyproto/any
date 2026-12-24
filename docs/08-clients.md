@@ -1034,7 +1034,9 @@ auth UI may offer. These rules are normative for every client:
     from its file, on both. Neither the control token nor the server's own
     token goes to a page or to another program: those get an app token,
     and a tool that is not yours gets a key, limited to the spaces the
-    user chose (`POST /v1/keys`).
+    user chose (`POST /v1/keys`). Such a tool can ask for its key, and the
+    client that holds the owner's credential shows the request to the user
+    (`32-local-auth.md` § Asking for a key).
     `401 token.invalid` is no sign-out: the host creates a new app token,
     without sending the old one along, a standalone client reads the file
     again, and a program that was given its token tells its host. While no

@@ -38,10 +38,14 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
 | POST | `/v1/shutdown` | header `X-Any-Control-Token` | 204 | managed servers only (`403 shutdown.not_managed` on standalone; `403 control.forbidden` without the token); drains in-flight streams for up to 10 s |
 | POST | `/v1/tokens` | `{name, tiedToAccount?}` (+ header `X-Any-Control-Token` on managed) | 201 `{token}` | the server's owner only (`403 token.forbidden` for an app token); a full-access token, shown once, gone when the server stops; `tiedToAccount` ends it on logout and account switch too, and needs an open account ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)) |
 | GET | `/v1/keys` | — (+ header `X-Any-Control-Token` on managed, as on the three below) | `{keys: [{id, name, app?, spaces?, allSpaces?, fullAccess?, createdAt, lastUsedAt?}]}` | the server's owner only |
-| POST | `/v1/keys` | `{name, app?, spaces?: [{spaceId, access}], allSpaces?, fullAccess?}`; `access` and `allSpaces` are `read` or `write` | 201 `{key, id, …}` | a lasting key for an outside tool; `key` is shown once; `404 space.not_found` for a space the account does not have ([Keys](../operations/security-model.html#keys-for-outside-tools)) |
+| POST | `/v1/keys` | `{name, app?, spaces?: [{spaceId, access}], allSpaces?, fullAccess?}`; `access` and `allSpaces` are `read` or `write` | 201 `{key, id, …}` | a lasting key for an outside tool; `key` is shown once; `404 space.not_found` for what is no active space of the account ([Keys](../operations/security-model.html#keys-for-outside-tools)) |
 | PUT | `/v1/keys/:id` | as on POST, without `app` | the key's record | replaces the name and all the access, and ends the key's open streams; `404 key.not_found` |
 | DELETE | `/v1/keys/:id` | — | 204 | revokes the key at once; `404 key.not_found` |
-| GET | `/v1/keys/me` | — | the caller's record, or `{fullAccess: true}` for an app token | any token |
+| GET | `/v1/keys/me` | — | the caller's record, with `wanted` when its tool has asked for spaces, or `{fullAccess: true}` for an app token | any token |
+| POST | `/v1/key-requests` | `{app, name, spaces?: [{bundle, title, access}]}` | 201 `{id, secret, code, expiresAt}` | an outside tool [asks for a key](../operations/security-model.html#a-tool-asks-for-its-key), without a token; with its key, for more spaces; `403 request.from_web_page`, `429 key_request.too_many` |
+| POST | `/v1/key-requests/:id/collect` | `{secret}` | `{status: waiting}` or `{status: allowed, key?, id, …, wanted: [{bundle, state, spaces: [{spaceId, access, installed}]}]}` | without a token; the key comes once; `403 key_request.denied`, `404 key_request.not_found` |
+| GET | `/v1/key-requests` | — (+ header `X-Any-Control-Token` on managed, as on PUT) | `{requests: [{id, code, app, name, keyId?, spaces, createdAt, expiresAt}]}` | the server's owner only |
+| PUT | `/v1/key-requests/:id` | `{decision, spaces?: [{spaceId, access, bundles?}], allSpaces?}`; `decision` is `allow` or `deny` | 204 | the server's owner only; what it names counts, not what was asked; `404 key_request.not_found` |
 | GET | `/v1/openapi.json` | — | OpenAPI 3.1 document | 404 on the mobile build |
 
 ```bash

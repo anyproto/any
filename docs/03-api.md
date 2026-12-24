@@ -197,6 +197,10 @@ operands. Responses always carry full ids.
 | PUT    | `/v1/keys/:id`     | replace a key's name and access — the owner only               |
 | DELETE | `/v1/keys/:id`     | revoke a key — the owner only                                  |
 | GET    | `/v1/keys/me`      | what the token of this call opens                              |
+| POST   | `/v1/key-requests` | an outside tool asks for a key — needs no token                |
+| POST   | `/v1/key-requests/:id/collect` | the tool collects the answer, and its key — needs the request's secret |
+| GET    | `/v1/key-requests` | list the requests that wait for an answer — the owner only     |
+| PUT    | `/v1/key-requests/:id` | allow or deny a request — the owner only                   |
 | GET    | `/v1/openapi.json` | the API's OpenAPI 3.1 spec                                     |
 
 `POST /v1/shutdown` belongs to the server's owner (`02-server.md`
@@ -222,10 +226,25 @@ use). `PUT /v1/keys/:id` takes the same body without `app` and answers the
 new record; `DELETE` answers `204`. All need an open account. Errors: `400
 request.invalid_field` for a bad `app` slug, an access other than the two, a
 space named twice, or `fullAccess` beside another; `404 space.not_found`
-for a space the account does not have, the tech space included; `404
-key.not_found`. `GET /v1/keys/me` answers a key its record and an app token
-`{fullAccess: true}`; without a token it is `401 token.invalid`. What a key
-opens: `32-local-auth.md` § Keys.
+for what is no active space of the account, the tech space included; `404
+key.not_found`. `GET /v1/keys/me` answers a key its record, with `wanted`
+when its tool has asked for spaces, and an app token `{fullAccess: true}`;
+without a token it is `401 token.invalid`. What a key opens:
+`32-local-auth.md` § Keys.
+
+`POST /v1/key-requests` takes `{app, name, spaces?: [{bundle, title,
+access}]}`, ignores fields it does not know, and answers `201 {id, secret,
+code, expiresAt}`. Errors: `400 request.invalid_field`, `403
+request.from_web_page` with an `Origin` header, `403 token.forbidden` with a
+key of another app, `429 key_request.too_many`. `POST …/collect` takes
+`{secret}` and answers `{status: "waiting"}`, or `{status: "allowed", key?,
+…}` with the key's record and `wanted`, once; `403 key_request.denied`, `404
+key_request.not_found`. `GET /v1/key-requests` lists `{requests: [{id, code,
+app, name, keyId?, spaces, createdAt, expiresAt}]}`. `PUT` takes `{decision:
+"allow" | "deny", spaces?: [{spaceId, access, bundles?}], allSpaces?}` and
+answers `204`; `404 key_request.not_found` for a request that has ended or
+has its answer, `404 space.not_found`. All need an open account. The whole
+flow with an example: `32-local-auth.md` § Asking for a key.
 
 `/v1/openapi.json` serves the **OpenAPI 3.1** document generated from
 the handler annotations and the `internal/api` request structs — the

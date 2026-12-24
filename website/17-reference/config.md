@@ -39,7 +39,7 @@ CLI-side flags (`--addr`, `--timeout`, `--verbose`, `--api-token` / `ANY_TOKEN`,
 | `webUI.enabled` | — | `true` | serve the embedded `/ui` debug harness; embedded mobile hosts force it off |
 | `auth.walletPath` | `ANY_WALLET_PATH` | `""` | explicit wallet file = manual mode, no per-account nesting |
 | `auth.passkeyEnv` | — | `ANY_WALLET_PASSKEY` | name of the env var holding the wallet passkey |
-| `auth.requireTokens` | `ANY_AUTH_REQUIRE_TOKENS` | `false` | refuse every call without a token but `GET /v1/health`, refuse a foreign `Host`, and do not serve `/ui` ([Security model](../operations/security-model.html#requiring-tokens)) |
+| `auth.requireTokens` | `ANY_AUTH_REQUIRE_TOKENS` | `false` | refuse every call without a token but `GET /v1/health` and a tool's request for a key, refuse a foreign `Host`, and do not serve `/ui` ([Security model](../operations/security-model.html#requiring-tokens)) |
 | `network.nodeconfPath` | `ANY_NETWORK_NODECONF_PATH` | — | path to a nodeconf YAML; `network.nodeconf` takes it inline. Neither set ⇒ the embedded **production** nodeconf |
 | `storage.topology` | — | `shared` | `shared` or `per-space` |
 | `sync.dialTimeout` | — | `10s` | |

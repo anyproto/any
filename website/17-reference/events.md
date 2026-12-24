@@ -134,6 +134,7 @@ Filters are repeatable query params — AND across dimensions, OR within one; `t
 | `process.started` / `progress` / `done` / `failed` / `cancelled` / `cancel` | the process's scope | the process descriptor and counters, plus `embedding` on `index.embed` ([Processes](../notifications/processes.html)) |
 | `links.updated` | device | `{spaceId, targets, truncated?}` — canonical targets whose backlinks changed (≤ 200) |
 | `account.deletion` | device | `{state, deleteAt?, fetchedAt}` — the account's deletion state on the network changed |
+| `key_request.created` | device | none — an outside tool [asks for a key](../operations/security-model.html#a-tool-asks-for-its-key); read `GET /v1/key-requests` |
 
 See [Event bus](../realtime/event-bus.html).
 
