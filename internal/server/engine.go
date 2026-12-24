@@ -309,6 +309,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 			engineLog.Info("account pinned to network", zap.String("networkId", networkId))
 		}
 	}
+	steps.step("sdk setup", nil)
 
 	if cfg.Index.Enabled {
 		var hook func(indexer.ProcessUpdate)
