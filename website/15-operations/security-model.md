@@ -31,6 +31,7 @@ It is off by default, and fixed until the server restarts. With it on:
 
 - every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only three calls answer without one: `GET /v1/health`, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network, and the two with which a tool [asks for a key](#a-tool-asks-for-its-key) and collects it. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
 - the `/ui` debug page is not served;
+- an `<img>` or a `<video>` needs a [signed link](#file-links);
 - a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`.
 
 The CLI goes on working on a standalone server. For another program, create a token:
@@ -40,9 +41,26 @@ TOKEN=$(any token create my-script | jq -r .token)     # printed once
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:2046/v1/spaces
 ```
 
-`401 token.invalid` means the caller needs a new token and says nothing about the account. If you hold the owner's credential, drop the old token before you create a new one (unset `ANY_TOKEN` before `any token create`): a request that carries it is refused. A program that was given its token leaves that to its host, which decides whether it gets another one. `401 auth.required` means no account is open. Until one is, the server cannot tell an unknown token from a [key](#keys-for-outside-tools), so an old token gets that answer too, the sign-in call included: drop it before you sign in.
+`401 token.invalid` on a call with a token, or with none, means the caller needs a new token and says nothing about the account. If you hold the owner's credential, drop the old token before you create a new one (unset `ANY_TOKEN` before `any token create`): a request that carries it is refused. A program that was given its token leaves that to its host, which decides whether it gets another one. `401 auth.required` means no account is open. Until one is, the server cannot tell an unknown token from a [key](#keys-for-outside-tools), so an old token gets that answer too, the sign-in call included: drop it before you sign in.
 
 > **Note.** A token does not protect from a program that runs as your user and reads your files: it can read the standalone server's token and the data dir itself.
+
+### File links
+
+An `<img>` or a `<video>` cannot send a token. An app that owns a managed server signs the URL instead, with the control token it holds:
+
+```js
+import { createHmac } from "node:crypto";
+
+const path = `/v1/spaces/${spaceId}/files/${fileId}/content`;
+const linkKey = createHmac("sha256", controlToken).update("any file links v1").digest();
+const sig = createHmac("sha256", linkKey).update(`${accountId}\n${path}`).digest("hex");
+const url = `http://${address}${path}?sig=${sig}`;
+```
+
+`address` is the one the server printed after `LISTENING` or returned from the start, and `accountId` the id of the open account. The avatars, `/v1/account/icon` and `/v1/identities/:identity/icon`, are signed the same way; no other route takes `sig`. Only the path is signed, so a thumbnail (`&variant=thumb`) has the signature of its original.
+
+A link stays the same as long as the control token and the account do, also over a restart on the same port. When a mobile app's server comes back on another port, put the new `address` into the URL; the signature stays. A wrong signature, or one for another account, answers `401 token.invalid`: check which account is open and sign again. A new app token doesn't help. A page may get links or the link key, which opens files and avatars for reading and nothing else, but never the control token. A standalone server has no control token and takes no links.
 
 ### Keys for outside tools
 
@@ -169,7 +187,7 @@ Neither boundary covers an inference request. A model provider reads the prompt 
 | mnemonic | standalone: inside `wallet.key`; managed: memory only — the host supplies it over `POST /v1/auth` on every boot | printed once by `any init`; back it up, it is the account |
 | `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the mnemonic and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
 | `device.key` | `<account-dir>/device.key`, mode 0600 | managed; the device key only — the host supplies the account key on each boot and the server holds it in memory |
-| control token | printed once as `CONTROL_TOKEN <hex>` to the spawning host, or passed in-process | managed; never logged, never on disk; the CLI takes it from `ANY_CONTROL_TOKEN` |
+| control token | printed once as `CONTROL_TOKEN <hex>` to the spawning host, or passed in-process | managed; never logged, never on disk; the CLI takes it from `ANY_CONTROL_TOKEN`; the key of [file links](#file-links) is made from it |
 | server token | `<root>/server-<ip>-<port>.token`, mode 0600 | standalone; opens everything on the server at that address; new on every start, removed when a clean shutdown starts; one left by a killed server opens nothing |
 | app tokens | the app that asked for them; the server holds hashes, in memory | shown once, by the call that creates them; the CLI takes one from `ANY_TOKEN` |
 | keys | the tool that got one; the server holds hashes, in `sdk/` | shown once, by the call that creates them; last until revoked |

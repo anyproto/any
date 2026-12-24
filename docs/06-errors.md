@@ -76,7 +76,7 @@ request.unsupported_media_type   # 415 — a body whose Content-Type is missing 
 
 request.foreign_host             # 403 — tokens are required and the Host header names something else than localhost or a loopback IP
 
-token.invalid                    # 401 — the token is malformed, unknown or ended (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
+token.invalid                    # 401 — the token is malformed, unknown or ended, or the signature of a file link is wrong (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
 token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a bundle under "app:" of another app, a route it never opens; a route without an access rule is a 404, not this
 key.not_found                    # 404 — no key of the open account has this id
 request.from_web_page            # 403 — POST /v1/key-requests with an Origin header: a web page cannot ask for a key

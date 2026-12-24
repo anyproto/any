@@ -121,6 +121,9 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		keys := d.keys.Load() // once: an account may open or close meanwhile
 		tok, sent := d.bearerToken(c.Request(), keys)
+		if !sent && access.fileLink {
+			tok, sent = d.fileLinkToken(c)
+		}
 		if sent && tok == nil {
 			// It may be a key: a tool tries again on this, and gives up on
 			// token.invalid.
@@ -129,7 +132,7 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 					"no account is open, so the token cannot be checked", nil)
 			}
 			return writeError(c, http.StatusUnauthorized, "token.invalid",
-				"the token is malformed or unknown, or it has ended", nil)
+				"the token, or the signature of the link, is wrong or has ended", nil)
 		}
 		switch {
 		case access.rule == accessPublic:

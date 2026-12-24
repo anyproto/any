@@ -694,9 +694,10 @@ media elements straight at it and let the browser stream/seek:
 <video src="http://127.0.0.1:2046/v1/spaces/SP/files/F2/content" controls>
 ```
 
-A media element cannot send a header: on a server that requires tokens
-(`32-local-auth.md`) it is refused, and the client requests the content
-itself with its token.
+A media element cannot send a header. On a server that requires tokens the
+host of a managed server signs the URL, avatars included
+(`32-local-auth.md` § File links); a client of a standalone one requests the
+content itself with its token.
 
 Reference a file from a record as its `fileId` (plus whatever denorm
 you want for instant rendering — size, mime, name are stable). For
@@ -1468,7 +1469,8 @@ engine.
   initially) and compare them against each `SetDeviceState` result.
   When either value changes, update the base URL, cancel open SSE
   streams, reset idle HTTP connections, and resubscribe; when neither
-  changes, keep existing streams open.
+  changes, keep existing streams open. File links need a new `address`
+  too, and keep their signature (`32-local-auth.md` § File links).
 - **Restart only on failure.** Code `8` (not running) means the server
   must be started. Code `9` (listen failed) leaves the engine running
   without a listener: retry `SetDeviceState`, then stop and start if

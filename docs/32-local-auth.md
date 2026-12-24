@@ -21,6 +21,7 @@ as no token.
 | key | `Authorization: Bearer <key>` | the spaces the user chose (§ Keys) |
 | server token, standalone server only | `Authorization: Bearer <token>` | everything |
 | control token, managed server only | `X-Any-Control-Token: <token>` | the owner's operations, and nothing else |
+| file link, managed server only | `?sig=<signature>` in the URL | one file or avatar, to read (§ File links) |
 
 A token is 32 random bytes in hex, an opaque string to the client, and a
 key is a token too. The server keeps the SHA-256 of each: of app tokens
@@ -116,6 +117,84 @@ only with their account (§ Keys). An app token of an earlier run gets the
 same answer, from `POST /v1/auth` and `POST /v1/tokens` too. So a host
 drops that token before it signs in, and a client that uses the server's
 own token reads its file again before it shows a sign-in screen.
+
+## File links
+
+An `<img>` or a `<video>` cannot send a header. So the app that holds the
+control token of a managed server signs the URL instead, and the element
+loads it as it is. Use a link wherever a URL goes straight into an element
+or a player. A request your own code makes sends its token.
+
+Three routes take a link, to read only:
+
+- `GET /v1/spaces/:spaceId/files/:fileId/content`
+- `GET /v1/account/icon`
+- `GET /v1/identities/:identity/icon`
+
+```
+linkKey = HMAC-SHA256(key: control token, message: "any file links v1")
+sig     = HMAC-SHA256(key: linkKey, message: accountId + "\n" + path), in hex
+link    = path + "?sig=" + sig
+```
+
+- The first key is the text of the control token, as `X-Any-Control-Token`
+  has it: do not decode its hex. The second is the 32 bytes of `linkKey`,
+  not their hex.
+- An app that chooses the control token itself takes 32 random bytes, in
+  hex. Whoever has a link can test guesses at the token without the server.
+- `accountId` is the id of the open account, as `POST /v1/auth` returned it.
+- `path` is the path of the URL as it is sent, percent-encoding included,
+  without the address and without the query.
+- `sig` is 64 lowercase hex digits.
+
+An example to check your code against:
+
+| | |
+|---|---|
+| control token | `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef` |
+| `linkKey`, in hex | `7c82d7911cc40dee0f261dad0712327cb4d58533edeaeb3a620b4ac865017b34` |
+| `accountId` | `A7exampleAccount` |
+| `path` | `/v1/spaces/bafyexamplespace.1a2b3c/files/examplefile/content` |
+| link | `/v1/spaces/bafyexamplespace.1a2b3c/files/examplefile/content?sig=072fc973df33cc635eca7b84521d9b4861c3812dd9faf84c546b743821a8084e` |
+
+The app makes its links itself, without a call to the server. Only the path
+is signed: `variant` and parameters of your own, such as `v=2` for a new
+avatar, go beside `sig`, and a thumbnail has the signature of its original.
+`Range` works as with a token.
+
+**A link stays the same as long as the control token and the account do**,
+so a cache can keep what it has loaded. It has no time limit.
+
+| What happens | The links you have |
+|---|---|
+| another account opens | `401 token.invalid`: sign again with the new `accountId`. They work again once their own account is open |
+| no account is open | `401 auth.required`: they work again once their account is open |
+| the server restarts with the same control token, or moves to another port | their signatures stay right. The address is a part of the URL too, so a new port needs new URLs |
+| the server starts with another control token | `401 token.invalid`: sign again |
+
+An app that runs the server in its own process keeps one control token for
+its life, and the port as long as it can:
+
+- `SetDeviceState` gives a dead listener its old port back, or another one
+  when that is taken, without a restart (`08-clients.md` § 19).
+- After a stop, start again on the address the server had. If another program
+  has the port, the start fails with `embedded.CodeAddressInUse` (code `10` on
+  iOS and Android). Then start on another one.
+
+When the address changed, put the new one into your URLs and reload the
+players; the signatures stay.
+
+**What a page may get.** Finished links, or the link key, if it makes the
+links itself. The link key opens the files and avatars of the open account,
+to read, and nothing else. Never give a page the control token. Whoever has
+a link can load that file, so keep links out of your logs; the server logs
+the path only.
+
+**How it is checked.** An `Authorization` header wins, and `sig` counts only
+without one. While tokens are optional a right `sig` works too, and a wrong
+one is refused like a wrong token, so an app can always sign. On every other
+route `sig` means nothing, and on a standalone server too: that one has no
+control token, and its clients send their token.
 
 ## Keys
 
@@ -462,8 +541,8 @@ on:
   takes a token. The owner's operations of a managed server take the
   control token instead (`403 control.forbidden`).
 - **`/ui` is not served.** A page loaded by address cannot send a header.
-  The same goes for a file: an `<img>` or `<video>` that points at the
-  server is refused, so a client fetches the bytes itself.
+- **An `<img>` or a `<video>` needs a file link** (§ File links). On a
+  standalone server there are none, so a client fetches the bytes itself.
 - **A foreign `Host` answers `403 request.foreign_host`.** The host must be
   `localhost` or a loopback IP, on any port. This stops a web page whose
   own domain resolves to `127.0.0.1`: it is same-origin with itself, so
@@ -500,10 +579,10 @@ CORS preflights carry no credentials and are answered before the check;
 
 | Answer | When |
 |---|---|
-| `401 token.invalid` | an account is open and the token is malformed, unknown or ended; or none was sent where one is needed |
+| `401 token.invalid` | an account is open and the token is malformed, unknown or ended, or the signature of a file link is wrong; or none was sent where one is needed |
 | `403 token.forbidden` | the token is valid and does not open this route, this space or this field |
 | `403 control.forbidden` | managed: the control token is missing or wrong |
-| `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know |
+| `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know, or a file link |
 | `403 request.foreign_host` | tokens are required and `Host` names another machine |
 | `403 request.from_web_page` | a request for a key with an `Origin` header |
 

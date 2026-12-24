@@ -5596,6 +5596,16 @@ const docTemplate = `{
                 ]
             },
             "get": {
+                "parameters": [
+                    {
+                        "description": "Signature of a file link, in place of a token (docs/32-local-auth.md § File links)",
+                        "in": "query",
+                        "name": "sig",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -5618,6 +5628,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Partial Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -7393,6 +7413,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "Signature of a file link, in place of a token (docs/32-local-auth.md § File links)",
+                        "in": "query",
+                        "name": "sig",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -7427,6 +7455,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {
@@ -13090,6 +13128,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "Signature of a file link, in place of a token (docs/32-local-auth.md § File links)",
+                        "in": "query",
+                        "name": "sig",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -13114,6 +13160,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Partial Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "404": {
                         "content": {

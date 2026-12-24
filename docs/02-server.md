@@ -71,7 +71,9 @@ token and prints it as the second line of the stdout handshake
 parent owns that pipe. An in-process host passes its own through
 `embedded.Options.ControlToken` (required in managed). The token is
 never logged. It opens these operations and nothing else; the tokens of
-the callers are in `32-local-auth.md`.
+the callers are in `32-local-auth.md`. The host also signs its links to files
+and avatars with a key made from it (`32-local-auth.md` § File links), so one
+that runs the server in-process keeps the same token over a restart.
 
 **Server token.** A standalone server has nobody to hand a credential to,
 so it leaves its own token in `<root>/server-<ip>-<port>.token`, which

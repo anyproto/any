@@ -16,7 +16,7 @@ The `any` server listens on `127.0.0.1:2046` and exposes one JSON API under `/v1
 - **Body limit** 1 MB on every route except file attach, the avatar upload and local-store import, whose raw bodies stream past it.
 - **Strict bodies**: endpoints whose OpenAPI schema carries `additionalProperties: false` answer `400 request.unknown_field` for any unknown top-level key. `GET /v1/openapi.json` is the authoritative list.
 - **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` answers `401 auth.required`.
-- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always refused: `401 token.invalid`, or `401 auth.required` while no account is open ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)).
+- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always refused: `401 token.invalid`, or `401 auth.required` while no account is open ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)). Three `GET` routes take `?sig=` instead, for an `<img>` or a `<video>` ([file links](../operations/security-model.html#file-links)).
 - **Tech space**: `GET /v1/account` returns its id as `techSpaceId`. It is a valid `:spaceId` for bundles, for types, collections and records on bundle roots, and for the space read, sync-status, debug and sync routes; every other space-scoped route there answers `405 space.unsupported`.
 
 ### Write result
@@ -74,7 +74,7 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 | GET | `/v1/account` | — | `{id, metadata?, techSpaceId, deletion?}` | `deletion` is the deletion state below, as the network last gave it; never waits for the network |
 | PUT | `/v1/account/metadata` | `{name?, description?}` | 204 | at least one field (`400 request.missing_field`), both replaced; `iconCid` is refused (`400 request.invalid_field`); the profile is encrypted — contacts see it only after a shared-space or 1-1 key exchange |
 | PUT | `/v1/account/icon` | raw raster-image body; `?name=` | `{name?, description?, iconCid}` | the avatar; type read from the bytes (`415 account.icon_not_image`), 1 MiB cap (`413 account.icon_too_large`), empty body `400 request.missing_field` |
-| GET | `/v1/account/icon` | — | image bytes (Range) | `404 account.icon_not_found`, `409 file.not_available` |
+| GET | `/v1/account/icon` | `?sig` | image bytes (Range) | `404 account.icon_not_found`, `409 file.not_available` |
 | DELETE | `/v1/account/icon` | — | 204 | no-op without an avatar |
 | POST | `/v1/account/access-code` | `{code}` | `{status: accepted\|already_redeemed, redemptionId?}` | signs the code with the account key and relays it to the invite service at `access.redeemUrl` (also answers while a login waits for its first sync); `409 access.disabled` without one; refusals are `access.*` with the service's code in `details.code` |
 | GET | `/v1/account/limits` | — | `{storage?: {limitBytes, usageBytes, fetchedAt}, sharedSpaces?: {limit, fetchedAt}, childSpaces?: {limit, fetchedAt}}` | what the network grants the account; waits for the network at most 5 s, and not at all while it is failing or slow; each part is the network's last answer (`fetchedAt`), omitted when it never answered on this device; never fails on an unreachable network |
@@ -82,7 +82,7 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 | DELETE | `/v1/account/deletion` | — | `{state, deleteAt?, fetchedAt}` | reverts a pending deletion; also answers while a login waits for its first sync; managed: control token; `409 account.deletion_not_pending`, `409 account.deleted`, `409 account.not_on_network`, `503 account.network_unavailable` |
 | GET | `/v1/identities` | — | `{identities: [IdentityInfo]}` | account-global directory of every identity encountered; carries no rights |
 | GET | `/v1/identities/:identity` | — | `IdentityInfo` | `404 identity.not_found` |
-| GET | `/v1/identities/:identity/icon` | — | image bytes (Range) | the avatar the row's `iconCid` names, fetched by content address; `404 identity.icon_not_found`, `409 file.not_available` |
+| GET | `/v1/identities/:identity/icon` | `?sig` | image bytes (Range) | the avatar the row's `iconCid` names, fetched by content address; `404 identity.icon_not_found`, `409 file.not_available` |
 | GET | `/v1/identities/subscribe` | — | SSE `identities` frames | see [Events](events.html) |
 
 `IdentityInfo` = `{identity, name?, description?, iconCid?, spaceIds}`. Details: [Identities](../auth/identities.html).
@@ -332,7 +332,7 @@ A change is `{objectId, dataset, recordIds, tags, changeId}`. The cursor is opaq
 | GET | `/v1/spaces/:spaceId/files/stats` | — | `{total, durable, inflight, limited, planRequired}` | |
 | GET | `/v1/spaces/:spaceId/files/subscribe` | — | SSE `status` frames | local transitions only |
 | GET | `/v1/spaces/:spaceId/files/:fileId` | — | `FileInfo` | `404 file.not_found` |
-| GET | `/v1/spaces/:spaceId/files/:fileId/content` | `?variant` | bytes, Range/206 | `409 file.not_available` |
+| GET | `/v1/spaces/:spaceId/files/:fileId/content` | `?variant`, `?sig` | bytes, Range/206 | `409 file.not_available` |
 | GET | `/v1/spaces/:spaceId/files/:fileId/status` | — | status (`durable\|inflight\|limited\|plan_required`) | |
 | POST | `/v1/spaces/:spaceId/files/:fileId/pin` | — | 204 | |
 | POST | `/v1/spaces/:spaceId/files/:fileId/retry` | — | 204 | |

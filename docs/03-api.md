@@ -627,7 +627,8 @@ Avatar responses — own and a contact's — carry the type the bytes
 themselves declare (a non-image serves as `application/octet-stream`),
 `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that
 forbids every load: the bytes were chosen by another account and must
-never run as a document on the API origin.
+never run as a document on the API origin. Both `GET` routes take a file
+link, `?sig=`, instead of a token (`docs/32-local-auth.md` § File links).
 
 **Access codes.** `POST /v1/account/access-code {"code": "K7QX-4MDP-…"}`
 signs `{purpose, ownerAnyId, code, ts}` with the account key and posts it to
@@ -5356,6 +5357,9 @@ reader is seekable). Browser tags work directly:
 <img src="http://127.0.0.1:2046/v1/spaces/SP/files/FILE/content">
 ```
 
+A tag sends no token. On a managed server that requires one the URL gets a
+signature, `?sig=`, beside `variant` (`docs/32-local-auth.md` § File links).
+
 Content not yet local streams in on demand — from a peer holding the
 file (local-network or global p2p), otherwise (or when the peer fails)
 from the network's public read base; every fetched block persists, so
@@ -6265,7 +6269,8 @@ keeps the QUIC listener down.
   the route's rule, after CORS and ahead of the JSON body check and the
   engine gate. `401 token.invalid`, or `401 auth.required` for a token it
   does not know while no account is open; `403 token.forbidden`, `403
-  control.forbidden`. With tokens required, a `Host` check runs before it
+  control.forbidden`. Three `GET` routes take a file link, `?sig=`, in place
+  of a token. With tokens required, a `Host` check runs before it
   (`403 request.foreign_host`).
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
   on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,

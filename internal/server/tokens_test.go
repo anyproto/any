@@ -396,7 +396,8 @@ func TestToken_CORS(t *testing.T) {
 }
 
 // TestToken_NeverLogged runs itself in a child process, which sends requests
-// with tokens, served, refused and panicking, and reads all it printed.
+// with tokens and file links, served, refused and panicking, and reads all it
+// printed.
 func TestToken_NeverLogged(t *testing.T) {
 	const childEnv = "ANY_TEST_TOKEN_SECRETS"
 	if file := os.Getenv(childEnv); file != "" {
@@ -409,7 +410,7 @@ func TestToken_NeverLogged(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	printed := string(out)
-	for _, line := range []string{"panic recovered", "app token created", "key created", "key changed", "key revoked", "/v1/shutdown"} {
+	for _, line := range []string{"panic recovered", "app token created", "key created", "key changed", "key revoked", "/v1/shutdown", iconPath} {
 		require.Contains(t, printed, line, "the log is not in the output")
 	}
 	secrets, err := os.ReadFile(file)
@@ -429,14 +430,17 @@ func tokenLogChild(t *testing.T) []string {
 	s.login(t, `{}`)
 	key, id := s.key(t, `,"fullAccess":true`)
 	secrets := []string{strings.TrimPrefix(app[echo.HeaderAuthorization], "Bearer "), s.d.controlToken, "a-wrong-secret-token",
-		strings.TrimPrefix(key[echo.HeaderAuthorization], "Bearer ")}
+		strings.TrimPrefix(key[echo.HeaderAuthorization], "Bearer "), s.sig(iconPath), "a-wrong-link-signature"}
 	s.ok(t, http.MethodPut, "/v1/keys/"+id, `{"name":"a tool","fullAccess":true}`, s.owner)
 	defer func() { s.ok(t, http.MethodDelete, "/v1/keys/"+id, "", s.owner) }()
+	const iconRoute = "GET " + iconPath + "?sig="
 	for route, headers := range map[string]map[string]string{
 		"GET /v1/keys":                       s.owner,
 		"GET /v1/keys/me":                    key,
 		"GET /v1/spaces":                     key,
-		"GET /v1/boom":                       app,
+		"GET /v1/boom?sig=" + secrets[4]:     app,
+		iconRoute + secrets[4]:               nil,
+		iconRoute + secrets[5]:               nil,
 		"GET /v1/auth":                       app,
 		"GET /v1/health":                     bearer(secrets[2]),
 		"DELETE /v1/auth/login":              app,

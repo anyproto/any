@@ -29,6 +29,9 @@ type routeAccess struct {
 	// bodySpace: the space of the rule is named in the body, not by the
 	// :spaceId of the path, so the handler checks it (limitedKey).
 	bodySpace bool
+	// fileLink: a signature in the URL opens the route like a token, for an
+	// <img> or a <video>, which sends no header (file_links.go).
+	fileLink bool
 }
 
 // routeAccessRules gives every route its access rule, keyed "METHOD
@@ -64,7 +67,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/account":                   {rule: accessAnyToken},
 	"PUT /v1/account/metadata":          {rule: accessFull},
 	"PUT /v1/account/icon":              {rule: accessFull},
-	"GET /v1/account/icon":              {rule: accessFull},
+	"GET /v1/account/icon":              {rule: accessFull, fileLink: true},
 	"DELETE /v1/account/icon":           {rule: accessFull},
 	"POST /v1/account/access-code":      {rule: accessFull},
 	"GET /v1/account/limits":            {rule: accessFull},
@@ -73,7 +76,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/identities":                {rule: accessFull},
 	"GET /v1/identities/subscribe":      {rule: accessFull},
 	"GET /v1/identities/:identity":      {rule: accessFull},
-	"GET /v1/identities/:identity/icon": {rule: accessFull},
+	"GET /v1/identities/:identity/icon": {rule: accessFull, fileLink: true},
 	"GET /v1/devices":                   {rule: accessFull},
 	"POST /v1/devices/query":            {rule: accessFull},
 	"POST /v1/devices/query/subscribe":  {rule: accessFull},
@@ -264,7 +267,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/spaces/:spaceId/files/stats":                              {rule: accessSpaceRead},
 	"GET /v1/spaces/:spaceId/files/subscribe":                          {rule: accessSpaceRead},
 	"GET /v1/spaces/:spaceId/files/:fileId":                            {rule: accessSpaceRead},
-	"GET /v1/spaces/:spaceId/files/:fileId/content":                    {rule: accessSpaceRead},
+	"GET /v1/spaces/:spaceId/files/:fileId/content":                    {rule: accessSpaceRead, fileLink: true},
 	"GET /v1/spaces/:spaceId/files/:fileId/status":                     {rule: accessSpaceRead},
 	"POST /v1/spaces/:spaceId/files/:fileId/pin":                       {rule: accessSpaceWrite},
 	"POST /v1/spaces/:spaceId/files/:fileId/retry":                     {rule: accessSpaceWrite},

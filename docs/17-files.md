@@ -123,6 +123,10 @@ flight when the engine tears down (shutdown, logout, account switch)
 is cut 1s later, even if its client stopped reading. After a cut the
 client retries with a `Range` from where it stopped.
 
+An `<img>` or a `<video>` can point straight at the URL. When the server
+requires tokens, the host of a managed one signs it: `32-local-auth.md`
+§ File links.
+
 ## Cache, offload, pin
 
 Local bytes (CARv2s) are a cache once a file is durable:
