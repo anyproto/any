@@ -4882,7 +4882,9 @@ already-read message) the ancestry holds nothing unread, so only the
 reaction clears; when unread messages coexist, mark the visible ones
 read first so the only extra thing this clears is messages the user has
 already seen. It is a no-op (still `204`, never `404`) on a message with
-no unread reactions. All three return `204`, are idempotent and
+no unread reactions. `read-all` and `reactions-read` answer `404
+object.not_found` for a chat that is not in this space. All three return
+`204`, are idempotent and
 forward-only (no mark-unread), work offline, and sync across the
 account's devices.
 Read state is private — no read receipts. The SDK materializes
