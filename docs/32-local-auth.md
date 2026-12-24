@@ -159,6 +159,7 @@ closes, so a crash can lose the last of it.
 | | |
 |---|---|
 | in its spaces | the objects, types, collections, files, chats, search, history and bundles; reading the members |
+| bundles under `app:` | reads all of them; installs, changes and removes those of its own app, `app:<app>/…`. A key without an `app` changes none |
 | `POST /v1/catalog/:usecaseId/setup` | into a space it writes |
 | `GET /v1/spaces` | lists its spaces only |
 | `GET /v1/spaces`, `GET /v1/spaces/:spaceId` | without `push`, `settings` and `anySpaceType`; `parentSpaceId` only when that is one of its spaces |
@@ -171,6 +172,9 @@ a key that reads, and what spans spaces or the account, such as events,
 processes, identities, push, the local store and `spaces/query`. So do
 changing members, invites, guest keys, a space's settings and deleting a
 space.
+
+A key that writes a space can delete the root object of another app's bundle
+like any other object there, and the bundle goes with it.
 
 An id of another space in a request finds nothing, as an unknown id does.
 One thing still shows: a refused property write that names a type of
@@ -218,7 +222,8 @@ have for a space, or is left out.
 
 `bundle` is the id of the bundle that marks a space for this use:
 `app:<your slug>/<use>`, where you choose `<use>`, by the rule of `app` too.
-You install it yourself in step 5.
+You install it yourself in step 5. `title` is for the user to read, also if it
+names a space: nothing in the answer depends on it.
 
 **2. Show the code**, with both ways to answer: "Allow Any Agents in Any,
 code K7P4QX, or run `any key approve K7P4QX`".
@@ -233,12 +238,13 @@ code K7P4QX, or run `any key approve K7P4QX`".
 // 200, the user has allowed it
 { "status": "allowed", "key": "9c1e…",
   "id": "1f0a…", "name": "Any Agents", "app": "any-agents",
-  "spaces": [ { "spaceId": "bafy…", "access": "write" } ],
+  "spaces": [ { "spaceId": "bafy…", "access": "write" }, { "spaceId": "bafz…", "access": "write" } ],
   "createdAt": "2026-01-01T10:01:30Z",
   "wanted": [
     { "bundle": "app:any-agents/private", "state": "approved",
-      "spaces": [ { "spaceId": "bafy…", "access": "write", "installed": false } ] },
-    { "bundle": "app:any-agents/team", "state": "not_approved", "spaces": [] } ] }
+      "spaces": [ { "spaceId": "bafy…", "access": "write", "installed": true, "shared": false } ] },
+    { "bundle": "app:any-agents/team", "state": "approved",
+      "spaces": [ { "spaceId": "bafz…", "access": "write", "installed": false, "shared": true } ] } ] }
 ```
 
 | Answer | What to do |
@@ -257,11 +263,26 @@ That marks the space, also for the user's other devices and for its members.
 A space you only read you use as it is, without the bundle.
 
 ```json
-// POST /v1/spaces/bafy…/bundles
-{ "id": "app:any-agents/private", "name": "Any Agents", "xKey": "any-agents-private", "hidden": true }
+// POST /v1/spaces/bafz…/bundles
+{ "id": "app:any-agents/team", "name": "Any Agents", "xKey": "any-agents-team", "hidden": true }
 ```
 
-It installs nothing where the bundle is already.
+- It installs nothing where the bundle is already.
+- `409 bundle.not_ready`: the space has not arrived on this device. Try again
+  every few seconds and do not use the space before.
+- `403 space.read_only`: the key may write, but the user only reads in this
+  space. Use it like one you only read.
+- Leave the root a created one, without `derived`: a derived bundle can never
+  be removed, and a space picked by mistake would keep the mark. `DELETE
+  /v1/spaces/bafz…/bundles/app:any-agents%2Fteam` takes it away.
+- **Trust `shared: false` only together with `installed: true`.** Both are
+  `false` as well for a space that this device has not read yet, even if the
+  install then answers `200` at once. So read `GET /v1/keys/me` again after
+  the install, before you put private data there.
+- **Ask your user before you put private data into a space that is `shared`.**
+  Any member who can write there may have marked it, and with `allSpaces` such
+  a space serves the use without having been chosen for it. If several spaces
+  serve a use that needs one, let the user pick.
 
 **To ask for more spaces later**, send the same request with your key in
 `Authorization`; `app` must be the app of the key. The user is asked again.
@@ -284,19 +305,41 @@ sorted by the bundle's id. `GET /v1/keys/me` gives it too, as of now.
 | `state` | Meaning | What the tool does |
 |---|---|---|
 | `approved` | the listed spaces of the key serve this use | uses them. `access` is what the user gave, which may be less than was asked |
-| `not_approved` | the user chose no space for it | says so. It creates a space only when the user asks for that |
-| `none` | no space of the account carries the bundle | creates a space (`POST /v1/spaces`), which joins the key, and installs the bundle there |
-| `syncing` | this device does not know yet whether there is one | asks `GET /v1/keys/me` again later, and creates nothing |
+| `not_approved` | a space of the account carries the bundle, and the user has not given it to the key for this use | says so, and can ask for more spaces. It creates a space only when the user asks for that |
+| `none` | no space of the account carries the bundle | if it needs a space for this use, creates one (`POST /v1/spaces`), which joins the key, and installs the bundle there |
+| `syncing` | no such space is known, but this device has not seen all of them yet | creates nothing, tells the user and asks `GET /v1/keys/me` again every few seconds |
+
+So a tool that is set up again, or on another device, finds the spaces it
+has marked and makes no second ones. A space is named only when the key opens
+it: `not_approved` does not say which one it is.
+
+**`none` speaks of the mark only.** A tool that has spaces it never marked
+installs its bundles in them before it asks: `POST /v1/spaces/:spaceId/bundles`
+takes them from any caller that may write there, on a server that does not
+require tokens without a key too. Otherwise the user picks these spaces in the
+answer, or the tool gets `none` and makes second ones.
 
 **The user's choice decides which spaces serve a use.** A space the user
 chose for one or more uses serves exactly those, whatever bundles it carries.
-A space chosen for none, because the tool created it or got it without a use,
-serves the uses whose bundle it carries. Taking a space away from the key
-(`PUT /v1/keys/:id`) also forgets what it was chosen for.
+A space chosen for none, because the tool created it, got it without a use or
+has all spaces, serves the uses whose bundle it carries. Taking a space away
+from the key (`PUT /v1/keys/:id`) also forgets what it was chosen for.
 
-A tool handles all four states. This server does not look for the bundle in
-spaces the key does not name, so it answers `approved` and `not_approved`
-only.
+**When `none` is certain.** The server looks into the active spaces of the
+account. It answers `none` when it has the list of spaces and the bundles of
+each, one-to-one spaces and bao's aside: a mark there counts, but `none` does
+not wait for them.
+
+- On an account with one device (`23-devices.md`) it has them once they are
+  here, with a network or without. So a new user without a network can start.
+- With more devices, a sync node or a direct peer must have confirmed them
+  since the server started, because another device may have marked a space.
+  That takes up to a minute or so after a start. Without a network, or while
+  one of the spaces cannot be opened or synced, it stays `syncing`.
+
+The user can end the wait: with a space chosen for the use, the answer is
+`approved`. Two devices set up at the same moment can still create a space
+each.
 
 ### For the app that shows the request
 
@@ -309,16 +352,22 @@ Both calls are the owner's (§ Owner's operations).
     "spaces": [
       { "bundle": "app:any-agents/private", "title": "Memories and sessions", "access": "write" },
       { "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" } ],
-    "createdAt": "2026-01-01T10:00:00Z", "expiresAt": "2026-01-01T10:05:00Z" } ] }
+    "createdAt": "2026-01-01T10:00:00Z", "expiresAt": "2026-01-01T10:05:00Z" } ],
+  "spaces": [
+    { "spaceId": "bafy…", "name": "Agents", "shared": false, "bundles": [ "app:any-agents/private" ] },
+    { "spaceId": "bafz…", "name": "Team", "shared": true, "bundles": [] } ],
+  "syncing": false }
 
 // PUT /v1/key-requests/7d1c… → 204
 { "decision": "allow",
-  "spaces": [ { "spaceId": "bafy…", "access": "write", "bundles": ["app:any-agents/private"] } ] }
+  "spaces": [
+    { "spaceId": "bafy…", "access": "write", "bundles": [ "app:any-agents/private" ] },
+    { "spaceId": "bafz…", "access": "write", "bundles": [ "app:any-agents/team" ] } ] }
 // or
 { "decision": "deny" }
 ```
 
-- The list has the requests that wait for an answer, oldest first. Subscribe
+- `requests` has those that wait for an answer, oldest first. Subscribe
   to `key_request.created` first (`21-events.md`), then read the list after
   every `ready` and on each event: the bus replays nothing. The event is on
   this device's bus, carries nothing, and any app with full access can send
@@ -329,11 +378,23 @@ Both calls are the owner's (§ Owner's operations).
   verified them. Show the name with the slug, and the code to compare. They
   are plain text without control characters: at most 100 characters each,
   and at most 10 uses.
+- **`spaces` beside `requests` has the spaces to choose from**: the active ones
+  of the account, empty when no request waits. `bundles` has the marks of all
+  apps in it, `app:<slug>/<use>`. **Select a space for a use when its
+  `bundles` has the `bundle` of the use and it is not `shared`**; the user can
+  change every choice. In a shared space another member may have set the mark.
+- List the spaces with a mark of the asking `app` first and say why: a tool
+  that calls itself by this slug has used them before. Show which are `shared`,
+  and which carry other marks of the app. Never select "all spaces" for the
+  user.
+- `syncing: true`: this device has not seen all spaces and marks yet. Say so,
+  and read the list again every few seconds while the window is open. A space
+  it could not read yet is in the list without marks, and whether it is shared
+  is then not known: `shared` is `false`.
 - **Only the answer counts**, not what was asked. `spaces` and `allSpaces`
   are as in § Keys, and `bundles` says which of the uses a space is for:
-  none, one or several, in one entry per space. A use that no entry names is
-  `not_approved`, with `allSpaces` too: that opens every space and chooses
-  none.
+  none, one or several, in one entry per space. What the tool is told then is
+  in § The answer for each use.
 - An answer without any space is fine. The key then opens the spaces the tool
   creates with it.
 - For a key that exists, an entry replaces its access to that space and

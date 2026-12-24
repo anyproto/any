@@ -109,7 +109,9 @@ flag, and what it leaves out is taken away. What a key opens is in
 `any key approve <code>` answers a tool that asks for a key; the code is the
 one the tool shows. It looks the request up by its code, shows who asks and
 what for, asks which of your spaces the tool gets for each use, and asks to
-confirm. All of that is on stderr, and anything but `y` or `yes` allows
+confirm. The spaces that carry a mark of the tool come first, and Enter takes
+those marked for the use that nobody else is in (`32-local-auth.md` § For the
+app that shows the request). All of that is on stderr, and anything but `y` or `yes` allows
 nothing and exits 1. With `--space` or `--all-spaces` it only asks to
 confirm; with `--yes` it asks nothing and gives what the flags say, which
 without either flag is no space but those the tool creates. `:BUNDLE` says

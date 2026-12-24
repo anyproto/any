@@ -69,6 +69,7 @@ any key create "Any Agents" --app any-agents --space "$SPACE=write"
 - In its spaces a tool works with objects, types, files, chats, search and history, and reads the member list. `GET /v1/spaces` shows it those spaces only, without their push keys and your private settings.
 - Another space, a write where the key only reads, member changes, invites, deleting a space, and every route that spans spaces answer `403 token.forbidden`.
 - A space the tool creates joins its key, to read and write.
+- A tool marks its spaces with [bundles](../collaboration/bundles.html) under `app:<its slug>/`. It can't install, change or remove those of another app.
 - `--app` is the tool's slug. It never changes, and it is the only app the key can register on this device.
 
 `any key list` shows the keys and when each was last used. `any key change <id> <name>` with the same flags replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.
@@ -83,7 +84,7 @@ You don't have to create the key and paste it into the tool. The tool asks and s
 any key approve K7P4QX
 ```
 
-The command shows who asks and what for, lets you pick the spaces, and asks to confirm. Check that the code is the one your tool shows: the name is the tool's own, and nobody has verified it. The tool gets what you pick, not what it wants. `any key deny K7P4QX` refuses it, and `any key requests` lists the tools that wait. In a script, name the spaces and skip the questions:
+The command shows who asks and what for, lets you pick the spaces, and asks to confirm. Spaces that a tool with the same slug has used before come first, and Enter takes those marked for the use that nobody else is in. Check that the code is the one your tool shows: the name is the tool's own, and nobody has verified it. The tool gets what you pick, not what it wants. `any key deny K7P4QX` refuses it, and `any key requests` lists the tools that wait. In a script, name the spaces and skip the questions:
 
 ```bash
 any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
@@ -120,14 +121,17 @@ curl -s -X POST http://127.0.0.1:2046/v1/key-requests/7d1c…/collect -H 'Conten
   "wanted": [{
     "bundle": "app:any-agents/team",
     "state": "approved",
-    "spaces": [{ "spaceId": "bafy…", "access": "write", "installed": false }]
+    "spaces": [{ "spaceId": "bafy…", "access": "write", "installed": false, "shared": true }]
   }]
 }
 ```
 
 - While the user has not answered, the reply is `{"status": "waiting"}`. `403 key_request.denied` means no: don't ask again by yourself. `404 key_request.not_found` means that the request is over.
 - The key comes once. Keep it where only the user can read it.
-- `wanted` says what became of each use, and `GET /v1/keys/me` repeats it later. `approved`: use the listed spaces, and install your bundle where `access` is `write` and `installed` is false (`POST /v1/spaces/:spaceId/bundles`), which marks the space for the user's other devices. A space you only read you use as it is. `not_approved`: the user chose no space, so say so and create one only when asked. `none`: there is no such space, so create it and install the bundle. `syncing`: not known yet, so ask again later. The server answers the first two; handle all four.
+- `wanted` says what became of each use, and `GET /v1/keys/me` repeats it later. `approved`: use the listed spaces, and install your bundle where `access` is `write` and `installed` is false (`POST /v1/spaces/:spaceId/bundles`), which marks the space for the user's other devices. A space you only read you use as it is. Don't make that bundle `derived`: such a one can't be removed. On `409 bundle.not_ready` the space hasn't arrived on this device: try again before you use it. `403 space.read_only` means that you only read in this space: use it like that. `not_approved`: a space carries your bundle and the user didn't give it to you for this use, so say so and create one only when asked. `none`: no space carries your bundle, so create one if you need it, and install the bundle. If you have spaces from before that you never marked, install your bundles there before you ask. `syncing`: this device hasn't seen all spaces yet, so create nothing and ask again every few seconds.
+- `shared` says that somebody else is in the space, and any member who can write there may have marked it. Ask your user before you put private data into it, and when several spaces serve a use that needs one.
+- Trust `shared: false` only together with `installed: true`: both are also `false` for a space this device hasn't read yet. So install the bundle and read `GET /v1/keys/me` again before you put private data there.
+- `none` is certain. With one device on the account it comes at once, also offline. With several, the network has to confirm the spaces after each start of the server, so offline the answer stays `syncing` until the user picks a space for you.
 - To ask for more spaces later, send the same request with your key in `Authorization`. The key stays the same. If the user picks a space that the key already has, the new access replaces the old; the rest of what the key opens stays.
 - `429 key_request.too_many` means that five requests already wait. A request with an `Origin` header answers `403 request.from_web_page`: a web page can't ask.
 

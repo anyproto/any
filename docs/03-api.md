@@ -240,7 +240,9 @@ key of another app, `429 key_request.too_many`. `POST …/collect` takes
 `{secret}` and answers `{status: "waiting"}`, or `{status: "allowed", key?,
 …}` with the key's record and `wanted`, once; `403 key_request.denied`, `404
 key_request.not_found`. `GET /v1/key-requests` lists `{requests: [{id, code,
-app, name, keyId?, spaces, createdAt, expiresAt}]}`. `PUT` takes `{decision:
+app, name, keyId?, spaces, createdAt, expiresAt}], spaces: [{spaceId, name,
+shared, bundles}], syncing}`: a request's `spaces` is what the tool wants, the
+other one the spaces to choose from. `PUT` takes `{decision:
 "allow" | "deny", spaces?: [{spaceId, access, bundles?}], allSpaces?}` and
 answers `204`; `404 key_request.not_found` for a request that has ended or
 has its answer, `404 space.not_found`. All need an open account. The whole
@@ -2126,6 +2128,11 @@ root before it has stopped arriving — and one id namespace: **ids under
 catalog (§ Catalog, `docs/28-well-known-bundles.md`), so a client
 ensure with such an id is `409 bundle.reserved`, before any wait.
 Reads, resolve and children on a `system:` id work like on any other.
+
+**Ids under `app:` mark a space for an app**, as `app:<slug>/<use>`. A
+limited key installs, resolves, uninstalls and makes children of those of its
+own app only, else `403 token.forbidden`. How a tool uses its marks:
+`32-local-auth.md` § Asking for a key.
 
 ```
 POST   /v1/spaces/:spaceId/bundles                        → 200 {bundle, installed}
