@@ -3,17 +3,14 @@ package server
 import (
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
-	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,6 +50,10 @@ func runServer(t *testing.T, root, addr, mode string, opts ...func(*RunOptions))
 	return bound, stop
 }
 
+func tokenFile(root, addr string) string {
+	return config.ServerTokenPath(root, netip.MustParseAddrPort(addr))
+}
+
 func callServer(t *testing.T, method, addr, path, token string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader("{}"))
@@ -73,8 +74,8 @@ func TestServerToken_TwoServers(t *testing.T) {
 	root := t.TempDir()
 	one, stopOne := runServer(t, root, "127.0.0.1:0", config.ModeStandalone)
 	two, _ := runServer(t, root, "127.0.0.1:0", config.ModeStandalone)
-	tokenOne, fileOne := ReadServerToken(root, one)
-	tokenTwo, fileTwo := ReadServerToken(root, two)
+	tokenOne, fileOne := ReadServerToken(root, one), tokenFile(root, one)
+	tokenTwo, fileTwo := ReadServerToken(root, two), tokenFile(root, two)
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(fileOne)
 		require.NoError(t, err)
@@ -99,12 +100,12 @@ func TestServerToken_TwoServers(t *testing.T) {
 func TestServerToken_Restart(t *testing.T) {
 	root := t.TempDir()
 	addr, stop := runServer(t, root, "127.0.0.1:0", config.ModeStandalone)
-	old, file := ReadServerToken(root, addr)
+	old := ReadServerToken(root, addr)
 	stop()
-	require.NoError(t, os.WriteFile(file, []byte(old+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(tokenFile(root, addr), []byte(old+"\n"), 0o600))
 
 	runServer(t, root, addr, config.ModeStandalone)
-	token, _ := ReadServerToken(root, addr)
+	token := ReadServerToken(root, addr)
 	assert.NotEqual(t, old, token)
 	status, _ := callServer(t, http.MethodGet, addr, "/v1/auth", token)
 	assert.Equal(t, http.StatusOK, status)
@@ -112,46 +113,15 @@ func TestServerToken_Restart(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, status, "the token before")
 }
 
-// TestServerToken_ReplacedListener: a server that moves to another port keeps
-// its token, in the file of its new address, and takes that file away.
-func TestServerToken_ReplacedListener(t *testing.T) {
-	root := t.TempDir()
-	var first *killableListener
-	var ctl *Control
-	addr, stop := runServer(t, root, "127.0.0.1:0", config.ModeStandalone, func(o *RunOptions) {
-		o.Control = func(c *Control) { ctl = c }
-		o.Listen = func(network, addr string) (net.Listener, error) {
-			if first != nil && addr == first.Addr().String() {
-				return nil, syscall.EADDRINUSE // another program has the port
-			}
-			ln, err := net.Listen(network, addr)
-			if err != nil || first != nil {
-				return ln, err
-			}
-			first = newKillableListener(ln)
-			return first, nil
-		}
-	})
-	token, old := ReadServerToken(root, addr)
-	require.NotEmpty(t, token)
-
-	first.killParked()
-	next, _, err := ctl.SetDeviceState(anysyncsdk.DeviceForeground, 0)
-	require.NoError(t, err)
-	moved, file := ReadServerToken(root, next)
-	assert.Equal(t, token, moved)
-	assert.NoFileExists(t, old)
-	status, body := callServer(t, http.MethodGet, next, "/v1/auth", token)
-	assert.Equal(t, http.StatusOK, status, body)
-
-	stop()
-	assert.NoFileExists(t, file)
-}
-
-// TestServerToken_Managed: a managed server leaves no token.
+// TestServerToken_Managed: a managed server leaves no token, and takes away
+// the one of a killed standalone server at its address.
 func TestServerToken_Managed(t *testing.T) {
 	root := t.TempDir()
-	runServer(t, root, "127.0.0.1:0", config.ModeManaged)
+	addr, stop := runServer(t, root, "127.0.0.1:0", config.ModeStandalone)
+	stop()
+	require.NoError(t, os.WriteFile(tokenFile(root, addr), []byte("old\n"), 0o600))
+
+	runServer(t, root, addr, config.ModeManaged)
 	files, err := filepath.Glob(filepath.Join(root, "*.token"))
 	require.NoError(t, err)
 	assert.Empty(t, files)
@@ -165,7 +135,6 @@ func TestReadServerToken(t *testing.T) {
 	assert.Equal(t, "server-__1-2046.token", filepath.Base(path))
 	require.NoError(t, os.WriteFile(path, []byte("tok\n"), 0o600))
 	for addr, want := range map[string]string{"[::1]:2046": "tok", "127.0.0.1:2046": "", "localhost:2046": "", "": ""} {
-		token, _ := ReadServerToken(root, addr)
-		assert.Equal(t, want, token, addr)
+		assert.Equal(t, want, ReadServerToken(root, addr), addr)
 	}
 }

@@ -538,7 +538,7 @@ func TestRequireTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, _ := server.ReadServerToken(root, addr)
+	own := server.ReadServerToken(root, addr)
 	for token, want := range map[string]int{"": http.StatusUnauthorized, own: http.StatusOK} {
 		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/v1/auth", nil)
 		if err != nil {
@@ -551,6 +551,8 @@ func TestRequireTokens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// An unread reply can hold the server's stop for 5 s.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Errorf("GET /v1/auth with token %t: %d, want %d", token != "", resp.StatusCode, want)

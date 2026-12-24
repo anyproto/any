@@ -263,10 +263,9 @@ failed):
   ephemeral loopback port if the port is taken. The HTTP server,
   engine, account, every token, and streams on live connections stay
   intact. `listenerGeneration` starts at `1` on `Start` and increments
-  on each replacement; `Address()`, `<account-dir>/server.addr` and the
-  name of a standalone server's token file follow the replacement. If
-  binding fails, `SetDeviceState` returns code `9` while keeping the
-  engine running so the next call can retry.
+  on each replacement; `Address()` and `<account-dir>/server.addr`
+  follow the replacement. If binding fails, `SetDeviceState` returns
+  code `9` while keeping the engine running so the next call can retry.
 - **SDK state and pool flush.** Each call forwards the state and
   whether the listener was dead to `SDK.SetDeviceState` before
   returning, flushing dead network connections synchronously when due

@@ -504,17 +504,16 @@ The CLI reads the file when there is one and sends the token, so `any
   different accounts. The name carries the address the server is bound to,
   so a client reads the token of the very server it is about to call. In
   an IPv6 address `:` is written `_`. When an embedded server moves to
-  another port (`02-server.md` § Embedded listener and device state), it
-  keeps its token and renames the file.
+  another port (`02-server.md` § Embedded listener and device state), its
+  token stays, and so does the file under the first address.
 - **Written before the first request is served**, with or without an
   account, over a file that is there.
 - **Only the user can read it**, like `wallet.key`: mode 0600 on Linux and
   macOS. Windows has no such mode; there the rights of the data dir decide
   who reads both files, so do not put it in a shared folder.
 - **Removed when a clean shutdown starts.** A killed server leaves its
-  file. The next standalone server on that address in that root replaces
-  it; any other server there refuses the token, and once that server has
-  an account open the CLI's error names the file, to be deleted.
+  file. The next server on that address in that root replaces it, or, when
+  it is a managed one, removes it.
 - **Never written on a managed server.**
 
 For a server addressed by name (`--addr localhost:2046`), for one whose

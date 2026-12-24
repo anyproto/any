@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
@@ -188,11 +189,12 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	defer func() { _ = ln.Close() }()
 	e.Listener = ln
 	boundAddr := ln.Addr().String()
-	if !cfg.Managed() {
-		path := config.ServerTokenPath(root, ln.Addr().(*net.TCPAddr).AddrPort())
-		if err := deps.writeServerToken(path); err != nil {
-			return fmt.Errorf("server token file: %w", err)
-		}
+	tokenFile := config.ServerTokenPath(root, ln.Addr().(*net.TCPAddr).AddrPort())
+	if cfg.Managed() {
+		// The CLI would send what a killed standalone server left here.
+		_ = os.Remove(tokenFile)
+	} else if err := deps.writeServerToken(tokenFile); err != nil {
+		return fmt.Errorf("server token file: %w", err)
 	}
 	// Record the address for the CLI: now for an engine booted before
 	// the bind, and in publishEngine for every later boot.
@@ -231,11 +233,11 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	case <-shutdown:
 		lg.Info("shutdown: POST /v1/shutdown")
 	case err := <-serveErr:
-		deps.removeServerToken()
+		_ = os.Remove(tokenFile)
 		return fmt.Errorf("listen: %w", err)
 	}
 	// While the address in its name is still this server's.
-	deps.removeServerToken()
+	_ = os.Remove(tokenFile)
 
 	// Tear the engine down first so streaming handlers write their
 	// final `closed` frame and every in-flight request drains before

@@ -180,14 +180,11 @@ type deps struct {
 	// engineClosed is RunOptions.EngineClosed.
 	engineClosed func()
 	// boundAddr is the listener's resolved address and addrDir is the live
-	// engine's dir whose server.addr tracks it. tokenFile, named after the
-	// address too, is "" on a managed server (servertoken.go). addrMu is
-	// standalone: a rebind must not wait on authMu, which boot and teardown
-	// hold.
+	// engine's dir whose server.addr tracks it. addrMu is standalone: a
+	// rebind must not wait on authMu, which boot and teardown hold.
 	addrMu    sync.Mutex
 	boundAddr string
 	addrDir   string
-	tokenFile string
 
 	// deviceState* holds the host's latest foreground/background state so
 	// it reaches engines booted later without taking authMu.
@@ -210,7 +207,6 @@ func (d *deps) setBoundAddr(addr string) {
 	if d.addrDir != "" {
 		writeAddrFile(d.addrDir, addr)
 	}
-	d.moveServerToken(addr)
 }
 
 // recordAddrIn points server.addr updates at dir; "" stops tracking.

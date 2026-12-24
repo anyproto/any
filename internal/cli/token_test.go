@@ -4,11 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -396,53 +394,18 @@ func TestCLI_ManagedServer(t *testing.T) {
 	assert.NoError(t, err, "both tokens at once")
 }
 
-// authServer sends the Authorization header and the body of each call to
-// calls, and refuses them with the given code; an empty one means success.
-func authServer(t *testing.T, code string) (addr string, calls chan string) {
-	calls = make(chan string, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		calls <- strings.TrimSpace(r.Header.Get("Authorization") + " " + string(body))
-		w.Header().Set("Content-Type", "application/json")
-		if code != "" {
-			w.WriteHeader(http.StatusUnauthorized)
-			fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused"}}`, code)
-			return
-		}
-		_, _ = io.WriteString(w, `{}`)
-	}))
-	t.Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "http://"), calls
-}
-
-// TestCLI_RefusedFileToken: a killed server leaves its token file, and the
-// error for the token names it. A token the user chose is no file's.
-func TestCLI_RefusedFileToken(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("ANY_DATA_DIR", root)
-	addr, calls := authServer(t, "token.invalid")
-	file := config.ServerTokenPath(root, netip.MustParseAddrPort(addr))
-	require.NoError(t, os.WriteFile(file, []byte("the-dead-one\n"), 0o600))
-	refused := func() string {
-		_, err := runCLI(t, addr, "devices", "list")
-		require.ErrorContains(t, err, "token.invalid")
-		assert.Equal(t, 1, exitCode(nameTokenFile(err)))
-		return nameTokenFile(err).Error()
-	}
-
-	message := refused()
-	assert.Contains(t, message, file)
-	assert.NotContains(t, message, "the-dead-one")
-	assert.Equal(t, "Bearer the-dead-one", <-calls)
-	t.Setenv("ANY_TOKEN", "mine")
-	assert.NotContains(t, refused(), file)
-	assert.Equal(t, "Bearer mine", <-calls)
-}
-
 // TestCLI_TwoTokens: the commands with a --token of their own take the
 // caller's token beside it.
 func TestCLI_TwoTokens(t *testing.T) {
-	addr, calls := authServer(t, "")
+	calls := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls <- r.Header.Get("Authorization") + " " + string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
 	for _, args := range [][]string{
 		{"join", "--token", "the-invite"},
 		{"push", "token", "set", "--platform", "ios", "--token", "the-device"},

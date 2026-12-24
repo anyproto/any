@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -78,15 +77,10 @@ func newClient(timeout time.Duration) *client.Client {
 	return client.New(addr, timeout).WithControlToken(controlToken()).WithToken(bearerToken(addr))
 }
 
-// tokenFile is the file the command's token is from, "" when the user named
-// the token or there is none.
-var tokenFile string
-
 // bearerToken resolves the token for the server at addr: the flag, the
 // environment, else the file the server left in the data dir. Like
 // controlToken it is no flag default, so `--help` never shows it.
 func bearerToken(addr string) string {
-	tokenFile = ""
 	if token := cmp.Or(flags.APIToken, os.Getenv("ANY_TOKEN")); token != "" {
 		return token
 	}
@@ -94,19 +88,7 @@ func bearerToken(addr string) string {
 	if err != nil {
 		return ""
 	}
-	var token string
-	token, tokenFile = server.ReadServerToken(config.ExpandTilde(cfg.DataDir), addr)
-	return token
-}
-
-// nameTokenFile says where a refused token is from when the user did not name
-// it: a server that was killed leaves its file.
-func nameTokenFile(err error) error {
-	var refused *client.ServerError
-	if tokenFile != "" && errors.As(err, &refused) && refused.API.Code == "token.invalid" {
-		return fmt.Errorf("%w (the token is from %s, which may be left from a server that is gone: delete the file, or name another token with ANY_TOKEN)", err, tokenFile)
-	}
-	return err
+	return server.ReadServerToken(config.ExpandTilde(cfg.DataDir), addr)
 }
 
 // controlToken resolves the managed-mode control token: the flag, else
@@ -212,6 +194,6 @@ func Execute() int {
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "any:", nameTokenFile(err))
+	fmt.Fprintln(os.Stderr, "any:", err)
 	return exitCode(err)
 }
