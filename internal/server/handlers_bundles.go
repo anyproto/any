@@ -117,6 +117,9 @@ func (d *deps) bundleEnsure(c echo.Context) error {
 			"bundle ids under "+bundles.ReservedIdPrefix+" are the server's — installed by its catalog, not by clients",
 			map[string]any{"bundleId": inst.Id})
 	}
+	if !limitedKey(c).ownsBundle(inst.Id) {
+		return appBundleForbidden(c)
+	}
 
 	// The tech-space rules fail fast, BEFORE the space resolve and the
 	// registry gate the resolver runs: a declaration required, no root
@@ -583,7 +586,7 @@ func (d *deps) bundleGet(c echo.Context) error {
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/bundles/{bundleId}/resolve [post]
 func (d *deps) bundleResolve(c echo.Context) error {
-	bundleId, errResp, done := bundleIdParam(c)
+	bundleId, errResp, done := ownBundleIdParam(c)
 	if done {
 		return errResp
 	}
@@ -638,7 +641,7 @@ func (d *deps) bundleResolve(c echo.Context) error {
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/bundles/{bundleId} [delete]
 func (d *deps) bundleUninstall(c echo.Context) error {
-	bundleId, errResp, done := bundleIdParam(c)
+	bundleId, errResp, done := ownBundleIdParam(c)
 	if done {
 		return errResp
 	}
@@ -692,7 +695,7 @@ func (d *deps) bundleUninstall(c echo.Context) error {
 //	@Failure	500			{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId}/bundles/{bundleId}/children [post]
 func (d *deps) bundleChild(c echo.Context) error {
-	bundleId, errResp, done := bundleIdParam(c)
+	bundleId, errResp, done := ownBundleIdParam(c)
 	if done {
 		return errResp
 	}
@@ -772,6 +775,15 @@ func bundleIdParam(c echo.Context) (string, error, bool) {
 			"bundleId must be percent-encoded", map[string]any{"bundleId": raw}), true
 	}
 	return id, nil, false
+}
+
+// ownBundleIdParam is bundleIdParam for a call that changes the bundle.
+func ownBundleIdParam(c echo.Context) (string, error, bool) {
+	id, errResp, done := bundleIdParam(c)
+	if !done && !limitedKey(c).ownsBundle(id) {
+		return "", appBundleForbidden(c), true
+	}
+	return id, errResp, done
 }
 
 func bundleToAPI(b space.Bundle) api.Bundle {
