@@ -154,7 +154,7 @@ then every 'any <cmd>' that works on its data makes HTTP calls to it.
 	root.PersistentFlags().StringVar(&flags.Addr, "addr", "", "server address (bind addr for `run`, connect addr otherwise)")
 	root.PersistentFlags().DurationVar(&flags.Timeout, "timeout", 30*time.Second, "request timeout for CLI calls")
 	root.PersistentFlags().BoolVar(&flags.Verbose, "verbose", false, "log HTTP request/response to stderr")
-	root.PersistentFlags().StringVar(&flags.ControlToken, "control-token", "", "managed-mode control token; prefer ANY_CONTROL_TOKEN (a flag value is visible in the process list). Gates auth, shutdown, local-discovery, account deletion, token creation and keys on a managed server")
+	root.PersistentFlags().StringVar(&flags.ControlToken, "control-token", "", "managed-mode control token; prefer ANY_CONTROL_TOKEN (a flag value is visible in the process list). Gates auth, shutdown, local-discovery, account deletion, token creation, keys and requests for them on a managed server")
 
 	// Not --token: `join` and `push token set` have a flag of that name.
 	root.PersistentFlags().StringVar(&flags.APIToken, "api-token", "", "token for the server; prefer ANY_TOKEN (a flag value is visible in the process list). Without one, a standalone server's own token is read from the data dir")

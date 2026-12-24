@@ -195,6 +195,153 @@ func TestCLI_Keys(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// runTyped runs a command with the text typed into its terminal, and returns
+// what it shows there.
+func runTyped(t *testing.T, addr, typed string, args ...string) (string, error) {
+	t.Helper()
+	in, err := os.CreateTemp(t.TempDir(), "stdin")
+	require.NoError(t, err)
+	defer in.Close()
+	shown, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	defer shown.Close()
+	_, err = in.WriteString(typed)
+	require.NoError(t, err)
+	_, err = in.Seek(0, io.SeekStart)
+	require.NoError(t, err)
+
+	stdin, stderr := os.Stdin, os.Stderr
+	os.Stdin, os.Stderr = in, shown
+	out, runErr := runCLI(t, addr, args...)
+	os.Stdin, os.Stderr = stdin, stderr
+	assert.Empty(t, out)
+	raw, err := os.ReadFile(shown.Name())
+	require.NoError(t, err)
+	return string(raw), runErr
+}
+
+// TestCLI_KeyRequests: a tool without a token asks, the user approves in the
+// terminal or in a script, and the tool works with its key.
+func TestCLI_KeyRequests(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ANY_DATA_DIR", root)
+	addr := startServer(t, root, config.ModeStandalone)
+	_, err := runJSON(t, addr, "auth", "login")
+	require.NoError(t, err)
+	for _, name := range []string{"Agents", "Team"} {
+		_, err := runJSON(t, addr, "space", "create", "--name", name)
+		require.NoError(t, err)
+	}
+	spaces, err := newClient(flags.Timeout).SpaceList(t.Context(), api.SpaceStatusActive) // the order of the terminal
+	require.NoError(t, err)
+	require.Len(t, spaces.Spaces, 2)
+	first, second := spaces.Spaces[0].Id, spaces.Spaces[1].Id
+
+	// The tool: plain HTTP, without a token until it has its key.
+	key := ""
+	post := func(path, body string, out any) int {
+		req, err := http.NewRequest(http.MethodPost, "http://"+addr+path, strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+		return resp.StatusCode
+	}
+	ask := func(body string) (made api.KeyRequestCreated) {
+		require.Equal(t, http.StatusCreated, post("/v1/key-requests", body, &made))
+		return made
+	}
+	collect := func(made api.KeyRequestCreated) (got api.KeyCollectResponse, status int) {
+		status = post("/v1/key-requests/"+made.Id+"/collect", `{"secret":"`+made.Secret+`"}`, &got)
+		return got, status
+	}
+	const wants = `{"app":"any-agents","name":"Any Agents","spaces":[
+		{"bundle":"app:any-agents/private","title":"Memories","access":"write"},
+		{"bundle":"app:any-agents/team","title":"Your team","access":"write"}]}`
+
+	made := ask(wants)
+	out, err := runJSON(t, addr, "key", "requests")
+	require.NoError(t, err)
+	assert.Contains(t, out, made.Code)
+	assert.NotContains(t, out, made.Secret)
+	for _, verb := range []string{"approve", "deny"} {
+		_, err = runCLI(t, addr, "key", verb, "ABCDEF")
+		assert.ErrorContains(t, err, "ABCDEF")
+	}
+
+	// Whatever is not a yes allows nothing.
+	for typed, message := range map[string]string{
+		"1\n2\nn\n": "key deny " + made.Code, "1\n2\n\n": "key deny", "": "--yes", "1\n": "--yes", "1\n2\n": "--yes",
+	} {
+		_, err = runTyped(t, addr, typed, "key", "approve", made.Code)
+		assert.ErrorContains(t, err, message, "%q", typed)
+	}
+	got, _ := collect(made)
+	require.Equal(t, api.KeyRequestWaiting, got.Status)
+
+	shown, err := runTyped(t, addr, "1\n9\n2=all\n1=read, 2=read\ny\n", "key", "approve", strings.ToLower(made.Code))
+	require.NoError(t, err, shown)
+	for _, text := range []string{`"Any Agents" (any-agents)`, made.Code, "nobody has verified", `"Memories", to read and write`,
+		`"Agents"`, `"Team"`, `"9" is not`, `"2=all" is not`, first + ", to read and write\n", second + ", to read\n", "Allowed."} {
+		assert.Contains(t, shown, text)
+	}
+	got, _ = collect(made)
+	require.Equal(t, api.KeyRequestAllowed, got.Status)
+	assert.Equal(t, []api.KeySpace{{SpaceId: first, Access: "write"}, {SpaceId: second, Access: "read"}}, got.Spaces, "one entry with the wider access")
+	require.Len(t, got.Wanted, 2)
+	assert.Len(t, got.Wanted[0].Spaces, 1)
+	assert.Len(t, got.Wanted[1].Spaces, 2)
+	t.Setenv("ANY_TOKEN", got.Key)
+	_, err = runJSON(t, addr, "space", "get", second)
+	assert.NoError(t, err)
+	t.Setenv("ANY_TOKEN", "")
+
+	// More for the key it has: a choice replaces the access to that space.
+	key = got.Key
+	made = ask(wants)
+	shown, err = runTyped(t, addr, "\n1=read\ny\n", "key", "approve", made.Code)
+	require.NoError(t, err, shown)
+	assert.Contains(t, shown, "more spaces for its key "+got.Id)
+	assert.Contains(t, shown, first+", to read\n  - the rest of what its key opens\n")
+	got, _ = collect(made)
+	assert.Empty(t, got.Key)
+	assert.Equal(t, []api.KeySpace{{SpaceId: first, Access: "read"}, {SpaceId: second, Access: "read"}}, got.Spaces)
+	key = ""
+
+	// In a script. The spaces are those of the flags, and nothing is asked.
+	made = ask(wants)
+	_, err = runCLI(t, addr, "key", "approve", made.Code, "--yes", "--space", first)
+	assert.ErrorContains(t, err, first+"=read")
+	_, err = runCLI(t, addr, "key", "approve", made.Code, "--yes", "--space", first+"=admin")
+	assert.ErrorContains(t, err, "request.invalid_field")
+	shown, err = runTyped(t, addr, "", "key", "approve", made.Code, "--yes",
+		"--space", first+"=read:app:any-agents/team", "--space", first+"=read:app:any-agents/private", "--space", second+"=write")
+	require.NoError(t, err)
+	assert.Empty(t, shown)
+	got, _ = collect(made)
+	assert.Equal(t, []api.KeySpace{{SpaceId: first, Access: "read"}, {SpaceId: second, Access: "write"}}, got.Spaces)
+	for _, answer := range got.Wanted {
+		assert.Equal(t, []api.ApprovedSpace{{KeySpace: got.Spaces[0]}}, answer.Spaces)
+	}
+
+	// A tool that names no use, then a denied one.
+	made = ask(`{"app":"notes","name":"Notes"}`)
+	shown, err = runTyped(t, addr, "2\nyes\n", "key", "approve", made.Code)
+	require.NoError(t, err, shown)
+	got, _ = collect(made)
+	assert.Equal(t, api.KeyAccess{Spaces: []api.KeySpace{{SpaceId: second, Access: "read"}}}, got.KeyAccess)
+	made = ask(wants)
+	_, err = runCLI(t, addr, "key", "deny", made.Code)
+	require.NoError(t, err)
+	_, status := collect(made)
+	assert.Equal(t, http.StatusForbidden, status)
+}
+
 // TestCLI_ManagedServer: the control token creates the token that the
 // commands on the account's data then use.
 func TestCLI_ManagedServer(t *testing.T) {

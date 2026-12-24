@@ -72,7 +72,7 @@ func (d *deps) keyRequestCreate(c echo.Context) error {
 	if err != nil {
 		return keyRequestError(c, err)
 	}
-	authLog.Info("key requested", zap.String("id", out.Id), zap.String("app", req.App), zap.String("key", req.KeyId))
+	authLog.Info("key requested", zap.String("id", out.Id), zap.String("app", req.App), zap.String("keyId", req.KeyId))
 	d.eventsHub().publish(api.Event{
 		Type:   api.EventKeyRequestCreated,
 		Scope:  api.EventScopeDevice,
@@ -222,7 +222,7 @@ func (d *deps) keyRequestCollect(c echo.Context) error {
 	if rec == nil {
 		return c.JSON(http.StatusOK, api.KeyCollectResponse{Status: api.KeyRequestWaiting})
 	}
-	authLog.Info("key request collected", zap.String("id", id), zap.String("app", rec.App), zap.String("key", rec.Id))
+	authLog.Info("key request collected", zap.String("id", id), zap.String("app", rec.App), zap.String("keyId", rec.Id))
 	return c.JSON(http.StatusOK, api.KeyCollectResponse{Status: api.KeyRequestAllowed, Key: text, KeyMeResponse: d.keyAnswer(ctx, *rec)})
 }
 

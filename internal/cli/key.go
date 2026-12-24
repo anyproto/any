@@ -15,7 +15,8 @@ func newKeyCmd() *cobra.Command {
 		Use:   "key",
 		Short: "lasting keys for outside tools, each limited to the spaces you choose",
 	}
-	cmd.AddCommand(newKeyCreateCmd(), newKeyListCmd(), newKeyChangeCmd(), newKeyRevokeCmd())
+	cmd.AddCommand(newKeyCreateCmd(), newKeyListCmd(), newKeyChangeCmd(), newKeyRevokeCmd(),
+		newKeyRequestsCmd(), newKeyApproveCmd(), newKeyDenyCmd())
 	return cmd
 }
 
