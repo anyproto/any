@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ func newKeyDenyCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c := newClient(flags.Timeout)
-			req, err := findKeyRequest(cmd.Context(), c, args[0])
+			req, _, err := findKeyRequest(cmd.Context(), c, args[0])
 			if err != nil {
 				return err
 			}
@@ -56,7 +57,8 @@ func newKeyApproveCmd() *cobra.Command {
 		Short: "PUT /v1/key-requests/:id — allow a tool that asks for a key, and choose its spaces",
 		Long: "Allow a tool that asks for a key. The code is the one the tool shows.\n" +
 			"The command shows who asks and for what, asks which of your spaces the tool\n" +
-			"gets, and asks to confirm. What you choose counts, not what the tool wants.\n\n" +
+			"gets, and asks to confirm. What you choose counts, not what the tool wants.\n" +
+			"Spaces that the tool has used before come first.\n\n" +
 			"In a script, name the spaces with the flags and add --yes. `any space query`\n" +
 			"has their ids. With --yes and no space, the tool gets only the spaces it\n" +
 			"creates itself.",
@@ -70,19 +72,15 @@ func newKeyApproveCmd() *cobra.Command {
 				}
 			}
 			ctx, c := cmd.Context(), newClient(flags.Timeout)
-			req, err := findKeyRequest(ctx, c, args[0])
+			req, list, err := findKeyRequest(ctx, c, args[0])
 			if err != nil {
 				return err
 			}
 			if !yes {
-				ask := &keyPrompt{in: bufio.NewReader(cmd.InOrStdin()), out: cmd.ErrOrStderr(), names: map[string]string{}}
+				ask := &keyPrompt{in: bufio.NewReader(cmd.InOrStdin()), out: cmd.ErrOrStderr(), list: list}
 				ask.show(req)
 				if len(specs) == 0 && answer.AllSpaces == "" {
-					list, err := c.SpaceList(ctx, api.SpaceStatusActive)
-					if err != nil {
-						return err
-					}
-					if err := ask.choose(req, list.Spaces, &answer); err != nil {
+					if err := ask.choose(req, &answer); err != nil {
 						return err
 					}
 				}
@@ -105,17 +103,18 @@ func newKeyApproveCmd() *cobra.Command {
 	return cmd
 }
 
-// findKeyRequest looks a waiting request up by its code, in either case.
-func findKeyRequest(ctx context.Context, c *client.Client, code string) (api.KeyRequest, error) {
+// findKeyRequest looks a waiting request up by its code, in either case. The
+// list it is from has the spaces to choose from.
+func findKeyRequest(ctx context.Context, c *client.Client, code string) (api.KeyRequest, *api.KeyRequestListResponse, error) {
 	list, err := c.KeyRequests(ctx)
 	if err != nil {
-		return api.KeyRequest{}, err
+		return api.KeyRequest{}, nil, err
 	}
 	i := slices.IndexFunc(list.Requests, func(r api.KeyRequest) bool { return strings.EqualFold(r.Code, code) })
 	if i < 0 {
-		return api.KeyRequest{}, fmt.Errorf("no request with code %s waits: it may have ended, so let the tool ask again. `any key requests` lists those that wait", code)
+		return api.KeyRequest{}, nil, fmt.Errorf("no request with code %s waits: it may have ended, so let the tool ask again. `any key requests` lists those that wait", code)
 	}
-	return list.Requests[i], nil
+	return list.Requests[i], list, nil
 }
 
 // addChosenSpec reads one --space: <spaceId>=<access>[:<bundle>].
@@ -149,10 +148,9 @@ func addChosen(answer *api.KeyRequestAnswer, sp api.KeySpace, bundle string) {
 // keyPrompt asks the user on the terminal. It writes to stderr: stdout is for
 // replies of the server.
 type keyPrompt struct {
-	in  *bufio.Reader
-	out io.Writer
-	// names has the name of each listed space by id.
-	names map[string]string
+	in   *bufio.Reader
+	out  io.Writer
+	list *api.KeyRequestListResponse
 }
 
 var errNoAnswer = errors.New("no answer on the terminal; in a script, name the spaces with --space or --all-spaces and add --yes")
@@ -190,27 +188,26 @@ func (p *keyPrompt) show(req api.KeyRequest) {
 }
 
 // choose asks for the spaces of each use, or once when the tool wants none.
-func (p *keyPrompt) choose(req api.KeyRequest, spaces []api.SpaceInfo, answer *api.KeyRequestAnswer) error {
+func (p *keyPrompt) choose(req api.KeyRequest, answer *api.KeyRequestAnswer) error {
+	spaces := p.list.Spaces
+	p.showSpaces(req.App)
 	if len(spaces) == 0 {
 		return nil
 	}
-	fmt.Fprintln(p.out, "\nYour spaces:")
-	for i, sp := range spaces {
-		p.names[sp.Id] = sp.Name
-		fmt.Fprintf(p.out, "  %d  %q  %s\n", i+1, sp.Name, sp.Id)
-	}
-	fmt.Fprintln(p.out, "Answer with their numbers, as in \"1 3\". \"1=read\" lets the tool only read there,\n\"1=write\" also write. Enter gives none.")
+	fmt.Fprintln(p.out, "Answer with their numbers, as in \"1 3\". \"1=read\" lets the tool only read there,\n"+
+		"\"1=write\" also write. Enter takes what is in the brackets, \"none\" gives none.")
 	uses := req.Spaces
 	if len(uses) == 0 {
 		uses = []api.WantedSpace{{Title: "the tool", Access: api.KeyAccessRead}}
 	}
 	for _, use := range uses {
+		offered := preselected(use.Bundle, spaces)
 		for {
-			line, err := p.line(fmt.Sprintf("Spaces for %q [%s]: ", use.Title, use.Access))
+			line, err := p.line(fmt.Sprintf("Spaces for %q, to %s [%s]: ", use.Title, accessWords(use.Access), cmp.Or(offered, noSpaces)))
 			if err != nil {
 				return err
 			}
-			picked, err := pickSpaces(line, spaces, use.Access)
+			picked, err := pickSpaces(cmp.Or(line, offered), spaces, use.Access)
 			if err != nil {
 				fmt.Fprintln(p.out, err)
 				continue
@@ -224,8 +221,59 @@ func (p *keyPrompt) choose(req api.KeyRequest, spaces []api.SpaceInfo, answer *a
 	return nil
 }
 
+// showSpaces numbers the spaces, those that carry a mark of the app first.
+func (p *keyPrompt) showSpaces(app string) {
+	marks := map[string]string{}
+	for _, sp := range p.list.Spaces {
+		for _, id := range sp.Bundles {
+			if strings.HasPrefix(id, "app:"+app+"/") {
+				marks[sp.SpaceId] += " " + id
+			}
+		}
+	}
+	rank := func(sp api.SpaceMarks) int { return min(len(marks[sp.SpaceId]), 1) } // 1 when marked
+	slices.SortStableFunc(p.list.Spaces, func(a, b api.SpaceMarks) int { return rank(b) - rank(a) })
+	if len(p.list.Spaces) > 0 {
+		fmt.Fprintln(p.out, "\nYour spaces:")
+	}
+	for i, sp := range p.list.Spaces {
+		note := ""
+		if ids := marks[sp.SpaceId]; ids != "" {
+			note = "  marked" + ids
+		}
+		if sp.Shared {
+			note += "  (others are in it)"
+		}
+		fmt.Fprintf(p.out, "  %d  %q  %s%s\n", i+1, sp.Name, sp.SpaceId, note)
+	}
+	if len(marks) > 0 {
+		fmt.Fprintf(p.out, "A tool that calls itself %s has used the marked ones before.\n", app)
+	}
+	if p.list.Syncing {
+		fmt.Fprintln(p.out, "Your spaces are still syncing: more of them may come, be marked, or have others in them.")
+	}
+}
+
+// preselected has the numbers of the spaces to suggest for a use: marked for
+// it, and nobody else is there who may have set the mark.
+func preselected(bundle string, spaces []api.SpaceMarks) string {
+	var out []string
+	for i, sp := range spaces {
+		if slices.Contains(sp.Bundles, bundle) && !sp.Shared {
+			out = append(out, strconv.Itoa(i+1))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// noSpaces is the answer that gives none.
+const noSpaces = "none"
+
 // pickSpaces reads an answer such as "1 3=read".
-func pickSpaces(line string, spaces []api.SpaceInfo, access string) ([]api.KeySpace, error) {
+func pickSpaces(line string, spaces []api.SpaceMarks, access string) ([]api.KeySpace, error) {
+	if strings.EqualFold(line, noSpaces) {
+		return nil, nil
+	}
 	var out []api.KeySpace
 	for _, word := range strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == ',' }) {
 		number, level, given := strings.Cut(word, "=")
@@ -236,7 +284,7 @@ func pickSpaces(line string, spaces []api.SpaceInfo, access string) ([]api.KeySp
 		if err != nil || n < 1 || n > len(spaces) || level != api.KeyAccessRead && level != api.KeyAccessWrite {
 			return nil, fmt.Errorf("%q is not the number of a space, with =read or =write or without", word)
 		}
-		out = append(out, api.KeySpace{SpaceId: spaces[n-1].Id, Access: level})
+		out = append(out, api.KeySpace{SpaceId: spaces[n-1].SpaceId, Access: level})
 	}
 	return out, nil
 }
@@ -248,8 +296,8 @@ func (p *keyPrompt) confirm(req api.KeyRequest, answer *api.KeyRequestAnswer) er
 	}
 	for _, sp := range answer.Spaces {
 		space := sp.SpaceId
-		if name, ok := p.names[space]; ok {
-			space = fmt.Sprintf("%q %s", name, space)
+		if i := slices.IndexFunc(p.list.Spaces, func(own api.SpaceMarks) bool { return own.SpaceId == space }); i >= 0 {
+			space = fmt.Sprintf("%q %s", p.list.Spaces[i].Name, space)
 		}
 		fmt.Fprintf(p.out, "  - %s, to %s\n", space, accessWords(sp.Access))
 	}

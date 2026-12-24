@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -335,6 +336,33 @@ func TestCLI_KeyRequests(t *testing.T) {
 	require.NoError(t, err, shown)
 	got, _ = collect(made)
 	assert.Equal(t, api.KeyAccess{Spaces: []api.KeySpace{{SpaceId: second, Access: "read"}}}, got.KeyAccess)
+
+	// A space the tool has marked comes first and is the answer to Enter.
+	made = ask(wants)
+	shown, err = runTyped(t, addr, "2\n\ny\n", "key", "approve", made.Code)
+	require.NoError(t, err, shown)
+	assert.Contains(t, shown, `Spaces for "Memories", to read and write [none]: `)
+	assert.NotContains(t, shown, "marked")
+	got, _ = collect(made)
+	key = got.Key
+	require.Equal(t, http.StatusOK, post("/v1/spaces/"+second+"/bundles",
+		`{"id":"app:any-agents/private","name":"Any Agents","xKey":"any-agents-private","hidden":true}`, &map[string]any{}))
+	key = ""
+	made = ask(wants)
+	shown, err = runTyped(t, addr, "\nNone\ny\n", "key", "approve", made.Code)
+	require.NoError(t, err, shown)
+	assert.Regexp(t, `1  ".*"  `+second+`  marked app:any-agents/private\n  2  ".*"  `+first+`\n`, shown)
+	assert.Contains(t, shown, "A tool that calls itself any-agents has used the marked ones before.\n")
+	assert.NotContains(t, shown, "syncing")
+	assert.Contains(t, shown, `Spaces for "Memories", to read and write [1]: `)
+	assert.Contains(t, shown, `Spaces for "Your team", to read and write [none]: `)
+	got, _ = collect(made)
+	assert.Equal(t, []api.KeySpace{{SpaceId: second, Access: "write"}}, got.Spaces)
+	assert.Equal(t, []api.WantedAnswer{
+		{Bundle: "app:any-agents/private", State: api.WantedApproved, Spaces: []api.ApprovedSpace{{KeySpace: got.Spaces[0], Installed: true}}},
+		{Bundle: "app:any-agents/team", State: api.WantedNone, Spaces: []api.ApprovedSpace{}},
+	}, got.Wanted)
+
 	made = ask(wants)
 	_, err = runCLI(t, addr, "key", "deny", made.Code)
 	require.NoError(t, err)
@@ -442,4 +470,38 @@ func TestTokenFlagsHidden(t *testing.T) {
 	require.NoError(t, root.Execute())
 	assert.Contains(t, out.String(), "--api-token")
 	assert.NotContains(t, out.String(), "secret-")
+}
+
+// TestKeyPrompt_Marked: what the terminal says about the marked spaces, and
+// which of them Enter takes.
+func TestKeyPrompt_Marked(t *testing.T) {
+	const private, team = "app:any-agents/private", "app:any-agents/team"
+	req := api.KeyRequest{App: "any-agents", Spaces: []api.WantedSpace{{Bundle: team, Title: "Team", Access: "write"}}}
+	list := &api.KeyRequestListResponse{Syncing: true, Spaces: []api.SpaceMarks{
+		{SpaceId: "a", Shared: true, Bundles: []string{"app:notes/team"}}, {SpaceId: "b", Bundles: []string{private}},
+		{SpaceId: "c", Shared: true, Bundles: []string{team}}, {SpaceId: "d", Bundles: []string{private, team, "app:any-agents-2/x"}},
+		{SpaceId: "e", Bundles: []string{team}},
+	}}
+	var shown strings.Builder
+	p := &keyPrompt{in: bufio.NewReader(strings.NewReader("\n")), out: &shown, list: list}
+	var answer api.KeyRequestAnswer
+	require.NoError(t, p.choose(req, &answer))
+	assert.Contains(t, shown.String(), `
+  1  ""  b  marked `+private+`
+  2  ""  c  marked `+team+`  (others are in it)
+  3  ""  d  marked `+private+" "+team+`
+  4  ""  e  marked `+team+`
+  5  ""  a  (others are in it)
+A tool that calls itself any-agents has used`)
+	assert.Contains(t, shown.String(), "still syncing")
+	assert.Contains(t, shown.String(), " [3 4]: ")
+	write := func(id string) api.ChosenSpace {
+		return api.ChosenSpace{KeySpace: api.KeySpace{SpaceId: id, Access: "write"}, Bundles: []string{team}}
+	}
+	assert.Equal(t, []api.ChosenSpace{write("d"), write("e")}, answer.Spaces)
+
+	shown.Reset()
+	p.list = &api.KeyRequestListResponse{Syncing: true}
+	require.NoError(t, p.choose(req, &answer))
+	assert.Regexp(t, "^Your spaces are still syncing: .*\n$", shown.String())
 }
