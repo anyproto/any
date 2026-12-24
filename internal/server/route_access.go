@@ -26,9 +26,6 @@ const (
 // routeAccess is the access rule of one route.
 type routeAccess struct {
 	rule accessRule
-	// bodySpace: the space of the rule is named in the body, not by the
-	// :spaceId of the path, so the handler checks it (limitedKey).
-	bodySpace bool
 	// fileLink: a signature in the URL opens the route like a token, for an
 	// <img> or a <video>, which sends no header (file_links.go).
 	fileLink bool
@@ -117,10 +114,11 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/local/export":            {rule: accessFull},
 	"POST /v1/local/import":           {rule: accessFull},
 
-	// The usecase catalog.
+	// The usecase catalog. The space to set up is in the body: the handler
+	// checks it.
 	"GET /v1/catalog":                   {rule: accessAnyToken},
 	"GET /v1/catalog/:usecaseId":        {rule: accessAnyToken},
-	"POST /v1/catalog/:usecaseId/setup": {rule: accessSpaceWrite, bodySpace: true},
+	"POST /v1/catalog/:usecaseId/setup": {rule: accessAnyToken},
 
 	// Spaces: the list, the space itself, joining and leaving.
 	"GET /v1/spaces":                               {rule: accessAnyToken},

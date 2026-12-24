@@ -28,7 +28,6 @@ type apiToken struct {
 }
 
 // opens reports whether the token admits a call of the route on this space.
-// A handler whose space is in the body (bodySpace) asks key.allows itself.
 func (t *apiToken) opens(access routeAccess, spaceId string) bool {
 	switch access.rule {
 	case accessControl:
@@ -36,7 +35,7 @@ func (t *apiToken) opens(access routeAccess, spaceId string) bool {
 	case accessAnyToken:
 		return true
 	case accessSpaceRead, accessSpaceWrite:
-		return access.bodySpace || t.limits().allows(spaceId, access.rule)
+		return t.limits().allows(spaceId, access.rule)
 	}
 	return t.limits() == nil
 }

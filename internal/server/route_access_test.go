@@ -54,15 +54,11 @@ func TestRouteAccess_EveryRouteHasOneRule(t *testing.T) {
 	}
 }
 
-// TestRouteAccess_SpaceSource checks that a space rule has one source for its
-// space: the path or the body.
+// TestRouteAccess_SpaceSource checks that a space rule has its space in the
+// path.
 func TestRouteAccess_SpaceSource(t *testing.T) {
 	for route, a := range routeAccessRules {
-		if isSpaceRule(a) {
-			assert.NotEqual(t, hasSpaceId(route), a.bodySpace, route)
-		} else {
-			assert.False(t, a.bodySpace, route)
-		}
+		assert.True(t, hasSpaceId(route) || !isSpaceRule(a), route)
 	}
 }
 
@@ -99,17 +95,15 @@ func TestRouteAccess_SensitiveRoutes(t *testing.T) {
 		"GET /v1/keys/me",
 		"GET /v1/openapi.json",
 		"GET /v1/spaces",
+		"POST /v1/catalog/:usecaseId/setup",
 		"POST /v1/spaces",
 		"PUT /v1/devices/me",
 	}, routesWith(accessAnyToken))
 
-	// The account-wide route a space rule guards.
-	assert.Equal(t, []string{"POST /v1/catalog/:usecaseId/setup"},
-		routesWhere(func(_ string, a routeAccess) bool { return a.bodySpace }))
-	assert.Equal(t, accessSpaceWrite, routeAccessRules["POST /v1/catalog/:usecaseId/setup"].rule)
-
-	// What a key that only reads may call with a method other than GET.
+	// What a key that only reads may call with a method other than GET. The
+	// handler of the first refuses it.
 	assert.Equal(t, []string{
+		"POST /v1/catalog/:usecaseId/setup",
 		"POST /v1/spaces",
 		"POST /v1/spaces/:spaceId/aggregate",
 		"POST /v1/spaces/:spaceId/datasets/aggregate",

@@ -87,9 +87,6 @@ func TestKey_EveryRoute(t *testing.T) {
 			call := func(headers map[string]string, spaceId string) string {
 				path := strings.NewReplacer(":spaceId", spaceId, ":usecaseId", "wiki", "/debug/pprof/*", "/debug/pprof/cmdline").Replace(pattern)
 				body := `{"nope":1}` // a field no body has
-				if access.bodySpace {
-					body = `{"spaceId":"` + spaceId + `"}`
-				}
 				req := httptest.NewRequest(method, path, strings.NewReader(body))
 				req.Host = "127.0.0.1:2046"
 				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
