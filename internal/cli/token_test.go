@@ -133,6 +133,68 @@ func TestCLI_StandaloneServerToken(t *testing.T) {
 	assert.Contains(t, out, `"tokensRequired": true`)
 }
 
+// TestCLI_Keys: `any key` makes, lists, changes and revokes a key, and the
+// CLI works with one in its space only.
+func TestCLI_Keys(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ANY_DATA_DIR", root)
+	addr := startServer(t, root, config.ModeStandalone)
+	_, err := runJSON(t, addr, "auth", "login")
+	require.NoError(t, err)
+	newSpace := func() string {
+		var made api.SpaceInfo
+		out, err := runJSON(t, addr, "space", "create", "--name", "a space")
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal([]byte(out), &made))
+		return made.Id
+	}
+	own, other := newSpace(), newSpace()
+
+	_, err = runCLI(t, addr, "key", "create", "a tool", "--space", own)
+	assert.ErrorContains(t, err, own+"=read")
+	out, err := runJSON(t, addr, "key", "create", "a tool", "--app", "any-agents", "--space", own+"=write", "--space", other+"=read")
+	require.NoError(t, err)
+	var made api.KeyCreateResponse
+	require.NoError(t, json.Unmarshal([]byte(out), &made))
+	assert.Equal(t, "any-agents", made.App)
+	assert.Equal(t, []api.KeySpace{{SpaceId: own, Access: "write"}, {SpaceId: other, Access: "read"}}, made.Spaces)
+
+	_, err = runCLI(t, addr, "key", "change", made.Id, "a tool")
+	assert.ErrorContains(t, err, "at least one of the flags")
+	_, err = runJSON(t, addr, "key", "change", made.Id, "renamed", "--space", own+"=read")
+	require.NoError(t, err)
+	out, err = runJSON(t, addr, "key", "list")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"renamed"`)
+	assert.NotContains(t, out, made.Key)
+
+	t.Setenv("ANY_TOKEN", made.Key)
+	_, err = runJSON(t, addr, "space", "get", own)
+	assert.NoError(t, err)
+	_, err = runJSON(t, addr, "space", "get", other)
+	assert.ErrorContains(t, err, "token.forbidden")
+	_, err = runJSON(t, addr, "key", "list")
+	assert.ErrorContains(t, err, "token.forbidden")
+	t.Setenv("ANY_TOKEN", "")
+	_, err = runCLI(t, addr, "key", "revoke", made.Id)
+	require.NoError(t, err)
+	t.Setenv("ANY_TOKEN", made.Key)
+	_, err = runJSON(t, addr, "space", "get", own)
+	assert.ErrorContains(t, err, "token.invalid")
+
+	t.Setenv("ANY_TOKEN", "")
+	out, err = runJSON(t, addr, "key", "create", "anyrt", "--full-access")
+	require.NoError(t, err)
+	made = api.KeyCreateResponse{}
+	require.NoError(t, json.Unmarshal([]byte(out), &made))
+	assert.True(t, made.FullAccess)
+	_, err = runJSON(t, addr, "key", "create", "reader", "--all-spaces", "read")
+	require.NoError(t, err)
+	t.Setenv("ANY_TOKEN", made.Key)
+	_, err = runJSON(t, addr, "devices", "list")
+	assert.NoError(t, err)
+}
+
 // TestCLI_ManagedServer: the control token creates the token that the
 // commands on the account's data then use.
 func TestCLI_ManagedServer(t *testing.T) {
