@@ -49,6 +49,7 @@ package main
 //   8  not running (the state is remembered for the next start)
 //   9  listen failed (the engine is up without a listening socket; retry,
 //      or stop and start)
+//  10  another program has the port of listenAddr (start again on another one)
 typedef struct {
     int32_t code;
     int64_t listenerGeneration; // 1 on start, incremented on each listener replacement; 0 on failure

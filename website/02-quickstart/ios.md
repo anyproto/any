@@ -58,6 +58,7 @@ Both buffers are always NUL-terminated, so a long message loses its tail rather 
 | `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). On `POST /v1/auth` it is `500 sdk.store_corrupt`. |
 | `8` | Not running: `AnyLibSetDeviceState` found no running server; the state is remembered for the next start. |
 | `9` | Listen failed: the server is running without a listening socket after a dead listener could not be rebound. Retry `AnyLibSetDeviceState`, then stop and start if it keeps failing. |
+| `10` | The start found another program on the port of `listenAddr`. Start again on another one, such as `127.0.0.1:0`, and use the new address. After a stop, ask for the address you had, so that your [file links](../operations/security-model.html#file-links) stay the same. |
 
 New codes are only ever added: treat a code you don't know like `3`.
 

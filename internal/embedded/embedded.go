@@ -167,7 +167,9 @@ type Options struct {
 	// Android, the app container on iOS). Required.
 	DataDir string
 	// ListenAddr is the loopback listen address; "127.0.0.1:0" lets the
-	// OS pick a free port (read it back with Address()).
+	// OS pick a free port (read it back with Address()). Ask for that
+	// address again after a restart and file links stay the same; Start
+	// fails with CodeAddressInUse when another program has the port.
 	ListenAddr string
 	// NodeconfYAML is the any-sync network config contents (staging/prod
 	// yml). Empty selects the embedded production nodeconf.
@@ -213,7 +215,10 @@ type Options struct {
 	// /v1/auth, POST /v1/shutdown, POST /v1/tokens, …). Required when
 	// Mode is "managed": an in-process host has no stdout handshake to
 	// receive a minted one, and without a token any other process on the
-	// device could switch the account. Ignored in standalone.
+	// device could switch the account. Take 32 random bytes, in hex, and
+	// keep them for the life of the app process: file links are made from
+	// this token, and a weak one can be guessed from a link. Ignored in
+	// standalone.
 	ControlToken string
 	// RequireTokens is auth.requireTokens: the server refuses a call
 	// without a token. A managed host gets its token from POST /v1/tokens
