@@ -410,6 +410,10 @@ const docTemplate = `{
                         "description": "Installed reports whether the space carries the bundle on this device.\nWhen it does not, the tool installs it (POST /v1/spaces/:id/bundles).",
                         "type": "boolean"
                     },
+                    "shared": {
+                        "description": "Shared reports whether somebody else is in the space. Like Installed it\nis false while the space has not arrived on this device.",
+                        "type": "boolean"
+                    },
                     "spaceId": {
                         "type": "string"
                     }
@@ -2760,6 +2764,18 @@ const docTemplate = `{
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "spaces": {
+                        "description": "Spaces has the spaces to choose from. Empty when no request waits.",
+                        "items": {
+                            "$ref": "#/components/schemas/api.SpaceMarks"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "syncing": {
+                        "description": "Syncing: this device has not seen all spaces and marks yet.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -4689,6 +4705,29 @@ const docTemplate = `{
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "api.SpaceMarks": {
+                "properties": {
+                    "bundles": {
+                        "description": "Bundles has the marks of all apps, app:\u003capp\u003e/\u003cuse\u003e. Any member who can\nwrite in the space may have set them.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "shared": {
+                        "description": "Shared reports whether somebody else is in the space. It is false, and\nBundles empty, while the space has not arrived on this device.",
+                        "type": "boolean"
+                    },
+                    "spaceId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -7428,7 +7467,7 @@ const docTemplate = `{
         },
         "/key-requests": {
             "get": {
-                "description": "Oldest first. ` + "`" + `name` + "`" + `, ` + "`" + `app` + "`" + ` and ` + "`" + `title` + "`" + ` are the tool's own words, not verified.",
+                "description": "Oldest first. ` + "`" + `name` + "`" + `, ` + "`" + `app` + "`" + ` and ` + "`" + `title` + "`" + ` are the tool's own words, not verified. ` + "`" + `spaces` + "`" + ` has the spaces to choose from, with the marks each carries.",
                 "parameters": [
                     {
                         "description": "managed servers: the control token",

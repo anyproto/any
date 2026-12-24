@@ -41,6 +41,18 @@ type keyRecord struct {
 	Wanted map[string][]string `json:"wanted,omitempty"`
 }
 
+// access is what the key may do in one of the account's spaces: read, write,
+// or nothing.
+func (rec *keyRecord) access(spaceId string) string {
+	if i := slices.IndexFunc(rec.Spaces, func(sp api.KeySpace) bool { return sp.SpaceId == spaceId }); i >= 0 {
+		return rec.Spaces[i].Access
+	}
+	if rec.FullAccess {
+		return api.KeyAccessWrite
+	}
+	return rec.AllSpaces
+}
+
 // newKey returns the record of a new key, and its text, which is not kept.
 func newKey(name, app string) (text string, rec keyRecord) {
 	text = mintToken()
@@ -79,10 +91,7 @@ func (k *apiKey) allows(spaceId string, rule accessRule) bool {
 	if spaceId == k.techSpaceId {
 		return false
 	}
-	access := k.AllSpaces
-	if i := slices.IndexFunc(k.Spaces, func(sp api.KeySpace) bool { return sp.SpaceId == spaceId }); i >= 0 {
-		access = k.Spaces[i].Access
-	}
+	access := k.access(spaceId)
 	return access == api.KeyAccessWrite || access == api.KeyAccessRead && rule == accessSpaceRead
 }
 

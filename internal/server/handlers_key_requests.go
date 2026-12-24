@@ -8,11 +8,9 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
@@ -24,9 +22,6 @@ const (
 	maxKeyRequestText = 100
 	// maxWantedSpaces is how many uses one request may name.
 	maxWantedSpaces = 10
-	// keyAnswerTimeout bounds the look into the key's spaces. Opening one may
-	// wait for the network, and the reply with the key comes only once.
-	keyAnswerTimeout = 3 * time.Second
 )
 
 func registerKeyRequestRoutes(g *echo.Group, d *deps) {
@@ -94,7 +89,7 @@ func checkKeyRequest(c echo.Context, body *api.KeyRequestCreate) (error, bool) {
 	if len(body.Spaces) > maxWantedSpaces {
 		return invalidField(c, "spaces", fmt.Sprintf("at most %d spaces", maxWantedSpaces))
 	}
-	prefix := "app:" + body.App + "/"
+	prefix := appBundles(body.App)
 	for i, want := range body.Spaces {
 		field := fmt.Sprintf("spaces[%d]", i)
 		use, own := strings.CutPrefix(want.Bundle, prefix)
@@ -125,7 +120,7 @@ func plainText(text string) bool {
 // keyRequestList handles GET /v1/key-requests.
 //
 //	@Summary		List the requests for a key that wait for an answer
-//	@Description	Oldest first. `name`, `app` and `title` are the tool's own words, not verified.
+//	@Description	Oldest first. `name`, `app` and `title` are the tool's own words, not verified. `spaces` has the spaces to choose from, with the marks each carries.
 //	@Tags			keys
 //	@Produce		json
 //	@Param			X-Any-Control-Token	header		string	false	"managed servers: the control token"
@@ -134,7 +129,12 @@ func plainText(text string) bool {
 //	@Failure		403					{object}	api.ErrorEnvelope
 //	@Router			/key-requests [get]
 func (d *deps) keyRequestList(c echo.Context) error {
-	return c.JSON(http.StatusOK, api.KeyRequestListResponse{Requests: d.keys.Load().waitingRequests()})
+	out := api.KeyRequestListResponse{Requests: d.keys.Load().waitingRequests(), Spaces: []api.SpaceMarks{}}
+	if len(out.Requests) > 0 {
+		spaces, complete := d.findMarks(c.Request().Context())
+		out.Spaces, out.Syncing = spaces, !complete
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // keyRequestAnswer handles PUT /v1/key-requests/:id. No @Accept, as on
@@ -242,58 +242,45 @@ func keyRequestError(c echo.Context, err error) error {
 
 // keyAnswer tells a tool about its key, with the state of each use it has
 // asked a space for. A space the owner chose for some use serves what it was
-// chosen for; any other serves the uses whose bundle it carries. Only the
-// spaces the key names are looked into.
+// chosen for; any other serves the uses whose bundle it carries. A space that
+// the key does not open changes the state and is not named.
 func (d *deps) keyAnswer(ctx context.Context, rec keyRecord) api.KeyMeResponse {
 	out := api.KeyMeResponse{KeyInfo: rec.KeyInfo}
 	if len(rec.Wanted) == 0 {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(ctx, keyAnswerTimeout)
-	defer cancel()
-	installed := d.installedBundles(ctx, rec.Spaces)
+	spaces, complete := d.findMarks(ctx)
+	missing := api.WantedNone
+	if !complete {
+		missing = api.WantedSyncing
+	}
+	// In the order of the key, so what a tool finds first stays the first.
+	position := func(sp api.SpaceMarks) int {
+		if i := slices.IndexFunc(rec.Spaces, func(own api.KeySpace) bool { return own.SpaceId == sp.SpaceId }); i >= 0 {
+			return i
+		}
+		return len(rec.Spaces)
+	}
+	slices.SortStableFunc(spaces, func(a, b api.SpaceMarks) int { return position(a) - position(b) })
 	chosen := slices.Concat(slices.Collect(maps.Values(rec.Wanted))...)
 	for _, bundle := range slices.Sorted(maps.Keys(rec.Wanted)) {
-		answer := api.WantedAnswer{Bundle: bundle, State: api.WantedNotApproved, Spaces: []api.ApprovedSpace{}}
-		for _, sp := range rec.Spaces {
-			ids, exists := installed[sp.SpaceId]
-			has := slices.Contains(ids, bundle)
-			serves := has
+		answer := api.WantedAnswer{Bundle: bundle, State: missing, Spaces: []api.ApprovedSpace{}}
+		for _, sp := range spaces {
+			installed := slices.Contains(sp.Bundles, bundle)
+			serves := installed
 			if slices.Contains(chosen, sp.SpaceId) {
 				serves = slices.Contains(rec.Wanted[bundle], sp.SpaceId)
 			}
-			if exists && serves {
+			switch access := rec.access(sp.SpaceId); {
+			case serves && access != "":
 				answer.State = api.WantedApproved
-				answer.Spaces = append(answer.Spaces, api.ApprovedSpace{KeySpace: sp, Installed: has})
+				answer.Spaces = append(answer.Spaces, api.ApprovedSpace{
+					KeySpace: api.KeySpace{SpaceId: sp.SpaceId, Access: access}, Installed: installed, Shared: sp.Shared})
+			case installed && answer.State != api.WantedApproved:
+				answer.State = api.WantedNotApproved
 			}
 		}
 		out.Wanted = append(out.Wanted, answer)
-	}
-	return out
-}
-
-// installedBundles returns the ids of the bundles in each of the spaces that
-// the account still has. A space that cannot be read here has none: the tool
-// installs its bundle then, which adopts the one that is there.
-func (d *deps) installedBundles(ctx context.Context, spaces []api.KeySpace) map[string][]string {
-	out := map[string][]string{}
-	infos, err := d.sdk.Spaces().List(ctx)
-	if err != nil {
-		authLog.Warn("spaces of a key not listed", zap.Error(err))
-	}
-	for _, info := range infos {
-		if info.Status != space.StatusActive || !slices.ContainsFunc(spaces, func(sp api.KeySpace) bool { return sp.SpaceId == info.Id }) {
-			continue
-		}
-		out[info.Id] = nil
-		sp, err := d.sdk.Spaces().Get(ctx, info.Id)
-		if err != nil {
-			continue
-		}
-		rows, _ := d.bundleResolver().List(ctx, sp)
-		for _, row := range rows {
-			out[info.Id] = append(out[info.Id], row.Id)
-		}
 	}
 	return out
 }

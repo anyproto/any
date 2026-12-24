@@ -122,6 +122,7 @@ type planSyncServer struct {
 	netKey         crypto.PrivKey
 	holdObjectPull atomic.Pointer[chan struct{}]
 	pullStarted    atomic.Pointer[chan struct{}]
+	hold           sync.Map // space or object id → chan struct{}: its pulls wait for the close
 	mu             sync.Mutex
 	spaces         map[string]*spacesyncproto.SpacePayload
 	aclRecords     map[string][]*consensusproto.RawRecordWithId
@@ -321,7 +322,24 @@ func (s *planSyncServer) SpacePush(ctx context.Context, req *spacesyncproto.Spac
 	return &spacesyncproto.SpacePushResponse{}, nil
 }
 
-func (s *planSyncServer) SpacePull(_ context.Context, req *spacesyncproto.SpacePullRequest) (*spacesyncproto.SpacePullResponse, error) {
+// held waits while the pulls of a space or an object are on hold.
+func (s *planSyncServer) held(ctx context.Context, id string) error {
+	hold, ok := s.hold.Load(id)
+	if !ok {
+		return nil
+	}
+	select {
+	case <-hold.(chan struct{}):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *planSyncServer) SpacePull(ctx context.Context, req *spacesyncproto.SpacePullRequest) (*spacesyncproto.SpacePullResponse, error) {
+	if err := s.held(ctx, req.GetId()); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	payload := s.spaces[req.GetId()]
 	s.mu.Unlock()
@@ -386,6 +404,9 @@ func (s *planSyncServer) ObjectSyncRequestStream(msg *spacesyncproto.ObjectSyncM
 		case <-stream.Context().Done():
 			return stream.Context().Err()
 		}
+	}
+	if err := s.held(stream.Context(), msg.GetObjectId()); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	var tr *planTestTree

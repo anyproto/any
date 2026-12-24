@@ -53,9 +53,25 @@ type KeyRequest struct {
 	ExpiresAt time.Time     `json:"expiresAt"`
 }
 
+// SpaceMarks is an active space of the account with the marks it carries.
+type SpaceMarks struct {
+	SpaceId string `json:"spaceId"`
+	Name    string `json:"name"`
+	// Shared reports whether somebody else is in the space. It is false, and
+	// Bundles empty, while the space has not arrived on this device.
+	Shared bool `json:"shared"`
+	// Bundles has the marks of all apps, app:<app>/<use>. Any member who can
+	// write in the space may have set them.
+	Bundles []string `json:"bundles"`
+}
+
 // KeyRequestListResponse is the body of GET /v1/key-requests, oldest first.
 type KeyRequestListResponse struct {
 	Requests []KeyRequest `json:"requests"`
+	// Spaces has the spaces to choose from. Empty when no request waits.
+	Spaces []SpaceMarks `json:"spaces"`
+	// Syncing: this device has not seen all spaces and marks yet.
+	Syncing bool `json:"syncing"`
 }
 
 // The two answers to a request.
@@ -116,13 +132,14 @@ type KeyMeResponse struct {
 const (
 	// WantedApproved: the key has a space for this use.
 	WantedApproved = "approved"
-	// WantedNotApproved: the user chose no space for it. There may be one, so
-	// the tool does not create another by itself.
+	// WantedNotApproved: a space of the account is marked for it, and the user
+	// has not given it to the key for this use.
 	WantedNotApproved = "not_approved"
 	// WantedNone: no space of the account is marked for it, so the tool
 	// creates one.
 	WantedNone = "none"
-	// WantedSyncing: this device does not know yet; ask GET /v1/keys/me later.
+	// WantedSyncing: none is known, but this device has not seen all spaces
+	// yet; ask GET /v1/keys/me later.
 	WantedSyncing = "syncing"
 )
 
@@ -140,6 +157,9 @@ type ApprovedSpace struct {
 	// Installed reports whether the space carries the bundle on this device.
 	// When it does not, the tool installs it (POST /v1/spaces/:id/bundles).
 	Installed bool `json:"installed"`
+	// Shared reports whether somebody else is in the space. Like Installed it
+	// is false while the space has not arrived on this device.
+	Shared bool `json:"shared"`
 }
 
 // EventKeyRequestCreated is the device-scope event for a new request. It

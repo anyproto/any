@@ -116,10 +116,7 @@ func TestKeyRequest_OwnerOnly(t *testing.T) {
 func TestKeyRequest_Flow(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	own, other := s.space(t, "own", app), s.space(t, "other", app)
-	mark := func(spaceId, use string, headers map[string]string) {
-		s.ok(t, http.MethodPost, "/v1/spaces/"+spaceId+"/bundles",
-			`{"id":"app:any-agents/`+use+`","name":"Any Agents","xKey":"any-agents-`+use+`","hidden":true}`, headers)
-	}
+	mark := func(spaceId, use string, headers map[string]string) { s.mark(t, spaceId, "any-agents", use, headers) }
 	mark(other, "team", app)
 	mark(other, "private", app) // the owner will choose it for team only
 
@@ -189,11 +186,7 @@ func TestKeyRequest_Flow(t *testing.T) {
 	for _, spaceId := range []string{created, third, other} {
 		s.ok(t, http.MethodDelete, "/v1/spaces/"+spaceId, "", app)
 	}
-	wanted := me().Wanted
-	require.Len(t, wanted, 2)
-	for _, answer := range wanted {
-		assert.Equal(t, api.WantedNotApproved, answer.State, answer.Bundle)
-	}
+	assert.Equal(t, [2]string{api.WantedNone, api.WantedNone}, states(t, me().Wanted))
 }
 
 // TestKeyRequest_Collect: the key is given once and to the secret alone, and
@@ -326,7 +319,7 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	require.Empty(t, code)
 	assert.Equal(t, api.KeyAccess{AllSpaces: "read", Spaces: want}, got.KeyAccess)
 	require.Len(t, got.Wanted, 2)
-	assert.Equal(t, []string{api.WantedNotApproved, api.WantedApproved}, []string{got.Wanted[0].State, got.Wanted[1].State})
+	assert.Equal(t, [2]string{api.WantedNone, api.WantedApproved}, states(t, got.Wanted))
 	assert.Equal(t, []string{other}, s.d.keys.Load().byId(id).key.Wanted["app:any-agents/team"])
 
 	// A request for another use leaves the choice for this one.
@@ -344,7 +337,7 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 		wanted := me()["wanted"].([]any)
 		require.Len(t, wanted, 2, "what the tool asked for stays")
 		for _, answer := range wanted {
-			assert.Equal(t, api.WantedNotApproved, answer.(map[string]any)["state"])
+			assert.Equal(t, api.WantedNone, answer.(map[string]any)["state"])
 		}
 	}
 
