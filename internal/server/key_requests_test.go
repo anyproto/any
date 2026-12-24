@@ -189,7 +189,9 @@ func TestKeyRequest_Flow(t *testing.T) {
 	for _, spaceId := range []string{created, third, other} {
 		s.ok(t, http.MethodDelete, "/v1/spaces/"+spaceId, "", app)
 	}
-	for _, answer := range me().Wanted {
+	wanted := me().Wanted
+	require.Len(t, wanted, 2)
+	for _, answer := range wanted {
 		assert.Equal(t, api.WantedNotApproved, answer.State, answer.Bundle)
 	}
 }
@@ -326,6 +328,14 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	require.Len(t, got.Wanted, 2)
 	assert.Equal(t, []string{api.WantedNotApproved, api.WantedApproved}, []string{got.Wanted[0].State, got.Wanted[1].State})
 	assert.Equal(t, []string{other}, s.d.keys.Load().byId(id).key.Wanted["app:any-agents/team"])
+
+	// A request for another use leaves the choice for this one.
+	private := s.ask(t, `{"app":"any-agents","name":"Any Agents","spaces":[{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`, key)
+	require.Equal(t, http.StatusNoContent, s.answer(t, private.Id, `{"decision":"allow"}`, s.owner).Code)
+	got, code = s.collect(t, private.Id, private.Secret)
+	require.Empty(t, code)
+	require.Len(t, got.Wanted, 2)
+	assert.Equal(t, api.WantedApproved, got.Wanted[1].State)
 
 	// The owner takes the space away, and with it what it was chosen for: it
 	// comes back for no use.
