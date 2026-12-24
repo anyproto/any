@@ -131,7 +131,8 @@ func TestToken_EveryRoute(t *testing.T) {
 				for route, access := range routeAccessRules {
 					method, pattern, _ := strings.Cut(route, " ")
 					if required && strings.HasPrefix(pattern, "/ui") {
-						continue // not registered
+						assert.Equal(t, http.StatusNotFound, s.call(t, method, pattern, "", app).Code, "%s sends no token", route)
+						continue
 					}
 					// want lists: no token, an app token, the owner's credential.
 					var want [3]string

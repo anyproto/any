@@ -522,4 +522,14 @@ func TestKey_Limits(t *testing.T) {
 	s.ok(t, http.MethodPut, "/v1/devices/me", `{"apps":{"any-agents":{"version":"2"}}}`, key)
 	assert.Equal(t, map[string]any{"bao": map[string]any{"version": "1"}, "any-agents": map[string]any{"version": "2"}}, device()["apps"])
 	assert.Equal(t, forbidden, refusal(s.call(t, http.MethodPut, "/v1/devices/me", `{"apps":{"":{"version":"2"}}}`, all)), "a key without an app")
+
+	// A space that has ended is served from the account's list.
+	s.ok(t, http.MethodDelete, "/v1/spaces/"+marked, "", app)
+	ended := s.ok(t, http.MethodGet, "/v1/spaces/"+marked, "", app)
+	require.Equal(t, "deleted", ended["status"])
+	require.Contains(t, ended, "anySpaceType")
+	ended = s.ok(t, http.MethodGet, "/v1/spaces/"+marked, "", key)
+	for _, field := range hidden {
+		assert.NotContains(t, ended, field)
+	}
 }
