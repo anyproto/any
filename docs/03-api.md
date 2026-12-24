@@ -192,6 +192,11 @@ operands. Responses always carry full ids.
 | GET    | `/v1/health`       | server health, version, account id                             |
 | POST   | `/v1/shutdown`     | graceful shutdown — managed servers only, control-token gated  |
 | POST   | `/v1/tokens`       | create a full-access app token — the server's owner only       |
+| GET    | `/v1/keys`         | list the account's keys — the owner only                       |
+| POST   | `/v1/keys`         | create a key for an outside tool — the owner only              |
+| PUT    | `/v1/keys/:id`     | replace a key's name and access — the owner only               |
+| DELETE | `/v1/keys/:id`     | revoke a key — the owner only                                  |
+| GET    | `/v1/keys/me`      | what the token of this call opens                              |
 | GET    | `/v1/openapi.json` | the API's OpenAPI 3.1 spec                                     |
 
 `POST /v1/shutdown` belongs to the server's owner (`02-server.md`
@@ -207,6 +212,20 @@ operation (`403 control.forbidden` on a managed server without the control
 token, `403 token.forbidden` for an app token) and works before an account
 is open, except that a tied token needs one: `401 auth.required`, or `503
 auth.login_pending` while a login waits. Contract: `32-local-auth.md`.
+
+`POST /v1/keys` takes `{name, app?, spaces?: [{spaceId, access}],
+allSpaces?, fullAccess?}`, where `access` and `allSpaces` are `read` or
+`write`, and answers `201 {key, …}` with the key's record; no other reply
+has `key`. The record, which `GET /v1/keys` lists as `{keys: [...]}`, is the
+request plus `id`, `createdAt` and `lastUsedAt` (absent until the first
+use). `PUT /v1/keys/:id` takes the same body without `app` and answers the
+new record; `DELETE` answers `204`. All need an open account. Errors: `400
+request.invalid_field` for a bad `app` slug, an access other than the two, a
+space named twice, or `fullAccess` beside another; `404 space.not_found`
+for a space the account does not have, the tech space included; `404
+key.not_found`. `GET /v1/keys/me` answers a key its record and an app token
+`{fullAccess: true}`; without a token it is `401 token.invalid`. What a key
+opens: `32-local-auth.md` § Keys.
 
 `/v1/openapi.json` serves the **OpenAPI 3.1** document generated from
 the handler annotations and the `internal/api` request structs — the
@@ -3561,7 +3580,9 @@ data: {"reason": "overflow"}
   - `server_shutdown` — server got a signal or `POST /v1/shutdown`.
   - `deauthorized` — the account was torn down in place
     (`DELETE /v1/auth`, or a `replace` switch) while the server stays
-    up; re-read `GET /v1/auth` before resubscribing.
+    up; re-read `GET /v1/auth` before resubscribing. Also the end of a
+    stream whose key was revoked or changed: `GET /v1/keys/me` tells
+    which (`32-local-auth.md` § Keys).
   - `sdk_closed` — the SDK released the subscription channel (space
     or SDK closed).
   - `overflow` — the per-subscriber mailbox filled before the consumer
@@ -6216,7 +6237,8 @@ keeps the QUIC listener down.
   reachable that way.
 - **Token check** (`32-local-auth.md`): every request, `/v1` or not, by
   the route's rule, after CORS and ahead of the JSON body check and the
-  engine gate. `401 token.invalid`, `403 token.forbidden`, `403
+  engine gate. `401 token.invalid`, or `401 auth.required` for a token it
+  does not know while no account is open; `403 token.forbidden`, `403
   control.forbidden`. With tokens required, a `Host` check runs before it
   (`403 request.foreign_host`).
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`

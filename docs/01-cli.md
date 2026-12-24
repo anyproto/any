@@ -37,6 +37,12 @@ any auth status                  # GET /v1/auth
 any status                       # GET /v1/health
 any token create <name> [--tied-to-account]
                                  # POST /v1/tokens — a full-access token for an app, printed once
+any key create <name> [--app SLUG] [--space ID=read|write]... [--all-spaces read|write] [--full-access]
+                                 # POST /v1/keys — a lasting key for an outside tool, printed once
+any key list                     # GET /v1/keys
+any key change <id> <name> [--space ID=read|write]... [--all-spaces read|write] [--full-access]
+                                 # PUT /v1/keys/:id — replaces the name and all the access
+any key revoke <id>              # DELETE /v1/keys/:id
 any stop [--data-dir DIR] [--config PATH] [--account ID]
                                  # signal the server serving the data dir's account
 any version                      # print the binary version, and the server's when one answers
@@ -77,7 +83,7 @@ per account), and prints its control token as the second stdout line
 (`CONTROL_TOKEN <hex>`). Driving one from the CLI needs that token —
 `--control-token` / `ANY_CONTROL_TOKEN` — on `auth login`, `auth
 logout`, `auth login --replace` (switch to another account in
-place), `token create`, `account delete` and `account revert-deletion`. A standalone
+place), `token create`, `key`, `account delete` and `account revert-deletion`. A standalone
 server refuses `auth logout` and `--replace`.
 
 Prefer `ANY_CONTROL_TOKEN` over `--control-token`, and `ANY_TOKEN` over
@@ -89,6 +95,11 @@ required or not: it reads the server's own from the data dir
 (`32-local-auth.md` § The server token). A managed server that requires
 tokens takes one in `ANY_TOKEN`; `any token create` with the control token
 makes it.
+
+`any key create` without an access flag makes a key with no space: it opens
+the spaces the tool creates with it. `any key change` needs at least one
+flag, and what it leaves out is taken away. What a key opens is in
+`32-local-auth.md` § Keys.
 
 `any stop` sends no HTTP: it finds the server serving the data dir's
 account by its held instance lock, sends it `SIGTERM`, waits for the

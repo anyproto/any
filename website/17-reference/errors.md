@@ -67,9 +67,10 @@ Panics are converted to `500 internal` with a generic message.
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
 | `request.foreign_host` | 403 | the server requires tokens and the `Host` header names something else than `localhost` or a loopback IP |
-| `token.invalid` | 401 | the token is malformed, unknown or ended, or none was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
-| `token.forbidden` | 403 | the token is valid and does not allow this operation |
-| `auth.required` | 401 | server unauthorized — `POST /v1/auth` first |
+| `token.invalid` | 401 | the token is malformed, unknown or ended while an account is open, or none was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
+| `token.forbidden` | 403 | the token is valid and does not allow this operation; for a [key](../operations/security-model.html#keys-for-outside-tools) also another space, or a write where it reads |
+| `key.not_found` | 404 | no key of the open account has this id |
+| `auth.required` | 401 | server unauthorized — `POST /v1/auth` first; also any call with a token the server does not know while no account is open, so a tool keeps its [key](../operations/security-model.html#keys-for-outside-tools) and tries again |
 | `auth.login_pending` | 503 | a login waits for the account's first sync — follow `GET /v1/auth?wait=<revision>` |
 | `auth.already_authorized` | 409 | `{}` while an account runs (a fresh account is never minted in place), or `DELETE /v1/auth/login` on an open account |
 | `auth.login_not_discardable` | 409 | `DELETE /v1/auth/login`: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; `login.json` unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed |

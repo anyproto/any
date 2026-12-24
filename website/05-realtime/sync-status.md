@@ -85,7 +85,7 @@ data: { "reason": "server_shutdown" }
 
 - `status` carries exactly the shape of the matching GET, one frame per state transition.
 - `lagged` appears only if the per-stream forwarder (16 events deep) dropped transitions; it precedes the next delivered frame, and `total` is the cumulative number of drops on this stream. Re-read the GET to resync — the stream stays open.
-- `closed` is written when the engine goes away — `server_shutdown` on exit, `deauthorized` when the account is torn down in place — from the [shared reason set](index.html), so one switch handles every stream family.
+- `closed` is written when the engine goes away — `server_shutdown` on exit, `deauthorized` when the account is torn down in place or the [key](../operations/security-model.html#keys-for-outside-tools) of the stream is revoked or changed — from the [shared reason set](index.html), so one switch handles every stream family.
 
 The account-wide stream is `GET`, so a browser can use `EventSource` directly. Close it on `closed` and on `error`: an `EventSource` reconnects by itself, possibly under another account — re-read `GET /v1/auth` before opening a replacement ([Realtime](index.html)):
 

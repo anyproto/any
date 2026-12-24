@@ -16,7 +16,7 @@ The `any` server listens on `127.0.0.1:2046` and exposes one JSON API under `/v1
 - **Body limit** 1 MB on every route except file attach, the avatar upload and local-store import, whose raw bodies stream past it.
 - **Strict bodies**: endpoints whose OpenAPI schema carries `additionalProperties: false` answer `400 request.unknown_field` for any unknown top-level key. `GET /v1/openapi.json` is the authoritative list.
 - **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` answers `401 auth.required`.
-- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always `401 token.invalid` ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)).
+- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always refused: `401 token.invalid`, or `401 auth.required` while no account is open ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)).
 - **Tech space**: `GET /v1/account` returns its id as `techSpaceId`. It is a valid `:spaceId` for bundles, for types, collections and records on bundle roots, and for the space read, sync-status, debug and sync routes; every other space-scoped route there answers `405 space.unsupported`.
 
 ### Write result
@@ -37,6 +37,11 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
 | GET | `/v1/health` | — | `{status, version, networkId, account, bootstrapping, crdtVersion?, tokensRequired}` | works unauthorized (`account: ""`); with tokens required, a call without a token gets `{status, version, tokensRequired}` only; `networkId` is the joined any-sync network, set from startup; `bootstrapping` is true while the background catch-up pass runs; `crdtVersion {supported, stored, newer}` — `newer` means the account was written by a newer release and this server is read-only |
 | POST | `/v1/shutdown` | header `X-Any-Control-Token` | 204 | managed servers only (`403 shutdown.not_managed` on standalone; `403 control.forbidden` without the token); drains in-flight streams for up to 10 s |
 | POST | `/v1/tokens` | `{name, tiedToAccount?}` (+ header `X-Any-Control-Token` on managed) | 201 `{token}` | the server's owner only (`403 token.forbidden` for an app token); a full-access token, shown once, gone when the server stops; `tiedToAccount` ends it on logout and account switch too, and needs an open account ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)) |
+| GET | `/v1/keys` | — (+ header `X-Any-Control-Token` on managed, as on the three below) | `{keys: [{id, name, app?, spaces?, allSpaces?, fullAccess?, createdAt, lastUsedAt?}]}` | the server's owner only |
+| POST | `/v1/keys` | `{name, app?, spaces?: [{spaceId, access}], allSpaces?, fullAccess?}`; `access` and `allSpaces` are `read` or `write` | 201 `{key, id, …}` | a lasting key for an outside tool; `key` is shown once; `404 space.not_found` for a space the account does not have ([Keys](../operations/security-model.html#keys-for-outside-tools)) |
+| PUT | `/v1/keys/:id` | as on POST, without `app` | the key's record | replaces the name and all the access, and ends the key's open streams; `404 key.not_found` |
+| DELETE | `/v1/keys/:id` | — | 204 | revokes the key at once; `404 key.not_found` |
+| GET | `/v1/keys/me` | — | the caller's record, or `{fullAccess: true}` for an app token | any token |
 | GET | `/v1/openapi.json` | — | OpenAPI 3.1 document | 404 on the mobile build |
 
 ```bash

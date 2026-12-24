@@ -25,7 +25,7 @@ Every stream opens with `event: ready`, emits `: keepalive` comments every ~25 s
 | Reason | Meaning |
 |---|---|
 | `server_shutdown` | the server is exiting (a signal, or `POST /v1/shutdown` on a managed server) |
-| `deauthorized` | the account was torn down in place (`DELETE /v1/auth` or an account switch); the server stays up — re-read `GET /v1/auth` first |
+| `deauthorized` | the account was torn down in place (`DELETE /v1/auth` or an account switch); the server stays up — re-read `GET /v1/auth` first; or the [key](../operations/security-model.html#keys-for-outside-tools) of the stream was revoked or changed |
 | `sdk_closed` | the underlying subscription was released (space or engine closed; query/subscribe only) |
 | `overflow` | the subscriber fell behind and its buffer filled (query/subscribe and the event bus) |
 | `drifted` | the engine could not keep the held window equal to storage (query/subscribe only) |
@@ -34,6 +34,8 @@ Every stream opens with `event: ready`, emits `: keepalive` comments every ~25 s
 The callback streams (sync status, members, identities, file status) never drop the subscriber: when their 16-deep forwarder overflows they emit an `event: lagged` frame before the next delivery and keep the stream open — re-read the matching GET to resync.
 
 All reasons mean the same thing for the client: the stream is over — open a fresh request. There is no replay and no resume cursor; the new snapshot already reflects current state, which is cheaper than shipping the gap. A broken connection can end a stream with no `closed` frame at all — an account switch can swallow the final `deauthorized` — so re-read `GET /v1/auth` before every reconnect and stop if it is not the account the view belongs to.
+
+A tool with a limited [key](../operations/security-model.html#keys-for-outside-tools) can't call `GET /v1/auth`. It reads `GET /v1/keys/me` instead: `200` lists the spaces it still has, `401 auth.required` means no account is open, so wait and ask again, and `401 token.invalid` means the key has ended, so stop.
 
 ```
 client                          any (127.0.0.1:2046)

@@ -59,7 +59,8 @@ string: `GET /v1/auth` reports the operations the server accepts as
 `capabilities` bits (`03-api.md` § Auth).
 
 **Control token.** A managed server accepts `POST`/`DELETE /v1/auth`,
-`DELETE /v1/auth/login`, `POST /v1/tokens`, `POST /v1/shutdown`,
+`DELETE /v1/auth/login`, `POST /v1/tokens`, the `/v1/keys` routes but
+`GET /v1/keys/me`, `POST /v1/shutdown`,
 `PUT /v1/local-discovery` and `POST`/`DELETE /v1/account/deletion` only
 with the `X-Any-Control-Token` header — otherwise any same-user process
 on the loopback could log it into a different account, stop it, or delete
@@ -365,7 +366,8 @@ instance) takes no lock.
     ├── server.addr              # holder's bound address — CLI convenience only
     ├── push-token.json          # this device's push token (when push is active)
     ├── sdk/                     # any-store DB(s) — owned by the SDK; sdk.db ALSO
-    │                            #   holds the local store's l_* collections
+    │                            #   holds the local store's l_* collections and
+    │                            #   the keys of outside tools (auth_keys)
     ├── files/                   # file content (one CARv2 per rootCid) — owned
     │                            #   by the SDK (files v2, docs/17-files.md)
     └── index/                   # local search index (index.db, dirty sentinel index.db.lock) — owned by the indexer
@@ -394,7 +396,8 @@ store** (`docs/26-local-store.md`): the `l_*` collections there are
 device-local data with no DAG behind them and no backup. The SDK's
 own re-index paths rebuild only CRDT collections and leave them alone,
 but removing `sdk/` by hand loses them, with the local-scope values and
-the files bookkeeping that live only there (durable files download
+the files bookkeeping that live only there, and with the keys of outside
+tools (`docs/32-local-auth.md`), stored as hashes (durable files download
 again, files not yet durable are gone).
 The search index (`docs/13-index.md`) is derived state: removing
 `<account-dir>/index/` is safe — its cursors go with it, so the next

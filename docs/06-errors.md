@@ -40,7 +40,8 @@ Every error response — regardless of status code — has the same body:
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
 Two 401s of the server itself, and a client must tell them apart:
-`auth.required` — no account is booted yet (`03-api.md` § Auth), and
+`auth.required` — no account is booted yet (`03-api.md` § Auth), so a
+token the server does not know cannot be checked either, and
 `token.invalid` — the caller needs another token, which says nothing
 about the account (`32-local-auth.md`). 403 covers what a valid caller may not
 do: the token rules (`token.forbidden`, `request.foreign_host`),
@@ -75,10 +76,11 @@ request.unsupported_media_type   # 415 — a body whose Content-Type is missing 
 
 request.foreign_host             # 403 — tokens are required and the Host header names something else than localhost or a loopback IP
 
-token.invalid                    # 401 — the token is malformed, unknown or ended, or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
-token.forbidden                  # 403 — the token is valid and does not allow this operation; a route without an access rule is a 404, not this
+token.invalid                    # 401 — the token is malformed, unknown or ended (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
+token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a route it never opens; a route without an access rule is a 404, not this
+key.not_found                    # 404 — no key of the open account has this id
 
-auth.required                    # 401 — server unauthorized; POST /v1/auth first
+auth.required                    # 401 — server unauthorized; POST /v1/auth first. Also any call with a token the server does not know while no account is open: it may be a key, so a tool keeps it and tries again (`32-local-auth.md` § Keys)
 auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait=<revision>
 auth.already_authorized          # 409 — `{}` while an account runs (a fresh account is never minted in place), or DELETE /v1/auth/login on an open account
 auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; login.json unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed
