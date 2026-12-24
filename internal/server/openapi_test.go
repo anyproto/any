@@ -71,7 +71,7 @@ func TestServeOpenAPI(t *testing.T) {
 }
 
 // TestOpenAPI_RequiredBodies: the bodies of the child removal, the child
-// ownership and the token routes are one schema each, with their required
+// ownership, the token and the key routes are one schema each, with their required
 // fields, so a JSON Schema validator accepts a valid body and refuses an
 // incomplete one.
 func TestOpenAPI_RequiredBodies(t *testing.T) {
@@ -94,6 +94,7 @@ func TestOpenAPI_RequiredBodies(t *testing.T) {
 		"/children/{childId}/acl/remove":    {"api.ACLRemoveRequest", []string{"identities"}},
 		"/children/{childId}/acl/ownership": {"api.ACLOwnershipRequest", []string{"newOwner", "oldOwnerPerm"}},
 		"/tokens":                           {"api.TokenRequest", []string{"name"}},
+		"/keys":                             {"api.KeyCreateRequest", []string{"name"}},
 	} {
 		var op struct {
 			RequestBody struct {

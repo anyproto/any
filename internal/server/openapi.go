@@ -51,6 +51,8 @@ var strictBodySchemas = []string{
 	"api.SpaceUpdateRequest",
 	"api.AuthRequest",
 	"api.TokenRequest",
+	"api.KeyCreateRequest",
+	"api.KeyChangeRequest",
 	"api.ACLAcceptRequest",
 	"api.ACLAddRequest",
 	"api.ACLChangePermissionsRequest",

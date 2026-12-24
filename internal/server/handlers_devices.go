@@ -85,6 +85,9 @@ func (d *deps) deviceUpdateMe(c echo.Context) error {
 	if !ok {
 		return nil
 	}
+	if key := limitedKey(c); key != nil && !key.setsOwnApp(req) {
+		return tokenForbidden(c, "this key sets the `apps` entry of its own app only")
+	}
 	err := d.sdk.Spaces().SetDevice(c.Request().Context(), space.DeviceUpsert{
 		Name: req.Name,
 		Apps: req.Apps,

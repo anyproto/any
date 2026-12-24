@@ -23,33 +23,12 @@ const (
 	accessControl
 )
 
-// keyLimit narrows what a limited key gets from a route that admits it.
-type keyLimit uint8
-
-const (
-	limitNone keyLimit = iota
-	// limitSpaceInfo: the reply has no `push` and no `settings`, and names
-	// a parentSpaceId only when it is one of the key's spaces.
-	limitSpaceInfo
-	// limitOwnSpaces: the reply lists the key's spaces only, each under
-	// limitSpaceInfo.
-	limitOwnSpaces
-	// limitOrdinarySpace: the body sets no parentSpaceId, no anySpaceType and
-	// no spaceType but any.space. The space joins the key's own; the reply is
-	// under limitSpaceInfo.
-	limitOrdinarySpace
-	// limitOwnApp: the body sets the `version` of the key's own app under
-	// `apps` and nothing else. A null there would uninstall the app.
-	limitOwnApp
-)
-
 // routeAccess is the access rule of one route.
 type routeAccess struct {
-	rule  accessRule
-	limit keyLimit
-	// spaceIn is the request field that names the space of a space rule,
-	// written "body.x". Empty: the :spaceId of the path.
-	spaceIn string
+	rule accessRule
+	// bodySpace: the space of the rule is named in the body, not by the
+	// :spaceId of the path, so the handler checks it (limitedKey).
+	bodySpace bool
 }
 
 // routeAccessRules gives every route its access rule, keyed "METHOD
@@ -65,6 +44,11 @@ var routeAccessRules = map[string]routeAccess{
 	"DELETE /v1/auth":         {rule: accessControl},
 	"DELETE /v1/auth/login":   {rule: accessControl},
 	"POST /v1/tokens":         {rule: accessControl},
+	"GET /v1/keys":            {rule: accessControl},
+	"POST /v1/keys":           {rule: accessControl},
+	"PUT /v1/keys/:id":        {rule: accessControl},
+	"DELETE /v1/keys/:id":     {rule: accessControl},
+	"GET /v1/keys/me":         {rule: accessAnyToken},
 	"GET /v1/local-discovery": {rule: accessFull},
 	"PUT /v1/local-discovery": {rule: accessControl},
 	"GET /v1/debug/p2p":       {rule: accessFull},
@@ -86,7 +70,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/devices":                   {rule: accessFull},
 	"POST /v1/devices/query":            {rule: accessFull},
 	"POST /v1/devices/query/subscribe":  {rule: accessFull},
-	"PUT /v1/devices/me":                {rule: accessAnyToken, limit: limitOwnApp},
+	"PUT /v1/devices/me":                {rule: accessAnyToken},
 	"POST /v1/devices/activate":         {rule: accessFull},
 	"DELETE /v1/devices/:peerId":        {rule: accessFull},
 
@@ -126,14 +110,14 @@ var routeAccessRules = map[string]routeAccess{
 	// The usecase catalog.
 	"GET /v1/catalog":                   {rule: accessAnyToken},
 	"GET /v1/catalog/:usecaseId":        {rule: accessAnyToken},
-	"POST /v1/catalog/:usecaseId/setup": {rule: accessSpaceWrite, spaceIn: "body.spaceId"},
+	"POST /v1/catalog/:usecaseId/setup": {rule: accessSpaceWrite, bodySpace: true},
 
 	// Spaces: the list, the space itself, joining and leaving.
-	"GET /v1/spaces":                               {rule: accessAnyToken, limit: limitOwnSpaces},
-	"POST /v1/spaces":                              {rule: accessAnyToken, limit: limitOrdinarySpace},
+	"GET /v1/spaces":                               {rule: accessAnyToken},
+	"POST /v1/spaces":                              {rule: accessAnyToken},
 	"POST /v1/spaces/query":                        {rule: accessFull},
 	"POST /v1/spaces/query/subscribe":              {rule: accessFull},
-	"GET /v1/spaces/:spaceId":                      {rule: accessSpaceRead, limit: limitSpaceInfo},
+	"GET /v1/spaces/:spaceId":                      {rule: accessSpaceRead},
 	"PATCH /v1/spaces/:spaceId":                    {rule: accessSpaceWrite},
 	"PATCH /v1/spaces/:spaceId/settings":           {rule: accessFull},
 	"DELETE /v1/spaces/:spaceId":                   {rule: accessFull},

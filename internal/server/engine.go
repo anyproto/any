@@ -42,7 +42,9 @@ type engine struct {
 	// local is the local store over the SDK's own DB (handlers_local.go);
 	// nil when local.enabled is false. No lifecycle of its own — the
 	// SDK opens and closes the file.
-	local   *localstore.Store
+	local *localstore.Store
+	// keys holds the account's keys (keys.go), in the SDK's own DB too.
+	keys    *keyStore
 	account string
 	// signKey is the account key, kept to sign requests the server makes
 	// on the account's behalf (POST /v1/account/access-code).
@@ -328,6 +330,10 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		eng.local = localstore.New(sdk.Store())
 	}
 
+	if eng.keys, err = openKeys(ctx, sdk.Store(), eng.ctx, sdk.TechSpaceId()); err != nil {
+		return nil, fmt.Errorf("open keys: %w", err)
+	}
+
 	derived, err := resolveDerivedSpaces(ctx, sdk)
 	if err != nil {
 		return nil, fmt.Errorf("resolve derived spaces: %w", err)
@@ -344,6 +350,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registerDevice).
 		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk) })
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
+		eng.spawn(eng.keys.keepLastUsed)
 
 		if eng.indexer != nil {
 			eng.indexer.Start(eng.ctx)
@@ -556,6 +563,7 @@ func (d *deps) openEngine(eng *engine) {
 		eng.startWork = nil
 	}
 	d.push = eng.push
+	d.keys.Store(eng.keys)
 	if eng.sdk != nil {
 		// Before the first event stream: no delete goes unseen.
 		d.eventsNet().followSpaces(eng)
@@ -911,6 +919,7 @@ func (d *deps) clearEngineFields() {
 	d.indexer = nil
 	d.push = nil
 	d.local = nil
+	d.keys.Store(nil)
 	d.account = ""
 	d.accountDir = ""
 	d.signKey = nil

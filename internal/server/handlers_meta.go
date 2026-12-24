@@ -113,6 +113,10 @@ type deps struct {
 	// local.disabled; existing collections stay untouched on disk.
 	local *localstore.Store
 
+	// keys holds the open account's keys (keys.go); nil without an account.
+	// Atomic because checkToken reads it outside the gate.
+	keys atomic.Pointer[keyStore]
+
 	// shutdownCtx is the LIVE ENGINE's context: it cancels when that
 	// engine's teardown begins (process exit, logout, account switch).
 	// Streaming handlers select on Done to write their final `closed`

@@ -2302,6 +2302,188 @@
                 },
                 "type": "object"
             },
+            "api.KeyChangeRequest": {
+                "properties": {
+                    "allSpaces": {
+                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "enum": [
+                            "read",
+                            "write"
+                        ],
+                        "type": "string"
+                    },
+                    "fullAccess": {
+                        "description": "FullAccess opens what an app token opens: everything but the owner's\noperations. Excludes the other two.",
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "spaces": {
+                        "description": "Spaces gives it single spaces. An entry wins over AllSpaces.",
+                        "items": {
+                            "$ref": "#/components/schemas/api.KeySpace"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "api.KeyCreateRequest": {
+                "properties": {
+                    "allSpaces": {
+                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "enum": [
+                            "read",
+                            "write"
+                        ],
+                        "type": "string"
+                    },
+                    "app": {
+                        "description": "App is the slug of the tool the key is for: lowercase letters, digits\nand \"-\", at most 64 characters. It never changes. Empty for a key\nthat belongs to no app.",
+                        "type": "string"
+                    },
+                    "fullAccess": {
+                        "description": "FullAccess opens what an app token opens: everything but the owner's\noperations. Excludes the other two.",
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "spaces": {
+                        "description": "Spaces gives it single spaces. An entry wins over AllSpaces.",
+                        "items": {
+                            "$ref": "#/components/schemas/api.KeySpace"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "api.KeyCreateResponse": {
+                "properties": {
+                    "allSpaces": {
+                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "enum": [
+                            "read",
+                            "write"
+                        ],
+                        "type": "string"
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "fullAccess": {
+                        "description": "FullAccess opens what an app token opens: everything but the owner's\noperations. Excludes the other two.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "type": "string"
+                    },
+                    "lastUsedAt": {
+                        "description": "LastUsedAt is absent on a key that was never used.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "spaces": {
+                        "description": "Spaces gives it single spaces. An entry wins over AllSpaces.",
+                        "items": {
+                            "$ref": "#/components/schemas/api.KeySpace"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "api.KeyInfo": {
+                "properties": {
+                    "allSpaces": {
+                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "enum": [
+                            "read",
+                            "write"
+                        ],
+                        "type": "string"
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "fullAccess": {
+                        "description": "FullAccess opens what an app token opens: everything but the owner's\noperations. Excludes the other two.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastUsedAt": {
+                        "description": "LastUsedAt is absent on a key that was never used.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "spaces": {
+                        "description": "Spaces gives it single spaces. An entry wins over AllSpaces.",
+                        "items": {
+                            "$ref": "#/components/schemas/api.KeySpace"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "api.KeyListResponse": {
+                "properties": {
+                    "keys": {
+                        "items": {
+                            "$ref": "#/components/schemas/api.KeyInfo"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "api.KeySpace": {
+                "properties": {
+                    "access": {
+                        "enum": [
+                            "read",
+                            "write"
+                        ],
+                        "type": "string"
+                    },
+                    "spaceId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "access",
+                    "spaceId"
+                ],
+                "type": "object"
+            },
             "api.Link": {
                 "properties": {
                     "kind": {
@@ -6892,6 +7074,323 @@
                 "summary": "Download a known identity's avatar (raw bytes, Range supported)",
                 "tags": [
                     "identities"
+                ]
+            }
+        },
+        "/keys": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.KeyListResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    }
+                },
+                "summary": "List the account's keys",
+                "tags": [
+                    "keys"
+                ]
+            },
+            "post": {
+                "description": "The key lasts until it is revoked. Its text is in this reply only: the server keeps the hash. It opens the spaces named here and those it creates itself, or with `fullAccess` everything an app token opens.",
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.KeyCreateRequest",
+                                "summary": "body",
+                                "description": "Who the key is for and what it opens"
+                            }
+                        }
+                    },
+                    "description": "Who the key is for and what it opens",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.KeyCreateResponse"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.not_found — the account has no such space; the tech space is none either"
+                    }
+                },
+                "summary": "Create a key for an outside tool",
+                "tags": [
+                    "keys"
+                ]
+            }
+        },
+        "/keys/me": {
+            "get": {
+                "description": "A key is described as in the list. An app token, and the token of the server itself, answer `fullAccess` alone.",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.KeyInfo"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "token.invalid — also for a call without a token to a server that requires none"
+                    }
+                },
+                "summary": "What the token of this call allows",
+                "tags": [
+                    "keys"
+                ]
+            }
+        },
+        "/keys/{id}": {
+            "delete": {
+                "description": "The next call with it is refused, and its open streams end with `closed{deauthorized}`. A request that already runs finishes.",
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Key id",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "key.not_found"
+                    }
+                },
+                "summary": "Revoke a key",
+                "tags": [
+                    "keys"
+                ]
+            },
+            "put": {
+                "description": "The body replaces the name and the whole access. It counts from the next call on. The key's open streams end with `closed{deauthorized}`; the tool opens again those it still may.",
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Key id",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.KeyChangeRequest",
+                                "summary": "body",
+                                "description": "The new name and access"
+                            }
+                        }
+                    },
+                    "description": "The new name and access",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.KeyInfo"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "key.not_found; space.not_found"
+                    }
+                },
+                "summary": "Change what a key opens, and its name",
+                "tags": [
+                    "keys"
                 ]
             }
         },

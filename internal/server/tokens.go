@@ -20,9 +20,33 @@ type apiToken struct {
 	// owner marks the standalone server's own token (servertoken.go), the
 	// one Bearer token that opens the accessControl routes.
 	owner bool
-	// session is the context of the engine the token ends with; nil for a
-	// token that outlives the account.
+	// session is the context the token ends with, its engine's or one under
+	// it; nil for a token that outlives the account.
 	session context.Context
+	// key is set for a key (keys.go).
+	key *apiKey
+}
+
+// opens reports whether the token admits a call of the route on this space.
+// A handler whose space is in the body (bodySpace) asks key.allows itself.
+func (t *apiToken) opens(access routeAccess, spaceId string) bool {
+	switch access.rule {
+	case accessControl:
+		return t.owner
+	case accessAnyToken:
+		return true
+	case accessSpaceRead, accessSpaceWrite:
+		return access.bodySpace || t.limits().allows(spaceId, access.rule)
+	}
+	return t.limits() == nil
+}
+
+// limits returns the key when it is a limited one; nil for full access.
+func (t *apiToken) limits() *apiKey {
+	if t == nil || t.key == nil || t.key.FullAccess {
+		return nil
+	}
+	return t.key
 }
 
 // tokenStore holds the accepted tokens by hash, in memory only. The zero
@@ -58,7 +82,7 @@ func (s *tokenStore) find(text string) *apiToken {
 
 // bearerToken looks up the request's Authorization header. sent is true for
 // any such header, also one that carries no token the server knows.
-func (d *deps) bearerToken(req *http.Request) (tok *apiToken, sent bool) {
+func (d *deps) bearerToken(req *http.Request, keys *keyStore) (tok *apiToken, sent bool) {
 	header := req.Header.Get(echo.HeaderAuthorization)
 	if header == "" {
 		return nil, false
@@ -67,12 +91,23 @@ func (d *deps) bearerToken(req *http.Request) (tok *apiToken, sent bool) {
 	if !strings.EqualFold(scheme, "Bearer") {
 		return nil, true
 	}
-	return d.tokens.find(text), true
+	if tok = d.tokens.find(text); tok != nil {
+		return tok, true
+	}
+	return keys.find(text), true
 }
 
 // tokenKey is where checkToken leaves the request's token for the handler;
 // absent on a call without one.
 const tokenKey = "any.token"
+
+func requestToken(c echo.Context) *apiToken {
+	tok, _ := c.Get(tokenKey).(*apiToken)
+	return tok
+}
+
+// limitedKey returns the key that limits this call, nil when none does.
+func limitedKey(c echo.Context) *apiKey { return requestToken(c).limits() }
 
 // checkToken is the one access check of the server, for /v1 and the routes
 // outside it. It goes by routeAccessRules and refuses before the engine gate.
@@ -84,8 +119,15 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 		if !ruled {
 			return echo.NotFoundHandler(c)
 		}
-		tok, sent := d.bearerToken(c.Request())
+		keys := d.keys.Load() // once: an account may open or close meanwhile
+		tok, sent := d.bearerToken(c.Request(), keys)
 		if sent && tok == nil {
+			// It may be a key: a tool tries again on this, and gives up on
+			// token.invalid.
+			if !keys.open() {
+				return writeError(c, http.StatusUnauthorized, "auth.required",
+					"no account is open, so the token cannot be checked", nil)
+			}
 			return writeError(c, http.StatusUnauthorized, "token.invalid",
 				"the token is malformed or unknown, or it has ended", nil)
 		}
@@ -98,15 +140,18 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 		case tok == nil && d.cfg.Auth.RequireTokens:
 			return writeError(c, http.StatusUnauthorized, "token.invalid",
 				"this server requires a token: send it as `Authorization: Bearer <token>`", nil)
-		case tok != nil && access.rule == accessControl && !tok.owner:
-			return writeError(c, http.StatusForbidden, "token.forbidden",
-				"the token does not allow this operation", nil)
+		case tok != nil && !tok.opens(access, c.Param("spaceId")):
+			return tokenForbidden(c, "the token does not allow this operation")
 		}
 		if tok != nil {
 			c.Set(tokenKey, tok)
 		}
 		return next(c)
 	}
+}
+
+func tokenForbidden(c echo.Context, message string) error {
+	return writeError(c, http.StatusForbidden, "token.forbidden", message, nil)
 }
 
 // requireLocalHost refuses a request whose Host names another machine. A web

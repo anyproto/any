@@ -54,19 +54,15 @@ func TestRouteAccess_EveryRouteHasOneRule(t *testing.T) {
 	}
 }
 
-// TestRouteAccess_Qualifiers checks that a space rule has one source for its
-// space, and that a limit is on a route a limited key can call.
-func TestRouteAccess_Qualifiers(t *testing.T) {
+// TestRouteAccess_SpaceSource checks that a space rule has one source for its
+// space: the path or the body.
+func TestRouteAccess_SpaceSource(t *testing.T) {
 	for route, a := range routeAccessRules {
-		if a.limit != limitNone {
-			assert.Truef(t, a.rule == accessAnyToken || isSpaceRule(a), "%s: limits a key the rule refuses", route)
+		if isSpaceRule(a) {
+			assert.NotEqual(t, hasSpaceId(route), a.bodySpace, route)
+		} else {
+			assert.False(t, a.bodySpace, route)
 		}
-		if !isSpaceRule(a) {
-			assert.Emptyf(t, a.spaceIn, "%s: names a space its rule does not check", route)
-			continue
-		}
-		assert.NotEqualf(t, hasSpaceId(route), a.spaceIn != "",
-			"%s: a space rule takes its space from the path or from spaceIn", route)
 	}
 }
 
@@ -79,10 +75,14 @@ func TestRouteAccess_SensitiveRoutes(t *testing.T) {
 		"DELETE /v1/account/deletion",
 		"DELETE /v1/auth",
 		"DELETE /v1/auth/login",
+		"DELETE /v1/keys/:id",
+		"GET /v1/keys",
 		"POST /v1/account/deletion",
 		"POST /v1/auth",
+		"POST /v1/keys",
 		"POST /v1/shutdown",
 		"POST /v1/tokens",
+		"PUT /v1/keys/:id",
 		"PUT /v1/local-discovery",
 	}, routesWith(accessControl))
 
@@ -90,31 +90,17 @@ func TestRouteAccess_SensitiveRoutes(t *testing.T) {
 		"GET /v1/account",
 		"GET /v1/catalog",
 		"GET /v1/catalog/:usecaseId",
+		"GET /v1/keys/me",
 		"GET /v1/openapi.json",
 		"GET /v1/spaces",
 		"POST /v1/spaces",
 		"PUT /v1/devices/me",
 	}, routesWith(accessAnyToken))
 
-	// What a limited key gets only in part.
-	limits := map[string]keyLimit{}
-	for route, a := range routeAccessRules {
-		if a.limit != limitNone {
-			limits[route] = a.limit
-		}
-	}
-	assert.Equal(t, map[string]keyLimit{
-		"GET /v1/spaces":          limitOwnSpaces,
-		"GET /v1/spaces/:spaceId": limitSpaceInfo,
-		"POST /v1/spaces":         limitOrdinarySpace,
-		"PUT /v1/devices/me":      limitOwnApp,
-	}, limits)
-
 	// The account-wide route a space rule guards.
 	assert.Equal(t, []string{"POST /v1/catalog/:usecaseId/setup"},
-		routesWhere(func(_ string, a routeAccess) bool { return a.spaceIn != "" }))
-	assert.Equal(t, routeAccess{rule: accessSpaceWrite, spaceIn: "body.spaceId"},
-		routeAccessRules["POST /v1/catalog/:usecaseId/setup"])
+		routesWhere(func(_ string, a routeAccess) bool { return a.bodySpace }))
+	assert.Equal(t, accessSpaceWrite, routeAccessRules["POST /v1/catalog/:usecaseId/setup"].rule)
 
 	// What a key that only reads may call with a method other than GET.
 	assert.Equal(t, []string{

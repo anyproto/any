@@ -97,12 +97,17 @@ func refusal(rec *httptest.ResponseRecorder) string {
 	switch code := env.Error.Code; code {
 	case "token.invalid", "token.forbidden", "control.forbidden":
 		return fmt.Sprintf("%d %s", rec.Code, code)
+	case "auth.required":
+		if strings.Contains(env.Error.Message, "token cannot be checked") {
+			return unchecked // the engine gate has the code too
+		}
 	}
 	return ""
 }
 
 const (
 	invalid   = "401 token.invalid"
+	unchecked = "401 auth.required" // an unknown token while no account is open
 	forbidden = "403 token.forbidden"
 	noControl = "403 control.forbidden"
 )
@@ -147,7 +152,7 @@ func TestToken_EveryRoute(t *testing.T) {
 						return refusal(s.call(t, method, path, `{"nope":1}`, headers))
 					}
 					assert.Equal(t, want[0], call(nil), "%s: no token", route)
-					assert.Equal(t, invalid, call(bearer("wrong")), "%s: wrong token", route)
+					assert.Equal(t, unchecked, call(bearer("wrong")), "%s: wrong token", route)
 					assert.Equal(t, want[1], call(app), "%s: app token", route)
 					assert.Equal(t, want[2], call(s.owner), "%s: owner", route)
 				}
@@ -163,7 +168,7 @@ func TestToken_Malformed(t *testing.T) {
 	good := s.d.tokens.issue(&apiToken{})
 	for _, header := range []string{"Bearer", "Bearer ", good, "Basic " + good, "Bearer  " + good, "Bearer " + good + "x", "Bearer " + strings.ToUpper(good), "Bearer " + s.d.controlToken} {
 		rec := s.call(t, http.MethodGet, "/v1/auth", "", map[string]string{echo.HeaderAuthorization: header})
-		assert.Equal(t, invalid, refusal(rec), "%q", header)
+		assert.Equal(t, unchecked, refusal(rec), "%q", header)
 		assert.NotContains(t, rec.Body.String(), good)
 	}
 	rec := s.call(t, http.MethodGet, "/v1/auth", "", map[string]string{echo.HeaderAuthorization: "bearer " + good})
@@ -171,6 +176,8 @@ func TestToken_Malformed(t *testing.T) {
 
 	// A wrong token beside the right control token is still a wrong token.
 	both := map[string]string{echo.HeaderAuthorization: "Bearer nope", api.ControlTokenHeader: s.d.controlToken}
+	assert.Equal(t, unchecked, refusal(s.call(t, http.MethodDelete, "/v1/auth", "", both)))
+	s.login(t, `{}`)
 	assert.Equal(t, invalid, refusal(s.call(t, http.MethodDelete, "/v1/auth", "", both)))
 }
 
@@ -219,7 +226,8 @@ func TestToken_Create(t *testing.T) {
 }
 
 // TestToken_EndsWithTheAccount: a tied token ends on logout and on a switch,
-// also for the same account opened again; the others keep working.
+// also for the same account opened again; the others keep working. A key works
+// with its own account only.
 func TestToken_EndsWithTheAccount(t *testing.T) {
 	for _, required := range []bool{false, true} {
 		s := newTokenServer(t, config.ModeManaged, required)
@@ -227,8 +235,12 @@ func TestToken_EndsWithTheAccount(t *testing.T) {
 		first := s.login(t, `{}`)
 		phrase, err := json.Marshal(first.Mnemonic)
 		require.NoError(t, err)
+		key, _ := s.key(t, "")
 		account := func(headers map[string]string) int {
 			return s.call(t, http.MethodGet, "/v1/account", "", headers).Code
+		}
+		ended := func(headers map[string]string) string {
+			return refusal(s.call(t, http.MethodGet, "/v1/account", "", headers))
 		}
 		tied := s.mint(t, `{"name":"bao","tiedToAccount":true}`)
 		require.Equal(t, http.StatusOK, account(tied))
@@ -236,27 +248,33 @@ func TestToken_EndsWithTheAccount(t *testing.T) {
 
 		require.Equal(t, http.StatusNoContent, s.call(t, http.MethodDelete, "/v1/auth", "", s.owner).Code)
 		for _, path := range []string{"/v1/health", "/v1/auth", "/v1/account"} {
-			assert.Equal(t, invalid, refusal(s.call(t, http.MethodGet, path, "", tied)), path)
+			assert.Equal(t, unchecked, refusal(s.call(t, http.MethodGet, path, "", tied)), path)
 		}
 		rec := s.call(t, http.MethodGet, "/v1/account", "", app)
 		assert.Equal(t, "auth.required", errCode(t, rec.Body.Bytes()))
 
 		s.login(t, `{"mnemonic":`+string(phrase)+`}`)
 		waitOpen(t, s.d)
-		assert.Equal(t, http.StatusUnauthorized, account(tied), "the same account, opened again")
+		assert.Equal(t, invalid, ended(tied), "the same account, opened again")
 		assert.Equal(t, http.StatusOK, account(app))
 
 		tied = s.mint(t, `{"name":"bao","tiedToAccount":true}`)
 		require.Equal(t, http.StatusOK, account(tied))
 		// A login elsewhere, in a new data dir, leaves a second phrase.
 		other := newTokenServer(t, config.ModeManaged, false).login(t, `{}`)
-		phrase, err = json.Marshal(other.Mnemonic)
+		otherPhrase, err := json.Marshal(other.Mnemonic)
 		require.NoError(t, err)
 		s.d.firstSync = func(context.Context, *anysyncsdk.SDK) error { return nil }
-		require.Equal(t, other.AccountId, s.login(t, `{"replace":true,"mnemonic":`+string(phrase)+`}`).AccountId)
+		require.Equal(t, other.AccountId, s.login(t, `{"replace":true,"mnemonic":`+string(otherPhrase)+`}`).AccountId)
 		waitOpen(t, s.d)
-		assert.Equal(t, http.StatusUnauthorized, account(tied), "another account")
+		assert.Equal(t, invalid, ended(tied), "another account")
+		assert.Equal(t, invalid, ended(key), "another account")
+		assert.Empty(t, s.ok(t, http.MethodGet, "/v1/keys", "", s.owner)["keys"])
 		assert.Equal(t, http.StatusOK, account(app))
+
+		s.login(t, `{"replace":true,"mnemonic":`+string(phrase)+`}`)
+		waitOpen(t, s.d)
+		assert.Equal(t, http.StatusOK, account(key))
 	}
 }
 
@@ -282,7 +300,7 @@ func TestToken_WaitingLogin(t *testing.T) {
 
 		const redeem = "/v1/account/access-code"
 		assert.Equal(t, invalid, refusal(s.call(t, http.MethodPost, redeem, `{}`, nil)))
-		assert.Equal(t, invalid, refusal(s.call(t, http.MethodPost, redeem, `{}`, bearer("wrong"))))
+		assert.Equal(t, unchecked, refusal(s.call(t, http.MethodPost, redeem, `{}`, bearer("wrong"))))
 		rec = s.call(t, http.MethodPost, redeem, `{}`, app)
 		assert.Equal(t, "request.missing_field", errCode(t, rec.Body.Bytes()), "the handler answered: %s", rec.Body)
 
@@ -391,7 +409,7 @@ func TestToken_NeverLogged(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	printed := string(out)
-	for _, line := range []string{"panic recovered", "app token created", "/v1/shutdown"} {
+	for _, line := range []string{"panic recovered", "app token created", "key created", "key changed", "key revoked", "/v1/shutdown"} {
 		require.Contains(t, printed, line, "the log is not in the output")
 	}
 	secrets, err := os.ReadFile(file)
@@ -408,8 +426,16 @@ func tokenLogChild(t *testing.T) []string {
 	s.e.GET("/v1/boom", func(echo.Context) error { panic("boom") })
 	routeAccessRules["GET /v1/boom"] = routeAccess{rule: accessFull}
 	app := s.mint(t, `{"name":"any-ui"}`)
-	secrets := []string{strings.TrimPrefix(app[echo.HeaderAuthorization], "Bearer "), s.d.controlToken, "a-wrong-secret-token"}
+	s.login(t, `{}`)
+	key, id := s.key(t, `,"fullAccess":true`)
+	secrets := []string{strings.TrimPrefix(app[echo.HeaderAuthorization], "Bearer "), s.d.controlToken, "a-wrong-secret-token",
+		strings.TrimPrefix(key[echo.HeaderAuthorization], "Bearer ")}
+	s.ok(t, http.MethodPut, "/v1/keys/"+id, `{"name":"a tool","fullAccess":true}`, s.owner)
+	defer func() { s.ok(t, http.MethodDelete, "/v1/keys/"+id, "", s.owner) }()
 	for route, headers := range map[string]map[string]string{
+		"GET /v1/keys":                       s.owner,
+		"GET /v1/keys/me":                    key,
+		"GET /v1/spaces":                     key,
 		"GET /v1/boom":                       app,
 		"GET /v1/auth":                       app,
 		"GET /v1/health":                     bearer(secrets[2]),
