@@ -102,7 +102,7 @@ type Service struct {
 	// the fail-safe collectChatModes falls back to when a space's
 	// enumeration fails (a bulk fallback would silently unmute muted
 	// chats). Keyed by spaceId; a present-but-empty entry means "known
-	// good: no chats". Pruned to the active space set every round.
+	// good: no chat overrides". Pruned to the active space set every round.
 	lastChatModes map[string][]chatNotify
 
 	// Test seams — set before Start, nil in production. pushAPI
@@ -575,29 +575,47 @@ func (s *Service) chatModes(ctx context.Context, spaceId string) ([]chatNotify, 
 	if err != nil {
 		return nil, err
 	}
-	// Sorted by id so the topic order — and therefore desiredHash —
-	// is deterministic across rounds.
 	owners := chatOwners(sp)
 	if len(owners) == 0 {
 		return nil, nil
 	}
-	rows, err := sp.QueryObjects().Filter(chatOwnersFilter(owners)).Sort("id").All(ctx)
+	// Sorted by id so the topic order — and therefore desiredHash —
+	// is deterministic across rounds.
+	it, err := sp.QueryObjects().Filter(chatOwnersFilter(owners)).Sort("id").Iter(ctx)
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]chatNotify, 0, len(rows))
-	for _, row := range rows {
-		entries = append(entries, chatNotify{
-			objectId: string(row.GetStringBytes("id")),
-			mode:     string(row.GetStringBytes(chat.Module, chat.PropNotifyMode)),
-		})
+	defer func() { _ = it.Close() }()
+	return readChatModes(it)
+}
+
+// readChatModes reads the id and mode off each row, one row in memory
+// at a time: every page is a chat object, so the matches can be most of
+// a space. Empty when no chat overrides the space mode — bulk topics
+// need no per-chat entries.
+func readChatModes(it space.Iterator) (entries []chatNotify, err error) {
+	override := false
+	for it.Next() {
+		row, err := it.Doc()
+		if err != nil {
+			return nil, err
+		}
+		mode := string(row.GetStringBytes(chat.Module, chat.PropNotifyMode))
+		override = override || validMode(mode)
+		entries = append(entries, chatNotify{objectId: string(row.GetStringBytes("id")), mode: mode})
+	}
+	if err := it.Err(); err != nil {
+		return nil, err
+	}
+	if !override {
+		return nil, nil
 	}
 	return entries, nil
 }
 
 // cachedChatModes returns a space's last-known-good enumeration. ok
-// distinguishes "cached as empty" (a successful zero-chat round —
-// bulk topics are correct) from "never enumerated successfully".
+// distinguishes "cached as empty" (a successful round with no
+// override — bulk topics are correct) from "never enumerated successfully".
 func (s *Service) cachedChatModes(spaceId string) ([]chatNotify, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
