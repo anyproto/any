@@ -310,13 +310,13 @@ While its `tokensRequired` is `false` or absent, every call is served without
 one and you need none; with `true`, ask.
 
 **1. Ask.** No token is needed. `app` is the slug of your tool, by the rule
-of `app` in § Keys, and stays the same forever. `spaces` names each use you
+of `app` in § Keys, and stays the same forever. `wanted` names each use you
 have for a space, or is left out.
 
 ```json
 // POST /v1/key-requests
 { "app": "any-agents", "name": "Any Agents",
-  "spaces": [
+  "wanted": [
     { "bundle": "app:any-agents/private", "title": "Memories and sessions", "access": "write" },
     { "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" } ] }
 // 201
@@ -459,7 +459,7 @@ Both calls are the owner's (§ Owner's operations).
 // GET /v1/key-requests
 { "requests": [
   { "id": "7d1c…", "code": "K7P4QX", "app": "any-agents", "name": "Any Agents",
-    "spaces": [
+    "wanted": [
       { "bundle": "app:any-agents/private", "title": "Memories and sessions", "access": "write" },
       { "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" } ],
     "createdAt": "2026-01-01T10:00:00Z", "expiresAt": "2026-01-01T10:05:00Z" } ],
@@ -488,8 +488,8 @@ Both calls are the owner's (§ Owner's operations).
   verified them. Show the name with the slug, and the code to compare. They
   are plain text without control characters: at most 100 characters each,
   and at most 10 uses.
-- **`spaces` beside `requests` has the spaces to choose from**: the active ones
-  of the account, empty when no request waits. `bundles` has the marks of all
+- **`spaces` has the spaces to choose from**: the active ones of the account,
+  empty when no request waits. `bundles` has the marks of all
   apps in it, `app:<slug>/<use>`. **Select a space for a use when its
   `bundles` has the `bundle` of the use and it is not `shared`**; the user can
   change every choice. In a shared space another member may have set the mark.

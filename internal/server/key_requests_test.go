@@ -26,7 +26,7 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
-const askBody = `{"app":"any-agents","name":"Any Agents","spaces":[` +
+const askBody = `{"app":"any-agents","name":"Any Agents","wanted":[` +
 	`{"bundle":"app:any-agents/team","title":"Shared with your team","access":"write"},` +
 	`{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`
 
@@ -128,9 +128,9 @@ func TestKeyRequest_Flow(t *testing.T) {
 	listed := s.waiting(t)
 	require.Len(t, listed, 1)
 	entry := listed[0].(map[string]any)
-	assert.ElementsMatch(t, []string{"id", "code", "app", "name", "spaces", "createdAt", "expiresAt"}, slices.Collect(maps.Keys(entry)))
+	assert.ElementsMatch(t, []string{"id", "code", "app", "name", "wanted", "createdAt", "expiresAt"}, slices.Collect(maps.Keys(entry)))
 	assert.Equal(t, []any{made.Id, made.Code, "any-agents", "Any Agents"}, []any{entry["id"], entry["code"], entry["app"], entry["name"]})
-	assert.Equal(t, map[string]any{"bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write"}, entry["spaces"].([]any)[0])
+	assert.Equal(t, map[string]any{"bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write"}, entry["wanted"].([]any)[0])
 	assert.NotContains(t, fmt.Sprint(listed), made.Secret)
 
 	// The owner gives less than was asked, and a space the tool did not ask for.
@@ -275,7 +275,7 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 		return out
 	}
 	before := me()
-	team := `{"app":"any-agents","name":"Another name","spaces":[{"bundle":"app:any-agents/team","title":"Team","access":"write"}]}`
+	team := `{"app":"any-agents","name":"Another name","wanted":[{"bundle":"app:any-agents/team","title":"Team","access":"write"}]}`
 
 	// The app is the one of the key; a key without an app has none to ask for.
 	noApp, _ := s.key(t, oneSpace(own, "read"))
@@ -324,7 +324,7 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	assert.Equal(t, []string{other}, s.d.keys.Load().byId(id).key.Wanted["app:any-agents/team"])
 
 	// A request for another use leaves the choice for this one.
-	private := s.ask(t, `{"app":"any-agents","name":"Any Agents","spaces":[{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`, key)
+	private := s.ask(t, `{"app":"any-agents","name":"Any Agents","wanted":[{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`, key)
 	require.Equal(t, http.StatusNoContent, s.answer(t, private.Id, `{"decision":"allow"}`, s.owner).Code)
 	got, code = s.collect(t, private.Id, private.Secret)
 	require.Empty(t, code)
@@ -368,16 +368,16 @@ func TestKeyRequest_Bodies(t *testing.T) {
 	own := s.space(t, "own", app)
 	use := func(bundle, title, access string) string {
 		raw, err := json.Marshal(map[string]any{"app": "any-agents", "name": "Any Agents",
-			"spaces": []any{map[string]any{"bundle": bundle, "title": title, "access": access, "create": map[string]any{"name": "Agents"}}}})
+			"wanted": []any{map[string]any{"bundle": bundle, "title": title, "access": access, "create": map[string]any{"name": "Agents"}}}})
 		require.NoError(t, err)
 		return string(raw)
 	}
 	uses := func(n int) string {
-		var spaces []api.WantedSpace
+		var wanted []api.WantedSpace
 		for i := range n {
-			spaces = append(spaces, api.WantedSpace{Bundle: fmt.Sprintf("app:any-agents/%d", i), Title: "x", Access: "read"})
+			wanted = append(wanted, api.WantedSpace{Bundle: fmt.Sprintf("app:any-agents/%d", i), Title: "x", Access: "read"})
 		}
-		raw, err := json.Marshal(api.KeyRequestCreate{App: "any-agents", Name: "Any Agents", Spaces: spaces})
+		raw, err := json.Marshal(api.KeyRequestCreate{App: "any-agents", Name: "Any Agents", Wanted: wanted})
 		require.NoError(t, err)
 		return string(raw)
 	}

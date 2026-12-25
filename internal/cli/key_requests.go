@@ -179,9 +179,9 @@ func (p *keyPrompt) show(req api.KeyRequest) {
 	}
 	fmt.Fprintf(p.out, "%q (%s) asks for %s, with code %s.\n", req.Name, req.App, what, req.Code)
 	fmt.Fprintln(p.out, "The tool chose this name itself and nobody has verified it. Go on only if you\nstarted the tool and it shows the same code.")
-	if len(req.Spaces) > 0 {
+	if len(req.Wanted) > 0 {
 		fmt.Fprintln(p.out, "\nIt wants a space for:")
-		for _, want := range req.Spaces {
+		for _, want := range req.Wanted {
 			fmt.Fprintf(p.out, "  - %q, to %s (%s)\n", want.Title, accessWords(want.Access), want.Bundle)
 		}
 	}
@@ -196,7 +196,7 @@ func (p *keyPrompt) choose(req api.KeyRequest, answer *api.KeyRequestAnswer) err
 	}
 	fmt.Fprintln(p.out, "Answer with their numbers, as in \"1 3\". \"1=read\" lets the tool only read there,\n"+
 		"\"1=write\" also write. Enter takes what is in the brackets, \"none\" gives none.")
-	uses := req.Spaces
+	uses := req.Wanted
 	if len(uses) == 0 {
 		uses = []api.WantedSpace{{Title: "the tool", Access: api.KeyAccessRead}}
 	}

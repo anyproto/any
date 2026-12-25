@@ -118,7 +118,7 @@ any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
    ```bash
    curl -s -X POST http://127.0.0.1:2046/v1/key-requests -H 'Content-Type: application/json' -d '{
      "app": "any-agents", "name": "Any Agents",
-     "spaces": [{ "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" }]
+     "wanted": [{ "bundle": "app:any-agents/team", "title": "Shared with your team", "access": "write" }]
    }'
    ```
 

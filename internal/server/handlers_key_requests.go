@@ -56,7 +56,7 @@ func (d *deps) keyRequestCreate(c echo.Context) error {
 	if errResp, done := checkKeyRequest(c, body); done {
 		return errResp
 	}
-	req := api.KeyRequest{App: body.App, Name: body.Name, Spaces: append([]api.WantedSpace{}, body.Spaces...)}
+	req := api.KeyRequest{App: body.App, Name: body.Name, Wanted: append([]api.WantedSpace{}, body.Wanted...)}
 	if key := limitedKey(c); key != nil {
 		if key.App != body.App {
 			return tokenForbidden(c, "the key belongs to another app")
@@ -86,17 +86,17 @@ func checkKeyRequest(c echo.Context, body *api.KeyRequestCreate) (error, bool) {
 	if !plainText(body.Name) {
 		return invalidField(c, "name", "name "+text)
 	}
-	if len(body.Spaces) > maxWantedSpaces {
-		return invalidField(c, "spaces", fmt.Sprintf("at most %d spaces", maxWantedSpaces))
+	if len(body.Wanted) > maxWantedSpaces {
+		return invalidField(c, "wanted", fmt.Sprintf("at most %d entries", maxWantedSpaces))
 	}
 	prefix := appBundles(body.App)
-	for i, want := range body.Spaces {
-		field := fmt.Sprintf("spaces[%d]", i)
+	for i, want := range body.Wanted {
+		field := fmt.Sprintf("wanted[%d]", i)
 		use, own := strings.CutPrefix(want.Bundle, prefix)
 		if !own || !appSlugRe.MatchString(use) {
 			return invalidField(c, field+".bundle", "bundle must be "+prefix+"<use>, and the use is written like an app")
 		}
-		if slices.ContainsFunc(body.Spaces[:i], func(other api.WantedSpace) bool { return other.Bundle == want.Bundle }) {
+		if slices.ContainsFunc(body.Wanted[:i], func(other api.WantedSpace) bool { return other.Bundle == want.Bundle }) {
 			return invalidField(c, field+".bundle", "the bundle is named twice")
 		}
 		if !plainText(want.Title) {
@@ -120,7 +120,7 @@ func plainText(text string) bool {
 // keyRequestList handles GET /v1/key-requests.
 //
 //	@Summary		List the requests for a key that wait for an answer
-//	@Description	Oldest first. `name`, `app` and `title` are the tool's own words, not verified. `spaces` has the spaces to choose from, with the marks each carries.
+//	@Description	Oldest first. `name`, `app` and `title` are the tool's own words, not verified, and `wanted` is what it needs a space for. `spaces` has the spaces to choose from, with the marks each carries.
 //	@Tags			keys
 //	@Produce		json
 //	@Param			X-Any-Control-Token	header		string	false	"managed servers: the control token"
@@ -164,7 +164,7 @@ func (d *deps) keyRequestAnswer(c echo.Context) error {
 	if i < 0 {
 		return keyRequestError(c, errKeyRequestNotFound)
 	}
-	if errResp, done := d.checkKeyRequestAnswer(c, answer, waiting[i].Spaces); done {
+	if errResp, done := d.checkKeyRequestAnswer(c, answer, waiting[i].Wanted); done {
 		return errResp
 	}
 	if err := keys.answerRequest(id, answer); err != nil {

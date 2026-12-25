@@ -2252,7 +2252,7 @@ components:
           type: string
         name:
           type: string
-        spaces:
+        wanted:
           items:
             $ref: '#/components/schemas/api.WantedSpace'
           type: array
@@ -2293,9 +2293,9 @@ components:
             Name is what the user sees: at most 100 characters, without control
             characters and line breaks. Nothing verifies it.
           type: string
-        spaces:
+        wanted:
           description: |-
-            Spaces is what the tool needs a space for, at most 10. A tool that
+            Wanted is what the tool needs a space for, at most 10. A tool that
             needs none leaves it out.
           items:
             $ref: '#/components/schemas/api.WantedSpace'
@@ -5860,8 +5860,8 @@ paths:
   /key-requests:
     get:
       description: Oldest first. `name`, `app` and `title` are the tool's own words,
-        not verified. `spaces` has the spaces to choose from, with the marks each
-        carries.
+        not verified, and `wanted` is what it needs a space for. `spaces` has the
+        spaces to choose from, with the marks each carries.
       parameters:
       - description: 'managed servers: the control token'
         in: header

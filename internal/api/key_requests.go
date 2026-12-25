@@ -11,9 +11,9 @@ type KeyRequestCreate struct {
 	// Name is what the user sees: at most 100 characters, without control
 	// characters and line breaks. Nothing verifies it.
 	Name string `json:"name" validate:"required"`
-	// Spaces is what the tool needs a space for, at most 10. A tool that
+	// Wanted is what the tool needs a space for, at most 10. A tool that
 	// needs none leaves it out.
-	Spaces []WantedSpace `json:"spaces,omitempty"`
+	Wanted []WantedSpace `json:"wanted,omitempty"`
 }
 
 // WantedSpace is one use the tool has for a space.
@@ -48,7 +48,7 @@ type KeyRequest struct {
 	Name string `json:"name"`
 	// KeyId is set when a tool asks for more spaces for the key it has.
 	KeyId     string        `json:"keyId,omitempty"`
-	Spaces    []WantedSpace `json:"spaces"`
+	Wanted    []WantedSpace `json:"wanted"`
 	CreatedAt time.Time     `json:"createdAt"`
 	ExpiresAt time.Time     `json:"expiresAt"`
 }

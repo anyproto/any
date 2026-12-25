@@ -259,7 +259,7 @@ func TestCLI_KeyRequests(t *testing.T) {
 		status = post("/v1/key-requests/"+made.Id+"/collect", `{"secret":"`+made.Secret+`"}`, &got)
 		return got, status
 	}
-	const wants = `{"app":"any-agents","name":"Any Agents","spaces":[
+	const wants = `{"app":"any-agents","name":"Any Agents","wanted":[
 		{"bundle":"app:any-agents/private","title":"Memories","access":"write"},
 		{"bundle":"app:any-agents/team","title":"Your team","access":"write"}]}`
 
@@ -439,7 +439,7 @@ func TestTokenFlagsHidden(t *testing.T) {
 // which of them Enter takes.
 func TestKeyPrompt_Marked(t *testing.T) {
 	const private, team = "app:any-agents/private", "app:any-agents/team"
-	req := api.KeyRequest{App: "any-agents", Spaces: []api.WantedSpace{{Bundle: team, Title: "Team", Access: "write"}}}
+	req := api.KeyRequest{App: "any-agents", Wanted: []api.WantedSpace{{Bundle: team, Title: "Team", Access: "write"}}}
 	list := &api.KeyRequestListResponse{Syncing: true, Spaces: []api.SpaceMarks{
 		{SpaceId: "a", Shared: true, Bundles: []string{"app:notes/team"}}, {SpaceId: "b", Bundles: []string{private}},
 		{SpaceId: "c", Shared: true, Bundles: []string{team}}, {SpaceId: "d", Bundles: []string{private, team, "app:any-agents-2/x"}},

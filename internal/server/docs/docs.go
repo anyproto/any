@@ -2670,7 +2670,7 @@ const docTemplate = `{
                     "name": {
                         "type": "string"
                     },
-                    "spaces": {
+                    "wanted": {
                         "items": {
                             "$ref": "#/components/schemas/api.WantedSpace"
                         },
@@ -2721,8 +2721,8 @@ const docTemplate = `{
                         "description": "Name is what the user sees: at most 100 characters, without control\ncharacters and line breaks. Nothing verifies it.",
                         "type": "string"
                     },
-                    "spaces": {
-                        "description": "Spaces is what the tool needs a space for, at most 10. A tool that\nneeds none leaves it out.",
+                    "wanted": {
+                        "description": "Wanted is what the tool needs a space for, at most 10. A tool that\nneeds none leaves it out.",
                         "items": {
                             "$ref": "#/components/schemas/api.WantedSpace"
                         },
@@ -7505,7 +7505,7 @@ const docTemplate = `{
         },
         "/key-requests": {
             "get": {
-                "description": "Oldest first. ` + "`" + `name` + "`" + `, ` + "`" + `app` + "`" + ` and ` + "`" + `title` + "`" + ` are the tool's own words, not verified. ` + "`" + `spaces` + "`" + ` has the spaces to choose from, with the marks each carries.",
+                "description": "Oldest first. ` + "`" + `name` + "`" + `, ` + "`" + `app` + "`" + ` and ` + "`" + `title` + "`" + ` are the tool's own words, not verified, and ` + "`" + `wanted` + "`" + ` is what it needs a space for. ` + "`" + `spaces` + "`" + ` has the spaces to choose from, with the marks each carries.",
                 "parameters": [
                     {
                         "description": "managed servers: the control token",

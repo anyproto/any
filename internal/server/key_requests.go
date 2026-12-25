@@ -138,7 +138,7 @@ func (rec *keyRecord) allow(r *keyRequest) {
 	}
 	wanted := map[string][]string{}
 	maps.Copy(wanted, rec.Wanted)
-	for _, want := range r.Spaces {
+	for _, want := range r.Wanted {
 		ids := slices.Clone(wanted[want.Bundle])
 		for _, chosen := range r.answer.Spaces {
 			if slices.Contains(chosen.Bundles, want.Bundle) && !slices.Contains(ids, chosen.SpaceId) {
