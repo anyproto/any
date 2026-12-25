@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/valyala/fastjson"
 
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
 	"github.com/anyproto/any-sync-sdk/space"
 
 	"github.com/anyproto/any/internal/api"
@@ -539,7 +540,8 @@ func (d *deps) fileCacheFree(c echo.Context) error {
 			"bytes must be a positive integer", map[string]any{"field": "bytes"})
 	}
 	freed, err := d.sdk.FreeUpFileCache(c.Request().Context(), bytes)
-	if err != nil {
+	// A space the SDK can't read keeps its files; the pass itself succeeded.
+	if blocked := (*anysyncsdk.FileCacheBlockedError)(nil); err != nil && !errors.As(err, &blocked) {
 		return fileError(c, err, nil)
 	}
 	return c.JSON(http.StatusOK, api.FileCacheFreeResult{Freed: freed})
