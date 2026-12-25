@@ -483,9 +483,9 @@ Both calls are the owner's (§ Owner's operations).
 - `keyId` is there when a tool asks for more spaces for the key it has.
   `GET /v1/keys` has that key and what it opens now.
 - **`name`, `app` and `title` are the tool's own words**, and nobody has
-  verified them. Show the name with the slug, and the code to compare. They
-  are plain text without control characters: at most 100 characters each,
-  and at most 10 uses.
+  verified them. Show the name, say that it is not verified, and show the
+  code to compare. All three are plain text without control characters: at
+  most 100 characters each, and at most 10 uses.
 - **`spaces` has the spaces to choose from**: the active ones of the account,
   empty when no request waits. `bundles` has the marks of all apps in it,
   `app:<slug>/<use>`. **Select a space for a use when its `bundles` has the
