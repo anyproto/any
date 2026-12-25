@@ -15,7 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
+	anystore "github.com/anyproto/any-store/v2"
+	"github.com/anyproto/any-store/v2/anyenc"
+	"github.com/anyproto/any-store/v2/query"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -292,25 +296,35 @@ func TestServer_FileCacheFree_UnreadableSpace(t *testing.T) {
 	e := buildEcho(d)
 	created := postAuth(t, e, `{}`)
 
-	rec := doJSON(t, e, http.MethodPost, "/v1/spaces", `{"name":"S"}`)
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var sp api.SpaceInfo
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
-	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects", `{"type":"page"}`)
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var obj api.ObjectsCreateResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &obj))
-	rec = doRaw(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects/"+obj.ObjectId+"/files?name=a.bin",
-		"application/octet-stream", bytes.Repeat([]byte("a"), 300<<10))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	attach := func(name string, size int) (string, api.FileInfo) {
+		rec := doJSON(t, e, http.MethodPost, "/v1/spaces", `{"name":"`+name+`"}`)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var sp api.SpaceInfo
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
+		rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects", `{"type":"page"}`)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var obj api.ObjectsCreateResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &obj))
+		rec = doRaw(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects/"+obj.ObjectId+"/files?name=a.bin",
+			"application/octet-stream", bytes.Repeat([]byte("a"), size))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var info api.FileInfo
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &info))
+		return sp.Id, info
+	}
+	unreadable, _ := attach("unreadable", 300<<10)
+	readable, deleted := attach("readable", 200<<10)
+	rec := doJSON(t, e, http.MethodDelete, "/v1/spaces/"+readable+"/files/"+deleted.FileId, "")
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
 	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
-	stores, err := filepath.Glob(filepath.Join(d.root, "*", "sdk", "anysync", sp.Id+".db*"))
+	stores, err := filepath.Glob(filepath.Join(d.root, "*", "sdk", "anysync", unreadable+".db*"))
 	require.NoError(t, err)
 	require.NotEmpty(t, stores)
 	for _, path := range stores {
 		require.NoError(t, os.RemoveAll(path))
 	}
+	ageCachedFile(t, d.root, readable+"/"+deleted.RootCid)
 	postAuth(t, e, `{"mnemonic":`+strconv.Quote(created.Mnemonic)+`}`)
 	waitAuthorized(t, e, created.AccountId)
 
@@ -322,9 +336,36 @@ func TestServer_FileCacheFree_UnreadableSpace(t *testing.T) {
 		return info.Size
 	}
 	before := cacheSize()
-	require.Positive(t, before)
-	rec = doJSON(t, e, http.MethodPost, "/v1/files/cache/free", `{"bytes":50000000}`)
+	rec = doJSONDeadline(t, e, http.MethodPost, "/v1/files/cache/free", `{"bytes":50000000}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `{"freed":0}`, rec.Body.String())
-	assert.Equal(t, before, cacheSize())
+	var res api.FileCacheFreeResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+	assert.GreaterOrEqual(t, res.Freed, int64(200<<10), "the deleted file is freed")
+	left := cacheSize()
+	assert.GreaterOrEqual(t, left, int64(300<<10), "the unreadable space keeps its file")
+	assert.Equal(t, before-res.Freed, left)
+}
+
+// ageCachedFile moves the last access of one cached file two days back, past
+// the grace period of unreferenced files. The account must be closed.
+func ageCachedFile(t *testing.T, root, id string) {
+	t.Helper()
+	ctx := context.Background()
+	paths, err := filepath.Glob(filepath.Join(root, "*", "sdk", "sdk.db"))
+	require.NoError(t, err)
+	require.Len(t, paths, 1)
+	db, err := anystore.Open(ctx, paths[0], nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	files, err := db.OpenCollection(ctx, "files_local")
+	require.NoError(t, err)
+	const lastAccess = "la"
+	res, err := files.UpdateId(ctx, id, query.ModifyFunc(func(a *anyenc.Arena, v *anyenc.Value) (*anyenc.Value, bool, error) {
+		at := v.GetInt(lastAccess)
+		require.Positive(t, at)
+		v.Set(lastAccess, a.NewNumberInt(at-int((48*time.Hour).Seconds())))
+		return v, true, nil
+	}))
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Modified)
 }
