@@ -150,7 +150,7 @@ func TestKeyRequest_Flow(t *testing.T) {
 	private := api.WantedAnswer{Bundle: "app:any-agents/private", State: api.WantedNotApproved, Spaces: []api.ApprovedSpace{}}
 	assert.Equal(t, []api.WantedAnswer{
 		private,
-		{Bundle: "app:any-agents/team", State: api.WantedApproved, Spaces: []api.ApprovedSpace{{KeySpace: otherRead, Installed: true}}},
+		{Bundle: "app:any-agents/team", State: api.WantedApproved, Spaces: []api.ApprovedSpace{{KeySpace: otherRead, Installed: true, Shared: new(false)}}},
 	}, got.Wanted)
 
 	key := bearer(got.Key)
@@ -178,8 +178,8 @@ func TestKeyRequest_Flow(t *testing.T) {
 	now := me().Wanted
 	assert.Equal(t, api.WantedApproved, now[0].State)
 	assert.ElementsMatch(t, []api.ApprovedSpace{
-		{KeySpace: thirdRead, Installed: true},
-		{KeySpace: api.KeySpace{SpaceId: created, Access: "write"}, Installed: true},
+		{KeySpace: thirdRead, Installed: true, Shared: new(false)},
+		{KeySpace: api.KeySpace{SpaceId: created, Access: "write"}, Installed: true, Shared: new(false)},
 	}, now[0].Spaces)
 	assert.Equal(t, got.Wanted[1], now[1])
 
@@ -303,7 +303,7 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	want := []api.KeySpace{{SpaceId: own, Access: "write"}, {SpaceId: third, Access: "write"}, {SpaceId: other, Access: "write"}}
 	assert.Equal(t, api.KeyAccess{Spaces: want}, got.KeyAccess)
 	assert.Equal(t, []api.WantedAnswer{{Bundle: "app:any-agents/team", State: api.WantedApproved,
-		Spaces: []api.ApprovedSpace{{KeySpace: want[2]}}}}, got.Wanted)
+		Spaces: []api.ApprovedSpace{{KeySpace: want[2], Shared: new(false)}}}}, got.Wanted)
 	for _, spaceId := range []string{own, other, third} {
 		s.ok(t, http.MethodPatch, "/v1/spaces/"+spaceId, `{"name":"x"}`, key)
 	}
@@ -458,7 +458,7 @@ func TestKeyRequest_Bodies(t *testing.T) {
 	got, code := s.collect(t, made.Id, made.Secret)
 	require.Empty(t, code)
 	for _, answer := range got.Wanted {
-		assert.Equal(t, []api.ApprovedSpace{{KeySpace: api.KeySpace{SpaceId: own, Access: "write"}}}, answer.Spaces, "one space for both uses")
+		assert.Equal(t, []api.ApprovedSpace{{KeySpace: api.KeySpace{SpaceId: own, Access: "write"}, Shared: new(false)}}, answer.Spaces, "one space for both uses")
 	}
 }
 

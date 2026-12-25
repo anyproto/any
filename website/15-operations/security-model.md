@@ -136,7 +136,7 @@ any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
    }'
    ```
 
-5. Before you put private data into a space, read `GET /v1/keys/me`. With `shared: true` somebody else is in the space, so ask your user first. `shared: false` counts only together with `installed: true`.
+5. Put private data only where `shared` is `false`. With `true` somebody else is in the space, so ask your user first; without `shared` the server doesn't know yet, so read `GET /v1/keys/me` again.
 
 ## CORS: a fixed allowlist, not a hole
 

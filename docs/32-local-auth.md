@@ -382,14 +382,12 @@ A space you only read you use as it is, without the bundle.
 - Leave the root a created one, without `derived`: a derived bundle can never
   be removed, and a space picked by mistake would keep the mark. `DELETE
   /v1/spaces/bafz…/bundles/app:any-agents%2Fteam` takes it away.
-- **Trust `shared: false` only together with `installed: true`.** Both are
-  `false` as well for a space that this device has not read yet, even if the
-  install then answers `200` at once. So read `GET /v1/keys/me` again after
-  the install, before you put private data there.
-- **Ask your user before you put private data into a space that is `shared`.**
-  Any member who can write there may have marked it, and with `allSpaces` such
-  a space serves the use without having been chosen for it. If several spaces
-  serve a use that needs one, let the user pick.
+- **Put private data into a space only when `shared` is `false`.** When it is
+  `true`, somebody else is there, so ask your user first: any member who can
+  write there may have marked the space, and with `allSpaces` it serves the use
+  without having been chosen for it. While the server does not know, `shared`
+  is absent: read `GET /v1/keys/me` again every few seconds.
+- If several spaces serve a use that needs one, let the user pick.
 
 **To ask for more spaces later**, send the same request with your key in
 `Authorization`; `app` must be the app of the key (`403 token.forbidden`).
@@ -489,19 +487,20 @@ Both calls are the owner's (§ Owner's operations).
   are plain text without control characters: at most 100 characters each,
   and at most 10 uses.
 - **`spaces` has the spaces to choose from**: the active ones of the account,
-  empty when no request waits. `bundles` has the marks of all
-  apps in it, `app:<slug>/<use>`. **Select a space for a use when its
-  `bundles` has the `bundle` of the use and it is not `shared`**; the user can
-  change every choice. In a shared space another member may have set the mark.
+  empty when no request waits. `bundles` has the marks of all apps in it,
+  `app:<slug>/<use>`. **Select a space for a use when its `bundles` has the
+  `bundle` of the use and `shared` is `false`**; the user can change every
+  choice. In a shared space another member may have set the mark.
+- `shared` says whether somebody else is in the space, as of the last sync. It
+  is absent while the server does not know, so do not show that as "only you".
 - List the spaces with a mark of the asking `app` first and say why: a tool
   that calls itself by this slug has used them before. Show which are `shared`,
   and which carry other marks of the app. Never select "all spaces" for the
   user.
 - `syncing: true`: this device has not seen all spaces and marks yet. Say so,
   and read the list again every few seconds while the window is open. A space
-  it could not read yet is in the list without marks, and whether it is shared
-  is then not known: `shared` is `false`, but for a one-to-one space, which
-  always is.
+  it could not read yet is in the list without marks and without `shared`; a
+  one-to-one space is always `shared`.
 - **Only the answer counts**, not what was asked. `spaces` and `allSpaces`
   are as in § Keys, and `bundles` says which of the uses a space is for:
   none, one or several, in one entry per space. What the tool is told then is

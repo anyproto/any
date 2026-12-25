@@ -51,7 +51,7 @@ func isMark(id string) bool {
 // of Any's own apps do not count for that: tools have their marks elsewhere.
 func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete bool) {
 	// The list waits for a space that is loading. The look into the others
-	// has its own time, or they would all read as unmarked and not shared.
+	// has its own time, or it would find nothing.
 	listCtx, cancel := context.WithTimeout(ctx, marksTimeout)
 	defer cancel()
 	devices, err := d.sdk.Spaces().ListDevices(listCtx)
@@ -74,7 +74,10 @@ func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete
 	for i, info := range infos {
 		pair := info.Type == space.SpaceTypeOneToOne
 		_, ours := d.derivedSpaceForUse(info.AnySpaceType)
-		spaces[i] = api.SpaceMarks{SpaceId: info.Id, Name: info.Name, Shared: pair, Bundles: []string{}}
+		spaces[i] = api.SpaceMarks{SpaceId: info.Id, Name: info.Name, Bundles: []string{}}
+		if pair {
+			spaces[i].Shared = &pair
+		}
 		wg.Go(func() {
 			if !d.readMarks(ctx, &spaces[i], onlyDevice) && !pair && !ours {
 				unseen.Store(true)
@@ -93,9 +96,18 @@ func (d *deps) readMarks(ctx context.Context, out *api.SpaceMarks, onlyDevice bo
 		return false
 	}
 	synced := indexSynced(ctx, sp, onlyDevice)
-	rows, rowsErr := d.bundleResolver().List(ctx, sp)
-	members, membersErr := sp.Members().List(ctx)
-	if rowsErr != nil || membersErr != nil {
+	// A space can come from a direct peer with its creator as the only member.
+	// The others come in the first sync, ahead of the index.
+	arrived := sp.IndexSeeded(ctx)
+	members, err := sp.Members().List(ctx)
+	if err != nil {
+		return false
+	}
+	if shared := hasOthers(members, d.account); shared || arrived {
+		out.Shared = &shared
+	}
+	rows, err := d.bundleResolver().List(ctx, sp)
+	if err != nil {
 		return false
 	}
 	for _, row := range rows {
@@ -103,7 +115,6 @@ func (d *deps) readMarks(ctx context.Context, out *api.SpaceMarks, onlyDevice bo
 			out.Bundles = append(out.Bundles, row.Id)
 		}
 	}
-	out.Shared = hasOthers(members, d.account)
 	return synced
 }
 

@@ -241,7 +241,7 @@ func (p *keyPrompt) showSpaces(app string) {
 		if ids := marks[sp.SpaceId]; ids != "" {
 			note = "  marked" + ids
 		}
-		if sp.Shared {
+		if sp.Shared != nil && *sp.Shared {
 			note += "  (others are in it)"
 		}
 		fmt.Fprintf(p.out, "  %d  %q  %s%s\n", i+1, sp.Name, sp.SpaceId, note)
@@ -255,11 +255,11 @@ func (p *keyPrompt) showSpaces(app string) {
 }
 
 // preselected has the numbers of the spaces to suggest for a use: marked for
-// it, and nobody else is there who may have set the mark.
+// it, and known to have nobody else in them who may have set the mark.
 func preselected(bundle string, spaces []api.SpaceMarks) string {
 	var out []string
 	for i, sp := range spaces {
-		if slices.Contains(sp.Bundles, bundle) && !sp.Shared {
+		if slices.Contains(sp.Bundles, bundle) && sp.Shared != nil && !*sp.Shared {
 			out = append(out, strconv.Itoa(i+1))
 		}
 	}

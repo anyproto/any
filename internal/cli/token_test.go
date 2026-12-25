@@ -325,7 +325,7 @@ func TestCLI_KeyRequests(t *testing.T) {
 	got, _ = collect(made)
 	assert.Equal(t, []api.KeySpace{{SpaceId: first, Access: "read"}, {SpaceId: second, Access: "write"}}, got.Spaces)
 	for _, answer := range got.Wanted {
-		assert.Equal(t, []api.ApprovedSpace{{KeySpace: got.Spaces[0]}}, answer.Spaces)
+		assert.Equal(t, []api.ApprovedSpace{{KeySpace: got.Spaces[0], Shared: new(false)}}, answer.Spaces)
 	}
 
 	// A tool that names no use, then a denied one.
@@ -357,7 +357,7 @@ func TestCLI_KeyRequests(t *testing.T) {
 	got, _ = collect(made)
 	assert.Equal(t, []api.KeySpace{{SpaceId: second, Access: "write"}}, got.Spaces)
 	assert.Equal(t, []api.WantedAnswer{
-		{Bundle: "app:any-agents/private", State: api.WantedApproved, Spaces: []api.ApprovedSpace{{KeySpace: got.Spaces[0], Installed: true}}},
+		{Bundle: "app:any-agents/private", State: api.WantedApproved, Spaces: []api.ApprovedSpace{{KeySpace: got.Spaces[0], Installed: true, Shared: new(false)}}},
 		{Bundle: "app:any-agents/team", State: api.WantedNone, Spaces: []api.ApprovedSpace{}},
 	}, got.Wanted)
 
@@ -441,9 +441,11 @@ func TestKeyPrompt_Marked(t *testing.T) {
 	const private, team = "app:any-agents/private", "app:any-agents/team"
 	req := api.KeyRequest{App: "any-agents", Wanted: []api.WantedSpace{{Bundle: team, Title: "Team", Access: "write"}}}
 	list := &api.KeyRequestListResponse{Syncing: true, Spaces: []api.SpaceMarks{
-		{SpaceId: "a", Shared: true, Bundles: []string{"app:notes/team"}}, {SpaceId: "b", Bundles: []string{private}},
-		{SpaceId: "c", Shared: true, Bundles: []string{team}}, {SpaceId: "d", Bundles: []string{private, team, "app:any-agents-2/x"}},
-		{SpaceId: "e", Bundles: []string{team}},
+		{SpaceId: "a", Shared: new(true), Bundles: []string{"app:notes/team"}}, {SpaceId: "b", Bundles: []string{private}},
+		{SpaceId: "c", Shared: new(true), Bundles: []string{team}},
+		{SpaceId: "d", Shared: new(false), Bundles: []string{private, team, "app:any-agents-2/x"}},
+		{SpaceId: "e", Shared: new(false), Bundles: []string{team}},
+		{SpaceId: "f", Bundles: []string{team}}, // not known yet
 	}}
 	var shown strings.Builder
 	p := &keyPrompt{in: bufio.NewReader(strings.NewReader("\n")), out: &shown, list: list}
@@ -454,7 +456,8 @@ func TestKeyPrompt_Marked(t *testing.T) {
   2  ""  c  marked `+team+`  (others are in it)
   3  ""  d  marked `+private+" "+team+`
   4  ""  e  marked `+team+`
-  5  ""  a  (others are in it)
+  5  ""  f  marked `+team+`
+  6  ""  a  (others are in it)
 A tool that calls itself any-agents has used`)
 	assert.Contains(t, shown.String(), "still syncing")
 	assert.Contains(t, shown.String(), " [3 4]: ")

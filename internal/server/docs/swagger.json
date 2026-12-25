@@ -404,7 +404,7 @@
                         "type": "boolean"
                     },
                     "shared": {
-                        "description": "Shared reports whether somebody else is in the space. It is certain only\nwhen Installed is true.",
+                        "description": "Shared reports whether somebody else is in the space. It is absent while\nthe server does not know.",
                         "type": "boolean"
                     },
                     "spaceId": {
@@ -4716,7 +4716,7 @@
                         "type": "string"
                     },
                     "shared": {
-                        "description": "Shared reports whether somebody else is in the space. While the space\nhas not arrived on this device Bundles is empty, and Shared false unless\nit is a one-to-one space.",
+                        "description": "Shared reports whether somebody else is in the space. It is absent while\nthe server does not know, as for a space that has not arrived on this\ndevice; Bundles is empty then. A one-to-one space is always shared.",
                         "type": "boolean"
                     },
                     "spaceId": {

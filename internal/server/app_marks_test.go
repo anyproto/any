@@ -108,9 +108,9 @@ func (s *tokenServer) listed(t testing.TB) api.KeyRequestListResponse {
 	return out
 }
 
-// carries is a space nobody else is in, with its marks.
+// carries is a space that nobody else is in, with its marks.
 func carries(id, name string, bundles ...string) api.SpaceMarks {
-	return api.SpaceMarks{SpaceId: id, Name: name, Bundles: append([]string{}, bundles...)}
+	return api.SpaceMarks{SpaceId: id, Name: name, Shared: new(false), Bundles: append([]string{}, bundles...)}
 }
 
 // allowed asks for a key, answers and collects it.
@@ -200,7 +200,7 @@ func TestAppMarks(t *testing.T) {
 			carries(team, "Team", teamBundle),
 		}, when)
 		i := slices.IndexFunc(list.Spaces, func(sp api.SpaceMarks) bool { return sp.SpaceId == pair })
-		assert.True(t, list.Spaces[i].Shared, when)
+		assert.Equal(t, new(true), list.Spaces[i].Shared, when)
 		assert.Equal(t, []string{teamBundle}, list.Spaces[i].Bundles, when)
 	}
 	offered("marked")
@@ -211,7 +211,7 @@ func TestAppMarks(t *testing.T) {
 	all, _ := s.key(t, `,"app":"any-agents","allSpaces":"read"`)
 	assert.Empty(t, s.wanted(t, all), "it has not asked")
 	serves := func(id, access string, shared bool) api.ApprovedSpace {
-		return api.ApprovedSpace{KeySpace: api.KeySpace{SpaceId: id, Access: access}, Installed: true, Shared: shared}
+		return api.ApprovedSpace{KeySpace: api.KeySpace{SpaceId: id, Access: access}, Installed: true, Shared: &shared}
 	}
 	require.Equal(t, http.StatusNoContent, s.answer(t, s.listed(t).Requests[0].Id, `{"decision":"deny"}`, s.owner).Code)
 	_, got = s.allowed(t, `,"allSpaces":"read"`)
@@ -334,7 +334,7 @@ func TestAppMarks_SecondDevice(t *testing.T) {
 	second.ask(t, askBody, nil)
 	list := second.listed(t)
 	assert.True(t, list.Syncing)
-	assert.Equal(t, []api.SpaceMarks{carries(own, "Memories")}, list.Spaces)
+	assert.Equal(t, []api.SpaceMarks{{SpaceId: own, Name: "Memories", Bundles: []string{}}}, list.Spaces, "who is in it comes later too")
 
 	close(arrives)
 	second.synced(t)
@@ -358,9 +358,9 @@ func TestAppMarks_Shared(t *testing.T) {
 		t.Helper()
 		list, wanted := s.listed(t), s.wanted(t, key)
 		sp := carries(team, "Team", teamBundle)
-		sp.Shared = want
+		sp.Shared = &want
 		assert.Contains(t, list.Spaces, sp)
-		assert.Equal(t, []api.ApprovedSpace{{KeySpace: api.KeySpace{SpaceId: team, Access: "read"}, Installed: true, Shared: want}}, wanted[1].Spaces)
+		assert.Equal(t, []api.ApprovedSpace{{KeySpace: api.KeySpace{SpaceId: team, Access: "read"}, Installed: true, Shared: &want}}, wanted[1].Spaces)
 		return list.Syncing, wanted[0].State
 	}
 	isShared(t, false)
@@ -388,6 +388,11 @@ func TestAppMarks_Shared(t *testing.T) {
 		assert.Less(t, time.Since(start), 5*marksTimeout, "two searches of two seconds at most")
 		assert.True(t, syncing)
 		assert.Equal(t, api.WantedSyncing, private)
+		for _, raw := range s.ok(t, http.MethodGet, "/v1/key-requests", "", s.owner)["spaces"].([]any) {
+			if sp := raw.(map[string]any); sp["spaceId"] != team {
+				assert.NotContains(t, sp, "shared")
+			}
+		}
 
 		// The user can choose a space that is still loading, and does not wait.
 		request := s.listed(t).Requests[0].Id
@@ -395,6 +400,8 @@ func TestAppMarks_Shared(t *testing.T) {
 		rec := s.answer(t, request, `{"decision":"allow"`+oneSpace(loading, "write")+`}`, s.owner)
 		assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body)
 		assert.Less(t, time.Since(start), 2*marksTimeout)
+		_, got := s.allowed(t, `,"spaces":[{"spaceId":"`+loading+`","access":"write","bundles":["`+privateBundle+`"]}]`)
+		assert.Equal(t, []api.ApprovedSpace{{KeySpace: api.KeySpace{SpaceId: loading, Access: "write"}}}, got.Wanted[0].Spaces, "nothing is known of it")
 		s.ask(t, askBody, nil)
 	})
 

@@ -57,10 +57,10 @@ type KeyRequest struct {
 type SpaceMarks struct {
 	SpaceId string `json:"spaceId"`
 	Name    string `json:"name"`
-	// Shared reports whether somebody else is in the space. While the space
-	// has not arrived on this device Bundles is empty, and Shared false unless
-	// it is a one-to-one space.
-	Shared bool `json:"shared"`
+	// Shared reports whether somebody else is in the space. It is absent while
+	// the server does not know, as for a space that has not arrived on this
+	// device; Bundles is empty then. A one-to-one space is always shared.
+	Shared *bool `json:"shared,omitempty"`
 	// Bundles has the marks of all apps, app:<app>/<use>. Any member who can
 	// write in the space may have set them.
 	Bundles []string `json:"bundles"`
@@ -158,9 +158,9 @@ type ApprovedSpace struct {
 	// Installed reports whether the space carries the bundle on this device.
 	// When it does not, the tool installs it (POST /v1/spaces/:id/bundles).
 	Installed bool `json:"installed"`
-	// Shared reports whether somebody else is in the space. It is certain only
-	// when Installed is true.
-	Shared bool `json:"shared"`
+	// Shared reports whether somebody else is in the space. It is absent while
+	// the server does not know.
+	Shared *bool `json:"shared,omitempty"`
 }
 
 // EventKeyRequestCreated is the device-scope event for a new request. It

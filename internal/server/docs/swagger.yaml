@@ -325,8 +325,8 @@ components:
           type: boolean
         shared:
           description: |-
-            Shared reports whether somebody else is in the space. It is certain only
-            when Installed is true.
+            Shared reports whether somebody else is in the space. It is absent while
+            the server does not know.
           type: boolean
         spaceId:
           type: string
@@ -3954,9 +3954,9 @@ components:
           type: string
         shared:
           description: |-
-            Shared reports whether somebody else is in the space. While the space
-            has not arrived on this device Bundles is empty, and Shared false unless
-            it is a one-to-one space.
+            Shared reports whether somebody else is in the space. It is absent while
+            the server does not know, as for a space that has not arrived on this
+            device; Bundles is empty then. A one-to-one space is always shared.
           type: boolean
         spaceId:
           type: string
