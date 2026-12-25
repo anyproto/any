@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -18,8 +21,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/anyproto/any-sync/app/logger"
 
 	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/config"
 )
 
 // Byte prefixes long enough for the sniffer to place them. These are
@@ -272,4 +277,54 @@ func TestServer_Files_RoundTrip(t *testing.T) {
 	} else if rec.Code != http.StatusConflict {
 		t.Fatalf("offload: %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+// TestServer_FileCacheFree_UnreadableSpace: a space whose store is missing
+// keeps its files, and the free pass still answers the bytes it freed.
+func TestServer_FileCacheFree_UnreadableSpace(t *testing.T) {
+	d := newUnauthorizedDeps(t)
+	d.cfg.Network = config.Network{Nodeconf: editNodeconf(t, config.NodeconfPlaceholder(), func(conf map[string]any) {
+		nodes, _ := conf["nodes"].([]any)
+		for _, n := range nodes {
+			n.(map[string]any)["addresses"] = []any{"127.0.0.1:1"}
+		}
+	})}
+	e := buildEcho(d)
+	created := postAuth(t, e, `{}`)
+
+	rec := doJSON(t, e, http.MethodPost, "/v1/spaces", `{"name":"S"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var sp api.SpaceInfo
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sp))
+	rec = doJSON(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects", `{"type":"page"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var obj api.ObjectsCreateResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &obj))
+	rec = doRaw(t, e, http.MethodPost, "/v1/spaces/"+sp.Id+"/objects/"+obj.ObjectId+"/files?name=a.bin",
+		"application/octet-stream", bytes.Repeat([]byte("a"), 300<<10))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+	stores, err := filepath.Glob(filepath.Join(d.root, "*", "sdk", "anysync", sp.Id+".db*"))
+	require.NoError(t, err)
+	require.NotEmpty(t, stores)
+	for _, path := range stores {
+		require.NoError(t, os.RemoveAll(path))
+	}
+	postAuth(t, e, `{"mnemonic":`+strconv.Quote(created.Mnemonic)+`}`)
+	waitAuthorized(t, e, created.AccountId)
+
+	cacheSize := func() int64 {
+		rec := doJSON(t, e, http.MethodGet, "/v1/files/cache", "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var info api.FileCacheInfo
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &info))
+		return info.Size
+	}
+	before := cacheSize()
+	require.Positive(t, before)
+	rec = doJSON(t, e, http.MethodPost, "/v1/files/cache/free", `{"bytes":50000000}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"freed":0}`, rec.Body.String())
+	assert.Equal(t, before, cacheSize())
 }
