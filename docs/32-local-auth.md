@@ -371,10 +371,13 @@ A space you only read you use as it is, without the bundle.
 
 ```json
 // POST /v1/spaces/bafz…/bundles
-{ "id": "app:any-agents/team", "name": "Any Agents", "xKey": "any-agents-team", "hidden": true }
+{ "id": "app:any-agents/team", "name": "Any Agents", "xKey": "app:any-agents/team", "hidden": true }
 ```
 
 - It installs nothing where the bundle is already.
+- `xKey` is the id again. A shorter one may be taken by a type or a collection
+  of the space, which refuses the bundle (`409 type.xkey_conflict`).
+
 - `409 bundle.not_ready`: the space has not arrived on this device. Try again
   every few seconds and do not use the space before.
 - `403 space.read_only`: the key may write, but the user only reads in this

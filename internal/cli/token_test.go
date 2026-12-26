@@ -327,7 +327,7 @@ func TestCLI_KeyRequests(t *testing.T) {
 	got, _ = collect(made)
 	key = got.Key
 	require.Equal(t, http.StatusOK, post("/v1/spaces/"+second+"/bundles",
-		`{"id":"app:any-agents/private","name":"Any Agents","xKey":"any-agents-private","hidden":true}`, &map[string]any{}))
+		`{"id":"app:any-agents/private","name":"Any Agents","xKey":"app:any-agents/private","hidden":true}`, &map[string]any{}))
 	key = ""
 	made = ask(wants)
 	shown, err = runTyped(t, addr, "\nNone\ny\n", "key", "approve", made.Code)

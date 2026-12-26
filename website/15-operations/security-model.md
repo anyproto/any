@@ -132,7 +132,7 @@ any key approve K7P4QX --yes --space "$SPACE=write:app:any-agents/team"
 
    ```bash
    curl -s -X POST "http://127.0.0.1:2046/v1/spaces/$SPACE/bundles" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{
-     "id": "app:any-agents/team", "name": "Any Agents", "xKey": "any-agents-team", "hidden": true
+     "id": "app:any-agents/team", "name": "Any Agents", "xKey": "app:any-agents/team", "hidden": true
    }'
    ```
 

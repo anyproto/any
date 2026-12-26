@@ -25,7 +25,7 @@ import (
 
 // markBody is the body that installs a mark, as in docs/32-local-auth.md.
 func markBody(app, use string) string {
-	return fmt.Sprintf(`{"id":"app:%s/%s","name":"%s","xKey":"%s-%s","hidden":true}`, app, use, app, app, use)
+	return fmt.Sprintf(`{"id":"app:%[1]s/%[2]s","name":"%[1]s","xKey":"app:%[1]s/%[2]s","hidden":true}`, app, use)
 }
 
 func bundlePath(spaceId, bundle string) string {
