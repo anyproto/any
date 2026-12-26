@@ -217,7 +217,7 @@ func buildEcho(d *deps) *echo.Echo {
 	// spaceId, and the guard's engine read belongs inside the gate.
 	registerAuthRoutes(v1, d)
 	// Exempt from the guard too: the host mints before the first login.
-	v1.POST("/tokens", d.tokenCreate)
+	v1.POST("/tokens", d.tokenCreate, requireLocalHost)
 	// The local-discovery switch is exempt from the guard like /v1/auth:
 	// the host states it BEFORE the first boot, so that boot starts
 	// discovery in the right state (local_discovery.go). The handlers

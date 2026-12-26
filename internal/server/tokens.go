@@ -155,7 +155,8 @@ func tokenForbidden(c echo.Context, message string) error {
 
 // requireLocalHost refuses a request whose Host names another machine. A web
 // page whose domain resolves to 127.0.0.1 is same-origin with itself, so CORS
-// does not stop it; the Host it sends is still that domain.
+// does not stop it; the Host it sends is still that domain. The routes that give
+// out access always have this check: a key outlives the time without tokens.
 func requireLocalHost(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		if !isLocalHost(c.Request().Host) {

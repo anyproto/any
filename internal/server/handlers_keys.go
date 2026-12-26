@@ -18,9 +18,9 @@ import (
 
 func registerKeyRoutes(g *echo.Group, d *deps) {
 	g.GET("/keys", d.keyList)
-	g.POST("/keys", d.keyCreate)
+	g.POST("/keys", d.keyCreate, requireLocalHost)
 	g.GET("/keys/me", d.keyMe)
-	g.PUT("/keys/:id", d.keyChange)
+	g.PUT("/keys/:id", d.keyChange, requireLocalHost)
 	g.DELETE("/keys/:id", d.keyRevoke)
 }
 

@@ -26,7 +26,7 @@ const (
 func registerKeyRequestRoutes(g *echo.Group, d *deps) {
 	g.POST("/key-requests", d.keyRequestCreate)
 	g.GET("/key-requests", d.keyRequestList)
-	g.PUT("/key-requests/:id", d.keyRequestAnswer)
+	g.PUT("/key-requests/:id", d.keyRequestAnswer, requireLocalHost)
 	g.POST("/key-requests/:id/collect", d.keyRequestCollect)
 }
 

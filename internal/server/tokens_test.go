@@ -355,6 +355,29 @@ func TestToken_Host(t *testing.T) {
 	}
 }
 
+// TestToken_HostWhileOptional: a web page that reaches a standalone server
+// under its own domain gets no access that outlives the time without tokens.
+func TestToken_HostWhileOptional(t *testing.T) {
+	s := newTokenServer(t, config.ModeStandalone, false)
+	s.login(t, `{}`)
+	_, id := s.key(t, "")
+	s.ask(t, askBody, nil)
+	request := s.listed(t).Requests[0].Id
+	page := "http://page.example:2046"
+	for _, call := range []struct{ method, path, body string }{
+		{http.MethodPost, "/v1/tokens", `{"name":"x"}`},
+		{http.MethodPost, "/v1/keys", `{"name":"x","fullAccess":true}`},
+		{http.MethodPut, "/v1/keys/" + id, `{"name":"x","fullAccess":true}`},
+		{http.MethodPut, "/v1/key-requests/" + request, `{"decision":"allow","allSpaces":"write"}`},
+	} {
+		rec := doJSONH(t, s.e, call.method, page+call.path, call.body, nil)
+		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", call.method, call.path, rec.Body)
+		assert.Contains(t, rec.Body.String(), "request.foreign_host")
+		assert.Equal(t, 2, s.call(t, call.method, call.path, call.body, nil).Code/100, "%s %s", call.method, call.path)
+	}
+	assert.Equal(t, http.StatusOK, doJSONH(t, s.e, http.MethodGet, page+"/v1/spaces", "", nil).Code)
+}
+
 // TestToken_CORS: the shell's webview may send a token, its preflight has
 // none, and a refusal is readable by it.
 func TestToken_CORS(t *testing.T) {

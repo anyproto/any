@@ -66,7 +66,7 @@ Panics are converted to `500 internal` with a generic message.
 | `request.not_found` | 404 | no route matches the path |
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
-| `request.foreign_host` | 403 | the server requires tokens and the `Host` header names something else than `localhost` or a loopback IP |
+| `request.foreign_host` | 403 | the `Host` header names something else than `localhost` or a loopback IP, and the server requires tokens or the call gives out access (a token, a key, the answer to a request for one) |
 | `token.invalid` | 401 | the token is malformed, unknown or ended while an account is open, the signature of a [file link](../operations/security-model.html#file-links) is wrong, or no token was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
 | `token.forbidden` | 403 | the token is valid and does not allow this operation; for a [key](../operations/security-model.html#keys-for-outside-tools) also another space, a write where it reads, or a bundle under `app:` that belongs to another app |
 | `key.not_found` | 404 | no key of the open account has this id |

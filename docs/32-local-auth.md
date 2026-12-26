@@ -375,10 +375,10 @@ A space you only read you use as it is, without the bundle.
 { "id": "app:any-agents/team", "name": "Any Agents", "xKey": "app:any-agents/team", "hidden": true }
 ```
 
-- It installs nothing where the bundle is already.
 - `xKey` is the id again. A shorter one may be taken by a type or a collection
   of the space, which refuses the bundle (`409 type.xkey_conflict`).
 
+- It installs nothing where the bundle is already.
 - `409 bundle.not_ready`: the space has not arrived on this device. Try again
   every few seconds and do not use the space before.
 - `403 space.read_only`: the key may write, but the user only reads in this
@@ -586,7 +586,9 @@ With tokens required:
   `localhost` or a loopback IP, on any port. This stops a web page whose
   own domain resolves to `127.0.0.1`: it is same-origin with itself, so
   CORS does not. The Android emulator's `10.0.2.2` is refused too; forward
-  the port instead (`adb reverse`).
+  the port instead (`adb reverse`). `POST /v1/tokens`, `POST /v1/keys`, `PUT
+  /v1/keys/:id` and `PUT /v1/key-requests/:id` refuse it while tokens are
+  optional too: a key made then would still work later.
 - **`GET /v1/health` without a token tells only this much**, enough to find
   the server and learn that it wants a token:
 
@@ -622,7 +624,7 @@ CORS preflights carry no credentials and are answered before the check;
 | `403 token.forbidden` | the token is valid and does not open this route, this space or this field |
 | `403 control.forbidden` | managed: the control token is missing or wrong |
 | `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know, or a file link |
-| `403 request.foreign_host` | tokens are required and `Host` names another machine |
+| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call gives out access |
 | `403 request.from_web_page` | a request for a key with an `Origin` header |
 
 ## What it does not do

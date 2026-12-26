@@ -32,7 +32,7 @@ It is off by default, and fixed until the server restarts. With it on:
 - every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only three calls answer without one: `GET /v1/health`, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network, and the two with which a tool [asks for a key](#a-tool-asks-for-its-key) and collects it. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
 - the `/ui` debug page is not served;
 - an `<img>` or a `<video>` needs a [signed link](#file-links);
-- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`.
+- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`. The calls that make a token, make or change a key, or answer a request for one refuse it without this setting too.
 
 On a standalone server, look through `any key list` before you turn it on, and revoke what you don't know: until then any program on the machine can create a key.
 

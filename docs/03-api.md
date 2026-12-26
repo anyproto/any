@@ -6238,7 +6238,7 @@ keeps the QUIC listener down.
   does not know while no account is open; `403 token.forbidden`, `403
   control.forbidden`. Three `GET` routes take a file link, `?sig=`, in place
   of a token. With tokens required, a `Host` check runs before it
-  (`403 request.foreign_host`).
+  (`403 request.foreign_host`); the routes that give out access always have it.
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
   on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,
   `/v1/openapi.json`, `/v1/local-discovery` and `/v1/auth` until an
