@@ -20,7 +20,7 @@ func newTokenCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Name = args[0]
-			out, err := newClient(flags.Timeout).CreateToken(cmd.Context(), req)
+			out, err := newClient(flags.Timeout).TokenCreate(cmd.Context(), req)
 			if err != nil {
 				return err
 			}

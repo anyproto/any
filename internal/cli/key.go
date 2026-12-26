@@ -56,7 +56,7 @@ func newKeyCreateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		out, err := newClient(flags.Timeout).CreateKey(cmd.Context(), api.KeyCreateRequest{Name: args[0], App: app, KeyAccess: opens})
+		out, err := newClient(flags.Timeout).KeyCreate(cmd.Context(), api.KeyCreateRequest{Name: args[0], App: app, KeyAccess: opens})
 		if err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func newKeyChangeCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		out, err := newClient(flags.Timeout).ChangeKey(cmd.Context(), args[0], api.KeyChangeRequest{Name: args[1], KeyAccess: opens})
+		out, err := newClient(flags.Timeout).KeyChange(cmd.Context(), args[0], api.KeyChangeRequest{Name: args[1], KeyAccess: opens})
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func newKeyRevokeCmd() *cobra.Command {
 		Short: "DELETE /v1/keys/:id — end a key at once",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return newClient(flags.Timeout).RevokeKey(cmd.Context(), args[0])
+			return newClient(flags.Timeout).KeyRevoke(cmd.Context(), args[0])
 		},
 	}
 }

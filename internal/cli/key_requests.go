@@ -43,7 +43,7 @@ func newKeyDenyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return c.AnswerKeyRequest(cmd.Context(), req.Id, api.KeyRequestAnswer{Decision: api.KeyRequestDeny})
+			return c.KeyRequestAnswer(cmd.Context(), req.Id, api.KeyRequestAnswer{Decision: api.KeyRequestDeny})
 		},
 	}
 }
@@ -88,7 +88,7 @@ func newKeyApproveCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := c.AnswerKeyRequest(ctx, req.Id, answer); err != nil {
+			if err := c.KeyRequestAnswer(ctx, req.Id, answer); err != nil {
 				return err
 			}
 			if !yes {

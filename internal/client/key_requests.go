@@ -18,7 +18,7 @@ func (c *Client) KeyRequests(ctx context.Context) (*api.KeyRequestListResponse, 
 	return &out, nil
 }
 
-// AnswerKeyRequest allows or denies a request. PUT /v1/key-requests/:id.
-func (c *Client) AnswerKeyRequest(ctx context.Context, id string, answer api.KeyRequestAnswer) error {
+// KeyRequestAnswer allows or denies a request. PUT /v1/key-requests/:id.
+func (c *Client) KeyRequestAnswer(ctx context.Context, id string, answer api.KeyRequestAnswer) error {
 	return c.do(ctx, http.MethodPut, "/v1/key-requests/"+url.PathEscape(id), answer, nil)
 }

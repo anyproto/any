@@ -34,8 +34,8 @@ func (c *Client) Deauthorize(ctx context.Context) error {
 	return c.do(ctx, http.MethodDelete, "/v1/auth", nil, nil)
 }
 
-// CreateToken creates a full-access token for an app. POST /v1/tokens.
-func (c *Client) CreateToken(ctx context.Context, req api.TokenRequest) (*api.TokenResponse, error) {
+// TokenCreate creates a full-access token for an app. POST /v1/tokens.
+func (c *Client) TokenCreate(ctx context.Context, req api.TokenRequest) (*api.TokenResponse, error) {
 	var out api.TokenResponse
 	if err := c.do(ctx, http.MethodPost, "/v1/tokens", req, &out); err != nil {
 		return nil, err
