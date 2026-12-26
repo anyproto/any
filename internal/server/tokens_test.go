@@ -55,17 +55,7 @@ func bearer(token string) map[string]string {
 // call sends a request the way a local client does: the Host is loopback.
 func (s *tokenServer) call(t testing.TB, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Host = "127.0.0.1:2046"
-	if body != "" {
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	rec := httptest.NewRecorder()
-	s.e.ServeHTTP(rec, req)
-	return rec
+	return doJSONH(t, s.e, method, "http://"+api.DefaultListenAddr+path, body, headers)
 }
 
 // login opens a fresh account and returns its phrase.

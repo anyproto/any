@@ -20,7 +20,7 @@ import (
 
 // runServer runs a whole server that requires tokens, offline, and returns
 // its address. stop ends it and waits; the test's end does so too.
-func runServer(t *testing.T, root, addr, mode string, opts ...func(*RunOptions)) (bound string, stop func()) {
+func runServer(t *testing.T, root, addr, mode string) (bound string, stop func()) {
 	t.Helper()
 	cfg := config.Defaults()
 	cfg.DataDir, cfg.Listen.Addr, cfg.Mode = root, addr, mode
@@ -29,12 +29,8 @@ func runServer(t *testing.T, root, addr, mode string, opts ...func(*RunOptions))
 	cfg.Auth.RequireTokens = true
 	ctx, cancel := context.WithCancel(context.Background())
 	ready, done := make(chan string, 1), make(chan error, 1)
-	run := RunOptions{Ready: func(addr string) { ready <- addr }}
-	for _, opt := range opts {
-		opt(&run)
-	}
 	go func() {
-		done <- RunWith(ctx, cfg, run)
+		done <- RunWith(ctx, cfg, RunOptions{Ready: func(addr string) { ready <- addr }})
 		close(done)
 	}()
 	stop = func() {

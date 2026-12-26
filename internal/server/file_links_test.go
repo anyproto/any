@@ -44,7 +44,7 @@ func TestFileLink_Example(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/32-local-auth.md")
 	require.NoError(t, err)
 	for _, value := range []string{controlToken, account, linkKey, path + "?sig=" + sig} {
-		assert.True(t, strings.Contains(string(doc), value), "not in the docs: %s", value)
+		assert.Contains(t, string(doc), value)
 	}
 }
 
