@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // TestAddressQueryBody pins the addressing fields each scope writes
@@ -117,6 +119,11 @@ func cliServer(t *testing.T, reply func(w http.ResponseWriter, r *http.Request))
 // stdout.
 func runCLI(t *testing.T, addr string, args ...string) (string, error) {
 	t.Helper()
+	return runRoot(t, newRootCmd(), addr, args...)
+}
+
+func runRoot(t *testing.T, root *cobra.Command, addr string, args ...string) (string, error) {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +135,6 @@ func runCLI(t *testing.T, addr string, args ...string) (string, error) {
 	}()
 	stdout := os.Stdout
 	os.Stdout = w
-	root := newRootCmd()
 	root.SetArgs(append(args, "--addr", addr))
 	runErr := root.ExecuteContext(context.Background())
 	os.Stdout = stdout
