@@ -229,7 +229,7 @@ func TestAppMarks(t *testing.T) {
 	offered("after a restart")
 	assert.Equal(t, before, s.wanted(t, key))
 	s.ok(t, http.MethodPut, "/v1/keys/"+got.Id, `{"name":"x","fullAccess":true}`, s.owner)
-	assert.Equal(t, [2]string{api.WantedApproved, api.WantedApproved}, states(t, s.wanted(t, key)), "full access has every space")
+	assert.Equal(t, [2]string{api.WantedNotApproved, api.WantedApproved}, states(t, s.wanted(t, key)), "with full access the choice stays")
 
 	// A space whose bundles have not arrived may have the mark.
 	for _, id := range []string{both, team, pair} {

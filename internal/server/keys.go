@@ -255,9 +255,7 @@ func (s *keyStore) replace(ctx context.Context, id, name string, access api.KeyA
 	rec.Name, rec.KeyAccess = name, access
 	rec.Wanted = maps.Clone(rec.Wanted)
 	for bundle, ids := range rec.Wanted {
-		rec.Wanted[bundle] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
-			return access.AllSpaces == "" && !slices.ContainsFunc(access.Spaces, func(sp api.KeySpace) bool { return sp.SpaceId == id })
-		})
+		rec.Wanted[bundle] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return rec.access(id) == "" })
 	}
 	if err := s.save(ctx, rec, nil); err != nil {
 		return api.KeyInfo{}, err
