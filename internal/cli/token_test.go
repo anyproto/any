@@ -299,8 +299,9 @@ func TestCLI_KeyRequests(t *testing.T) {
 	made = ask(wants)
 	_, err = runCLI(t, addr, "key", "approve", made.Code, "--yes", "--space", first)
 	require.ErrorContains(t, err, first+"=read")
-	_, err = runCLI(t, addr, "key", "approve", made.Code, "--yes", "--space", first+"=admin")
-	require.ErrorContains(t, err, "request.invalid_field")
+	_, err = runCLI(t, addr, "key", "approve", made.Code, "--yes",
+		"--space", first+"=read:app:any-agents/team", "--space", first+"=wrtie:app:any-agents/private")
+	require.ErrorContains(t, err, first+"=read")
 	shown, err = runTyped(t, addr, "", "key", "approve", made.Code, "--yes",
 		"--space", first+"=read:app:any-agents/team", "--space", first+"=read:app:any-agents/private", "--space", second+"=write")
 	require.NoError(t, err)

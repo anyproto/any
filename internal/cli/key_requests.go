@@ -60,8 +60,8 @@ func newKeyApproveCmd() *cobra.Command {
 			"gets, and asks to confirm. What you choose counts, not what the tool wants.\n" +
 			"Spaces that the tool has used before come first.\n\n" +
 			"In a script, name the spaces with the flags and add --yes. `any space query`\n" +
-			"has their ids. With --yes and no space, the tool gets only the spaces it\n" +
-			"creates itself.",
+			"has their ids. With --yes and no space, a new key gets only the spaces the\n" +
+			"tool creates itself.",
 		Example: "  any key approve K7P4QX\n" +
 			"  any key approve K7P4QX --yes --space <spaceId>=write:app:any-agents/team",
 		Args: cobra.ExactArgs(1),
@@ -119,11 +119,11 @@ func findKeyRequest(ctx context.Context, c *client.Client, code string) (req api
 
 // addChosenSpec reads one --space: <spaceId>=<access>[:<bundle>].
 func addChosenSpec(answer *api.KeyRequestAnswer, spec string) error {
-	id, rest, ok := strings.Cut(spec, "=")
-	if !ok {
+	id, rest, _ := strings.Cut(spec, "=")
+	access, bundle, _ := strings.Cut(rest, ":")
+	if access != api.KeyAccessRead && access != api.KeyAccessWrite {
 		return fmt.Errorf("--space %s: say what the tool may do there, %s=read or %s=write", spec, id, id)
 	}
-	access, bundle, _ := strings.Cut(rest, ":")
 	addChosen(answer, api.KeySpace{SpaceId: id, Access: access}, bundle)
 	return nil
 }
