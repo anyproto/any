@@ -477,6 +477,10 @@ func TestKey_Limits(t *testing.T) {
 	assert.Equal(t, map[string]bool{"push": false, "settings": false, "anySpaceType": false, "parentSpaceId": false}, shown(key))
 	assert.Equal(t, map[string]bool{"push": false, "settings": false, "anySpaceType": false, "parentSpaceId": true}, shown(all),
 		"the parent is one of its spaces")
+	assert.Contains(t, s.ok(t, http.MethodGet, "/v1/account", "", full), "techSpaceId")
+	for _, headers := range []map[string]string{key, all} {
+		assert.Equal(t, map[string]any{"id": s.d.account}, s.ok(t, http.MethodGet, "/v1/account", "", headers))
+	}
 
 	// A created space is an ordinary one and joins the key, to read and write.
 	for _, body := range []string{

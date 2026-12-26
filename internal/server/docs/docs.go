@@ -267,7 +267,7 @@ const docTemplate = `{
                         "$ref": "#/components/schemas/api.AccountMetadata"
                     },
                     "techSpaceId": {
-                        "description": "TechSpaceId is the account's tech space — the :spaceId for\naccount-level bundles (see docs/03-api.md § Bundles).",
+                        "description": "TechSpaceId is the account's tech space — the :spaceId for\naccount-level bundles (see docs/03-api.md § Bundles). Absent for a\nkey without full access, as Deletion is.",
                         "type": "string"
                     }
                 },

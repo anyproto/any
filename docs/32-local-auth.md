@@ -257,7 +257,8 @@ next `PUT`, which refuses it like any other that is not active.
 | `GET /v1/spaces`, `GET /v1/spaces/:spaceId` | without `push`, `settings` and `anySpaceType`; `parentSpaceId` only when that is one of its spaces |
 | `POST /v1/spaces` | an ordinary space: no `parentSpaceId`, no `anySpaceType`, `spaceType` absent or `any.space`. The space joins the key, to read and write |
 | `PUT /v1/devices/me` | sets `apps.<its own app>`, and nothing else |
-| `GET /v1/account`, `/v1/catalog`, `/v1/openapi.json`, `/v1/keys/me` | as they are |
+| `GET /v1/account` | without `techSpaceId` and `deletion` |
+| `/v1/catalog`, `/v1/openapi.json`, `/v1/keys/me` | as they are |
 
 Everything else answers `403 token.forbidden`: another space, a write with
 a key that reads, and what spans spaces or the account, such as events,

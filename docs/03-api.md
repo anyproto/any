@@ -527,7 +527,8 @@ full).
 | POST   | `/v1/account/deletion`       | `Account.RequestDeletion` — delete the account from the network |
 | DELETE | `/v1/account/deletion`       | `Account.RevertDeletion` — cancel a pending deletion |
 
-`GET /v1/account` → `{id, techSpaceId, metadata?, deletion?}`. `metadata`
+`GET /v1/account` → `{id, techSpaceId, metadata?, deletion?}`, for a key
+without full access `{id, metadata?}`. `metadata`
 (`{name?, description?, iconCid?}`) is the locally stored profile,
 omitted when none was written. `techSpaceId` is the account's tech
 space, the `:spaceId` for account-level bundles (§ Bundles → Tech-space

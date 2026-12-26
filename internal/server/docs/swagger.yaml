@@ -197,7 +197,8 @@ components:
         techSpaceId:
           description: |-
             TechSpaceId is the account's tech space — the :spaceId for
-            account-level bundles (see docs/03-api.md § Bundles).
+            account-level bundles (see docs/03-api.md § Bundles). Absent for a
+            key without full access, as Deletion is.
           type: string
       type: object
     api.AccountSharedSpacesLimits:

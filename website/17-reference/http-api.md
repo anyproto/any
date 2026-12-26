@@ -71,7 +71,7 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `/v1/account` | — | `{id, metadata?, techSpaceId, deletion?}` | `deletion` is the deletion state below, as the network last gave it; never waits for the network |
+| GET | `/v1/account` | — | `{id, metadata?, techSpaceId, deletion?}` | `deletion` is the deletion state below, as the network last gave it; never waits for the network. A key without full access gets neither it nor `techSpaceId` |
 | PUT | `/v1/account/metadata` | `{name?, description?}` | 204 | at least one field (`400 request.missing_field`), both replaced; `iconCid` is refused (`400 request.invalid_field`); the profile is encrypted — contacts see it only after a shared-space or 1-1 key exchange |
 | PUT | `/v1/account/icon` | raw raster-image body; `?name=` | `{name?, description?, iconCid}` | the avatar; type read from the bytes (`415 account.icon_not_image`), 1 MiB cap (`413 account.icon_too_large`), empty body `400 request.missing_field` |
 | GET | `/v1/account/icon` | `?sig` | image bytes (Range) | `404 account.icon_not_found`, `409 file.not_available` |
