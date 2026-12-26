@@ -89,7 +89,7 @@ any key create "Any Agents" --app any-agents --space "$SPACE=write"
 - In its spaces a tool works with objects, types, files, chats, search and history, and reads the member list. `GET /v1/spaces` shows it those spaces only, without their push keys and your private settings.
 - Another space, a write where the key only reads, member changes, invites, deleting a space, and every route that spans spaces answer `403 token.forbidden`.
 - A space the tool creates joins its key, to read and write.
-- A tool marks its spaces with [bundles](../collaboration/bundles.html) under `app:<its slug>/`. The bundle calls refuse it those of another app. In a space it writes it can still delete their root objects, like any other object there.
+- A tool marks its spaces with [bundles](../collaboration/bundles.html) under `app:<its slug>/`. It can read those of another app, but not install, change or remove them. In a space it writes it can still delete the object such a bundle belongs to, like any other object there.
 - `--app` is the tool's slug. It never changes, and it is the only app the key can register on this device.
 
 `any key list` shows the keys and when each was last used. `any key change <id> <name>` with `--space`, `--all-spaces` or `--full-access` replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.

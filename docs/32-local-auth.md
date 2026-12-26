@@ -250,7 +250,7 @@ next `PUT`, which refuses it like any other that is not active.
 
 | | |
 |---|---|
-| in its spaces | the objects, types, collections, files, chats, search, history and bundles; the name of the space; reading the members and the sync status |
+| in its spaces | the objects, types, collections, files, chats, search, history and bundles; the name, description and icon of the space; reading the members and the sync status |
 | bundles under `app:` | reads all of them; installs, changes and removes those of its own app, `app:<app>/…`. A key without an `app` changes none |
 | `POST /v1/catalog/:usecaseId/setup` | into a space it writes |
 | `GET /v1/spaces` | lists its spaces only |
@@ -604,9 +604,10 @@ off. A server without the field has no tokens.
 
 ## The check
 
-The `Host` check comes first, ahead of CORS; while tokens are optional, only
-the four routes named there have it. One middleware does the rest. It runs
-after routing and ahead of the engine gate, and it goes by one table: `routeAccessRules` in
+With tokens required, the `Host` check comes first, ahead of CORS. While they
+are optional, only the four routes named there have it, after the check of the
+token. One middleware does the rest. It runs after routing and ahead of the
+engine gate, and it goes by one table: `routeAccessRules` in
 `internal/server/route_access.go` holds a rule for every route, in `/v1`
 and outside it. **A new route needs its rule there**; a test fails without
 one, and the server answers the route like a path that does not exist,
@@ -628,7 +629,7 @@ CORS preflights carry no credentials and are answered before the check;
 | `403 token.forbidden` | the token is valid and does not open this route, this space or this field |
 | `403 control.forbidden` | managed: the control token is missing or wrong |
 | `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know, or a file link |
-| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call gives out access |
+| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call is one of the four above |
 | `403 request.from_web_page` | a request for a key with an `Origin` header |
 
 ## What it does not do
