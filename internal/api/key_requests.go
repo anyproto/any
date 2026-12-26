@@ -68,7 +68,7 @@ type KeyRequestListResponse struct {
 	Requests []KeyRequest `json:"requests"`
 	// Spaces has the spaces to choose from. Empty when no request waits.
 	Spaces []SpaceMarks `json:"spaces"`
-	// Syncing: this device has not seen all spaces and marks yet.
+	// Syncing: this device may not have all spaces and marks yet.
 	Syncing bool `json:"syncing"`
 }
 
@@ -134,8 +134,8 @@ const (
 	WantedNotApproved = "not_approved"
 	// WantedNone: no space of the account is marked for it.
 	WantedNone = "none"
-	// WantedSyncing: none is known, but this device has not seen all spaces
-	// yet; ask GET /v1/keys/me later.
+	// WantedSyncing: none is known, but this device may not have all spaces and
+	// marks yet; ask GET /v1/keys/me later.
 	WantedSyncing = "syncing"
 )
 

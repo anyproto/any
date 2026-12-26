@@ -49,8 +49,8 @@ func TestFileLink_Example(t *testing.T) {
 }
 
 // TestFileLink_Content loads a file, its thumbnail and both avatar routes by
-// their links alone, whether or not tokens are required. A wrong signature is
-// refused, unless the call has a token that opens the file.
+// their links alone. A wrong signature is refused, also while tokens are
+// optional, unless the call has a token that opens the file.
 func TestFileLink_Content(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	base := "/v1/spaces/" + s.space(t, "a space", app)

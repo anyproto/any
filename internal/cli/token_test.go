@@ -63,8 +63,8 @@ func startServer(t *testing.T, root, mode string) (addr string) {
 	return addr
 }
 
-// runJSON runs a command that prints a JSON reply. A name that is no
-// command prints the help and exits 0.
+// runJSON runs a command that prints a JSON reply. A mistyped subcommand
+// prints the help and exits 0.
 func runJSON(t *testing.T, addr string, args ...string) (string, error) {
 	t.Helper()
 	out, err := runCLI(t, addr, args...)

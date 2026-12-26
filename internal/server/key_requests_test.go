@@ -494,7 +494,7 @@ func TestKeyRequest_Limits(t *testing.T) {
 
 // TestKeyRequest_EndsWithTheAccount: a request is gone when its account
 // closes, an allowed one too. The key of a collected one stays, with what the
-// tool asked for. Nothing secret is on disk.
+// tool asked for. No secret of a request and no key is on disk.
 func TestKeyRequest_EndsWithTheAccount(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeStandalone)
 	own := s.space(t, "own", app)

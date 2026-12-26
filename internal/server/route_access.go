@@ -52,7 +52,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/debug/p2p":       {rule: accessFull},
 
 	// A tool asks for a key without a token and collects it with the secret
-	// of its request. Only the owner sees and answers the requests.
+	// of its request.
 	"POST /v1/key-requests":             {rule: accessPublic},
 	"POST /v1/key-requests/:id/collect": {rule: accessPublic},
 	"GET /v1/key-requests":              {rule: accessControl},

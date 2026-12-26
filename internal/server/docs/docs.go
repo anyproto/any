@@ -2774,7 +2774,7 @@ const docTemplate = `{
                         "uniqueItems": false
                     },
                     "syncing": {
-                        "description": "Syncing: this device has not seen all spaces and marks yet.",
+                        "description": "Syncing: this device may not have all spaces and marks yet.",
                         "type": "boolean"
                     }
                 },
@@ -7931,7 +7931,7 @@ const docTemplate = `{
         },
         "/keys/me": {
             "get": {
-                "description": "A key is described as in the list, with ` + "`" + `wanted` + "`" + `: for each bundle the tool has asked a space for (` + "`" + `POST /v1/key-requests` + "`" + `), what became of it. An app token, and the token of the server itself, answer ` + "`" + `fullAccess` + "`" + ` alone.",
+                "description": "A key is described as in the list, with ` + "`" + `wanted` + "`" + `: for each bundle of the requests the tool has collected (` + "`" + `POST /v1/key-requests` + "`" + `), what became of it. An app token, and the token of the server itself, answer ` + "`" + `fullAccess` + "`" + ` alone.",
                 "responses": {
                     "200": {
                         "content": {

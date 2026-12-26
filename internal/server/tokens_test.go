@@ -150,7 +150,7 @@ func TestToken_EveryRoute(t *testing.T) {
 	}
 }
 
-// TestToken_Malformed: any Authorization header that is not one known
+// TestToken_Malformed: an Authorization header with anything but one known
 // Bearer token is refused, also while tokens are optional.
 func TestToken_Malformed(t *testing.T) {
 	s := newTokenServer(t, config.ModeManaged, false)

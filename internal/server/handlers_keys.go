@@ -52,7 +52,7 @@ func (d *deps) keyList(c echo.Context) error {
 // keyMe handles GET /v1/keys/me.
 //
 //	@Summary		What the token of this call allows
-//	@Description	A key is described as in the list, with `wanted`: for each bundle the tool has asked a space for (`POST /v1/key-requests`), what became of it. An app token, and the token of the server itself, answer `fullAccess` alone.
+//	@Description	A key is described as in the list, with `wanted`: for each bundle of the requests the tool has collected (`POST /v1/key-requests`), what became of it. An app token, and the token of the server itself, answer `fullAccess` alone.
 //	@Tags			keys
 //	@Produce		json
 //	@Success		200	{object}	api.KeyMeResponse

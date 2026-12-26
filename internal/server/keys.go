@@ -68,7 +68,7 @@ func newKeyId() string { return mintToken()[:16] }
 type apiKey struct {
 	keyRecord
 	lastUsed atomic.Pointer[time.Time]
-	// techSpaceId is never a space of a key, "all spaces" included.
+	// techSpaceId is never a space of a limited key, "all spaces" included.
 	techSpaceId string
 	// end ends the token's session, and with it the key's open streams.
 	end context.CancelFunc

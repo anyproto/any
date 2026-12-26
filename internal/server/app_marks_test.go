@@ -164,7 +164,7 @@ func TestAppMarks(t *testing.T) {
 	assert.False(t, list.Syncing)
 
 	// Any's own agent and a friend have a space each, whose bundles have not
-	// arrived. Tools mark others, so the answer is certain without them.
+	// arrived. The answer does not wait for them.
 	_, friend := otherMnemonic(t)
 	pair := s.ok(t, http.MethodPost, "/v1/spaces/one-to-one", `{"otherIdentity":"`+friend+`"}`, app)["id"].(string)
 	require.NoError(t, s.d.sdk.Spaces().Track(t.Context(), s.d.derived[0].SpaceId))
