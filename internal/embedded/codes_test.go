@@ -18,6 +18,8 @@ import (
 	anystore "github.com/anyproto/any-store/v2"
 	"github.com/anyproto/go-sqlite"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/indexer"
@@ -92,19 +94,15 @@ func TestStartCodeAddressInUse(t *testing.T) {
 	resetState(t)
 	defer resetState(t)
 	taken, err := net.Listen("tcp", loopbackEphemeral)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer taken.Close()
 
 	opts := Options{DataDir: t.TempDir(), ListenAddr: taken.Addr().String(), NodeconfYAML: nodeconfFixture(t)}
-	if _, err = Start(opts); Code(err) != CodeAddressInUse {
-		t.Fatalf("start on a taken port: Code(%v) = %d, want %d", err, Code(err), CodeAddressInUse)
-	}
+	_, err = Start(opts)
+	require.Equal(t, CodeAddressInUse, Code(err), "%v", err)
 	opts.ListenAddr = loopbackEphemeral
-	if _, err = Start(opts); err != nil {
-		t.Fatalf("start on another port: %v", err)
-	}
+	_, err = Start(opts)
+	require.NoError(t, err)
 }
 
 // A standalone relaunch over a torn sdk.db reports CodeStoreCorrupt through

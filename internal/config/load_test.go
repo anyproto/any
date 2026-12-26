@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoad_DefaultsOnly(t *testing.T) {
@@ -478,26 +481,26 @@ func TestLoad_GlobalP2PEnvOverride(t *testing.T) {
 func TestLoad_RequireTokens(t *testing.T) {
 	isolateEnv(t)
 	cfg, err := Load(Flags{})
-	if err != nil || cfg.Auth.RequireTokens || !cfg.WebUIEnabled() {
-		t.Fatalf("default: %+v, /ui %v, %v", cfg.Auth, cfg.WebUIEnabled(), err)
-	}
+	require.NoError(t, err)
+	assert.False(t, cfg.Auth.RequireTokens)
+	assert.True(t, cfg.WebUIEnabled())
+
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("auth:\n  requireTokens: true\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if cfg, err = Load(Flags{ConfigPath: path}); err != nil || !cfg.Auth.RequireTokens || cfg.WebUIEnabled() {
-		t.Fatalf("file: %+v, /ui %v, %v", cfg.Auth, cfg.WebUIEnabled(), err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte("auth:\n  requireTokens: true\n"), 0o644))
+	cfg, err = Load(Flags{ConfigPath: path})
+	require.NoError(t, err)
+	assert.True(t, cfg.Auth.RequireTokens)
+	assert.False(t, cfg.WebUIEnabled())
+
 	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "false")
-	if cfg, err = Load(Flags{ConfigPath: path}); err != nil || cfg.Auth.RequireTokens {
-		t.Fatalf("env over file: %+v, %v", cfg.Auth, err)
-	}
+	cfg, err = Load(Flags{ConfigPath: path})
+	require.NoError(t, err)
+	assert.False(t, cfg.Auth.RequireTokens, "the environment wins over the file")
 	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "1")
-	if cfg, err = Load(Flags{}); err != nil || !cfg.Auth.RequireTokens {
-		t.Fatalf("env: %+v, %v", cfg.Auth, err)
-	}
+	cfg, err = Load(Flags{})
+	require.NoError(t, err)
+	assert.True(t, cfg.Auth.RequireTokens)
 	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "yes please")
-	if _, err = Load(Flags{}); err == nil {
-		t.Fatal("a value that is no boolean was accepted")
-	}
+	_, err = Load(Flags{})
+	require.Error(t, err)
 }

@@ -175,22 +175,14 @@ func TestSetDeviceState(t *testing.T) {
 func TestStartWithTokens(t *testing.T) {
 	reset(t)
 	defer reset(t)
-	for _, required := range []bool{false, true} {
+	for required, want := range map[bool]int{false: http.StatusOK, true: http.StatusUnauthorized} {
 		res := StartWithTokens(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", required)
-		if res.Code != embedded.CodeOK {
-			t.Fatalf("start: %+v", res)
-		}
+		require.Equal(t, embedded.CodeOK, res.Code, res.Message)
 		resp, err := http.Get("http://" + res.Address + "/v1/auth")
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		resp.Body.Close()
-		if refused := resp.StatusCode == http.StatusUnauthorized; refused != required {
-			t.Fatalf("requireTokens %v: a call without a token got %d", required, resp.StatusCode)
-		}
-		if err := Stop(); err != nil {
-			t.Fatal(err)
-		}
+		assert.Equal(t, want, resp.StatusCode, "requireTokens: %t", required)
+		require.NoError(t, Stop())
 	}
 }
 

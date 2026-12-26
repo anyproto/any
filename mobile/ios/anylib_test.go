@@ -346,22 +346,16 @@ func TestDumpGoroutines_Codes(t *testing.T) {
 	}
 }
 
-// TestStartEngine_RequireTokens: the last argument reaches the engine.
+// TestStartEngine_RequireTokens: the option reaches the engine.
 func TestStartEngine_RequireTokens(t *testing.T) {
 	cleanupEngine(t)
-	for _, required := range []bool{false, true} {
+	for required, want := range map[bool]int{false: http.StatusOK, true: http.StatusUnauthorized} {
 		res := startMode(t, "managed", "tok", required)
-		if res.code != embedded.CodeOK {
-			t.Fatalf("start: %+v", res)
-		}
+		require.Equal(t, embedded.CodeOK, res.code, res.message)
 		resp, err := http.Get("http://" + res.address + "/v1/auth")
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		resp.Body.Close()
-		if refused := resp.StatusCode == http.StatusUnauthorized; refused != required {
-			t.Fatalf("requireTokens %v: a call without a token got %d", required, resp.StatusCode)
-		}
+		assert.Equal(t, want, resp.StatusCode, "requireTokens: %t", required)
 		stopEngine(true)
 	}
 }
