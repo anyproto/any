@@ -306,12 +306,12 @@ func (d *deps) streamQuerySubscribe(c echo.Context, res *space.QueryResult, snap
 //   - context error + session ended                     → closed{server_shutdown | deauthorized}
 //   - context error, session alive                      → nothing (the client hung up)
 //
-// The session ends with the engine's teardown, or with the key of the
-// caller. Sub.Err() returning nil on a closed mailbox covers both deliberate
-// caller close and SDK-driven teardown; we lean on shutdownCtx to
-// disambiguate the latter. The wait itself returns a context error
-// when shutdownCtx fires before the SDK closes the mailbox — the
-// normal teardown ordering — so that path emits the frame too. The
+// The session ends with the engine's teardown, or with the caller's key.
+// Sub.Err() returning nil on a closed mailbox covers both deliberate
+// caller close and SDK-driven teardown; an ended session tells the
+// latter. The wait itself returns a context error when the session
+// ends before the SDK closes the mailbox — the normal teardown
+// ordering — so that path emits the frame too. The
 // request context is no evidence of a hang-up during a teardown: the
 // gate cancels it with the engine (routes.go), racing the wait, so a
 // teardown always writes the frame — to a client that did leave, the

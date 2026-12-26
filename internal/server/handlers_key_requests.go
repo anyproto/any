@@ -141,7 +141,7 @@ func (d *deps) keyRequestList(c echo.Context) error {
 // childRemoveMembers.
 //
 //	@Summary		Allow or deny a request for a key
-//	@Description	The key opens what the answer names, not what the tool asked for; without spaces, only those the tool creates. A request is answered once.
+//	@Description	What the answer names counts, not what the tool asked for. A new key opens that and the spaces it creates; a key the tool already has keeps the rest of what it opens. A request is answered once.
 //	@Tags			keys
 //	@Produce		json
 //	@Param			X-Any-Control-Token	header	string					false	"managed servers: the control token"
@@ -198,7 +198,7 @@ func (d *deps) checkKeyRequestAnswer(c echo.Context, answer *api.KeyRequestAnswe
 // on childRemoveMembers.
 //
 //	@Summary		Collect the answer to a request for a key
-//	@Description	Needs no token but the secret of the request. While the user has not answered, the reply is `waiting` alone. Once allowed, it has the key, once: the request is over then.
+//	@Description	Needs no token but the secret of the request. While the user has not answered, the reply is `waiting` alone. Once allowed, it has the new key, or no `key` when the tool asked for more spaces for the key it has. The request is over then.
 //	@Tags			keys
 //	@Produce		json
 //	@Param			id		path		string					true	"Request id"

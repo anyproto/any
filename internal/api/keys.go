@@ -14,7 +14,8 @@ type KeyAccess struct {
 	// FullAccess opens what an app token opens: everything but the owner's
 	// operations. Excludes the other two.
 	FullAccess bool `json:"fullAccess,omitempty"`
-	// AllSpaces gives the key every space of the account, also a future one.
+	// AllSpaces gives the key every space of the account, also a future one,
+	// but never the tech space.
 	AllSpaces string `json:"allSpaces,omitempty" enums:"read,write"`
 	// Spaces gives it single spaces. An entry wins over AllSpaces.
 	Spaces []KeySpace `json:"spaces,omitempty"`

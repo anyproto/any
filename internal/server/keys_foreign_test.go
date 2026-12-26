@@ -194,8 +194,7 @@ func (s *tokenServer) callSpace(ctx context.Context, spaceId, call string, heade
 
 // TestKey_ForeignIds: a key that writes one space sends the ids of another,
 // one at a time and all at once, wherever a call takes an id. Nothing of the
-// other space comes back, and nothing changes there. The same call with the
-// ids of its own space succeeds.
+// other space comes back, and nothing changes there.
 func TestKey_ForeignIds(t *testing.T) {
 	s := newTokenServer(t, config.ModeStandalone, true)
 	s.d.cfg.Index.Enabled, s.d.cfg.Index.Embedder = true, "none"

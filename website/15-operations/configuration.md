@@ -58,7 +58,7 @@ CLI (client) flags: `--addr` (default: the address the running server recorded i
 | `webUI.enabled` | — | true | serve the embedded debug UI at `/ui`; app-embedded boots force it off |
 | `auth.walletPath` | `ANY_WALLET_PATH` | "" | explicit wallet = manual mode, no per-account nesting |
 | `auth.passkeyEnv` | — | `ANY_WALLET_PASSKEY` | name of the env var holding the wallet passkey |
-| `auth.requireTokens` | `ANY_AUTH_REQUIRE_TOKENS` | false | refuse every call without a token ([Security model](security-model.html#requiring-tokens)) |
+| `auth.requireTokens` | `ANY_AUTH_REQUIRE_TOKENS` | false | refuse every call without a token but `GET /v1/health` and a tool's request for a key ([Security model](security-model.html#requiring-tokens)) |
 | `network.nodeconfPath` / `network.nodeconf` | `ANY_NETWORK_NODECONF_PATH` | embedded production conf | which any-sync network to join ([Networks](networks.html)) |
 | `storage.topology` | — | `shared` | `shared` or `per-space` |
 | `sync.dialTimeout` / `sync.changeBatchSize` | — | 10s / 100 | sync tuning |

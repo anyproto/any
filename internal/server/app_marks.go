@@ -45,10 +45,9 @@ func isMark(id string) bool {
 	return under && appSlugRe.MatchString(app) && appSlugRe.MatchString(use)
 }
 
-// findMarks looks into the active spaces of the account. The owner's list and
-// the tool's answer both go by it. complete reports whether it saw all there is
-// to see; until then a missing mark proves nothing. One-to-one spaces and those
-// of Any's own apps do not count for that: tools have their marks elsewhere.
+// findMarks lists the active spaces of the account with their marks. While
+// complete is false, a missing mark proves nothing. One-to-one spaces and those
+// of Any's own apps are read too, but complete does not wait for them.
 func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete bool) {
 	// The list waits for a space that is loading. The look into the others
 	// has its own time, or it would find nothing.
@@ -118,12 +117,9 @@ func (d *deps) readMarks(ctx context.Context, out *api.SpaceMarks, onlyDevice bo
 	return synced
 }
 
-// indexSynced reports whether the index of a space, which holds its bundles
-// and in the tech space the list of spaces, is here as the account knows it.
-// On the account's only device that is once it has arrived, with a network or
-// without. Another device may have written since, and an owner's device may
-// have made an empty index itself (any-sync-sdk docs/bundles.md § Known
-// edges), so then a peer must have confirmed it in this run.
+// indexSynced reports whether the index of a space is whole: its bundles, or in
+// the tech space the list of spaces. Seeded is enough on the only device; another
+// one may have written since, so then a peer must have confirmed it in this run.
 func indexSynced(ctx context.Context, sp space.Space, onlyDevice bool) bool {
 	return sp.IndexSeeded(ctx) && (onlyDevice || !sp.SyncStatus().Object(sp.SpaceIndexObjectId()).LastSyncAt.IsZero())
 }

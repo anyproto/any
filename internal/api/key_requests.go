@@ -5,8 +5,8 @@ import "time"
 // KeyRequestCreate is the body of POST /v1/key-requests. Unknown fields are
 // ignored, so a newer tool can ask an older server.
 type KeyRequestCreate struct {
-	// App is the slug of the tool, by the rule of KeyCreateRequest.App. With
-	// a key it is the app of that key.
+	// App is the slug of the tool, by the rule of KeyCreateRequest.App. To ask
+	// for more spaces for a key, it must be the app of that key.
 	App string `json:"app" validate:"required"`
 	// Name is what the user sees: at most 100 characters, without control
 	// characters and line breaks. Nothing verifies it.
@@ -82,11 +82,12 @@ const (
 )
 
 // KeyRequestAnswer is the body of PUT /v1/key-requests/:id. What it names
-// counts, not what the tool asked for; with neither AllSpaces nor Spaces the
-// tool gets a key that opens only the spaces it creates.
+// counts, not what the tool asked for. A new key opens that and the spaces it
+// creates; a key the tool already has keeps the rest of what it opens.
 type KeyRequestAnswer struct {
 	Decision string `json:"decision" enums:"allow,deny" validate:"required"`
-	// AllSpaces gives the key every space of the account, also a future one.
+	// AllSpaces gives the key every space of the account, also a future one,
+	// but never the tech space.
 	AllSpaces string `json:"allSpaces,omitempty" enums:"read,write"`
 	// Spaces gives it single spaces. An entry wins over AllSpaces.
 	Spaces []ChosenSpace `json:"spaces,omitempty"`
@@ -115,8 +116,8 @@ const (
 // has the status alone.
 type KeyCollectResponse struct {
 	Status string `json:"status" enums:"waiting,allowed"`
-	// Key is the new key, in this reply only. Absent when the request was
-	// made with a key: that one goes on, with more spaces.
+	// Key is the new key, in this reply only. Absent when the tool asked for
+	// more spaces for the key it has: that one goes on.
 	Key string `json:"key,omitempty"`
 	KeyMeResponse
 }
@@ -156,7 +157,6 @@ type WantedAnswer struct {
 type ApprovedSpace struct {
 	KeySpace
 	// Installed reports whether the space carries the bundle on this device.
-	// When it does not, the tool installs it (POST /v1/spaces/:id/bundles).
 	Installed bool `json:"installed"`
 	// Shared reports whether somebody else is in the space. It is absent while
 	// the server does not know.
@@ -175,6 +175,7 @@ const (
 	ErrKeyRequestDenied = "key_request.denied"
 	// ErrKeyRequestTooMany — too many requests wait for an answer. 429.
 	ErrKeyRequestTooMany = "key_request.too_many"
-	// ErrFromWebPage — the call has an Origin header, so a web page made it. 403.
+	// ErrFromWebPage — a request for a key has an Origin header, as one from
+	// a web page does. 403.
 	ErrFromWebPage = "request.from_web_page"
 )

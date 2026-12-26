@@ -60,8 +60,8 @@ func (c Config) WebUIEnabled() bool { return c.WebUI.Enabled && !c.Auth.RequireT
 type Auth struct {
 	WalletPath string `yaml:"walletPath"`
 	PasskeyEnv string `yaml:"passkeyEnv"`
-	// RequireTokens makes the server refuse a call without a token
-	// (docs/32-local-auth.md). A token that is sent is checked either way.
+	// RequireTokens makes only the few public routes answer a call without a
+	// token (docs/32-local-auth.md). A token that is sent is checked either way.
 	RequireTokens bool `yaml:"requireTokens"`
 }
 

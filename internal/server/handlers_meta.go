@@ -173,7 +173,7 @@ type deps struct {
 
 	// controlToken opens the accessControl routes of a managed server;
 	// empty on a standalone one, whose owner has a Bearer token instead
-	// (servertoken.go). See control.go.
+	// (servertoken.go).
 	controlToken string
 	// tokens are the Bearer tokens the server accepts (tokens.go).
 	tokens tokenStore

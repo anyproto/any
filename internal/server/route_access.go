@@ -18,8 +18,8 @@ const (
 	// changes who has access, returns key material or tells about this device.
 	accessFull
 	// accessControl needs the owner's credential: the control token on a
-	// managed server, the owner's own token on a standalone one. Neither a
-	// limited key nor another full-access key replaces it.
+	// managed server, the server's own token on a standalone one (or none
+	// while tokens are optional). No app token or key opens it.
 	accessControl
 )
 

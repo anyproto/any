@@ -232,7 +232,7 @@ func TestKey_Restart(t *testing.T) {
 	s.ok(t, http.MethodPut, "/v1/keys/"+id, `{"name":"renamed"`+oneSpace(other, "write")+`}`, s.owner)
 	s.ok(t, http.MethodDelete, "/v1/keys/"+revokedId, "", s.owner)
 	created := s.space(t, "made by the key", key)
-	// A read is saved when the account closes, not before.
+	// A key that only reads: its last use is saved when the account closes.
 	reader, _ := s.key(t, oneSpace(own, "read"))
 	me := s.ok(t, http.MethodGet, "/v1/keys/me", "", reader)
 	require.NotNil(t, me["lastUsedAt"])

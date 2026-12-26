@@ -87,8 +87,8 @@ func StartWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, m
 }
 
 // StartWithTokens is StartWithResult plus the token requirement: with
-// requireTokens the server refuses a call without a token. A managed host
-// gets one from POST /v1/tokens, which takes controlToken.
+// requireTokens only the few public routes answer a call without a token. A
+// managed host gets one from POST /v1/tokens, which takes controlToken.
 func StartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) *StartResult {
 	res, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, requireTokens)
 	if err != nil {

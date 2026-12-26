@@ -81,7 +81,7 @@ func (s *tokenStore) find(text string) *apiToken {
 }
 
 // bearerToken looks up the request's Authorization header. sent is true for
-// any such header, also one that carries no token the server knows.
+// any that is not empty, also one without a token the server knows.
 func (d *deps) bearerToken(req *http.Request, keys *keyStore) (tok *apiToken, sent bool) {
 	header := req.Header.Get(echo.HeaderAuthorization)
 	if header == "" {

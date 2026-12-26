@@ -58,7 +58,6 @@ func (s *tokenServer) call(t testing.TB, method, path, body string, headers map[
 	return doJSONH(t, s.e, method, "http://"+api.DefaultListenAddr+path, body, headers)
 }
 
-// login opens a fresh account and returns its phrase.
 func (s *tokenServer) login(t *testing.T, body string) api.AuthResponse {
 	t.Helper()
 	rec := s.call(t, http.MethodPost, "/v1/auth", body, s.owner)
@@ -79,8 +78,7 @@ func (s *tokenServer) mint(t *testing.T, body string) map[string]string {
 }
 
 // refusal is the token code a reply carries, "" when the check let the call
-// through. No account is open, so a call that passes ends at the engine
-// gate or at the handler's own validation.
+// through.
 func refusal(rec *httptest.ResponseRecorder) string {
 	var env api.ErrorEnvelope
 	_ = json.Unmarshal(rec.Body.Bytes(), &env)
@@ -138,7 +136,7 @@ func TestToken_EveryRoute(t *testing.T) {
 						want = [3]string{none, "", ""}
 					}
 					path := strings.Replace(pattern, "/debug/pprof/*", "/debug/pprof/cmdline", 1)
-					// A field no body has: no handler gets to do its work.
+					// A field no body has, so a call that passes creates nothing.
 					call := func(headers map[string]string) string {
 						return refusal(s.call(t, method, path, `{"nope":1}`, headers))
 					}

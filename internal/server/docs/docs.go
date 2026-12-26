@@ -407,7 +407,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "installed": {
-                        "description": "Installed reports whether the space carries the bundle on this device.\nWhen it does not, the tool installs it (POST /v1/spaces/:id/bundles).",
+                        "description": "Installed reports whether the space carries the bundle on this device.",
                         "type": "boolean"
                     },
                     "shared": {
@@ -2047,7 +2047,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "tokensRequired": {
-                        "description": "TokensRequired says that the server refuses a call without a token.",
+                        "description": "TokensRequired says that the server refuses every call without a token\nbut this one and a tool's request for a key.",
                         "type": "boolean"
                     },
                     "version": {
@@ -2366,7 +2366,7 @@ const docTemplate = `{
             "api.KeyChangeRequest": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2408,7 +2408,7 @@ const docTemplate = `{
             "api.KeyCollectResponse": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2429,7 +2429,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "key": {
-                        "description": "Key is the new key, in this reply only. Absent when the request was\nmade with a key: that one goes on, with more spaces.",
+                        "description": "Key is the new key, in this reply only. Absent when the tool asked for\nmore spaces for the key it has: that one goes on.",
                         "type": "string"
                     },
                     "lastUsedAt": {
@@ -2468,7 +2468,7 @@ const docTemplate = `{
             "api.KeyCreateRequest": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2503,7 +2503,7 @@ const docTemplate = `{
             "api.KeyCreateResponse": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2547,7 +2547,7 @@ const docTemplate = `{
             "api.KeyInfo": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2600,7 +2600,7 @@ const docTemplate = `{
             "api.KeyMeResponse": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2683,7 +2683,7 @@ const docTemplate = `{
             "api.KeyRequestAnswer": {
                 "properties": {
                     "allSpaces": {
-                        "description": "AllSpaces gives the key every space of the account, also a future one.",
+                        "description": "AllSpaces gives the key every space of the account, also a future one,\nbut never the tech space.",
                         "enum": [
                             "read",
                             "write"
@@ -2714,7 +2714,7 @@ const docTemplate = `{
             "api.KeyRequestCreate": {
                 "properties": {
                     "app": {
-                        "description": "App is the slug of the tool, by the rule of KeyCreateRequest.App. With\na key it is the app of that key.",
+                        "description": "App is the slug of the tool, by the rule of KeyCreateRequest.App. To ask\nfor more spaces for a key, it must be the app of that key.",
                         "type": "string"
                     },
                     "name": {
@@ -7628,7 +7628,7 @@ const docTemplate = `{
         },
         "/key-requests/{id}": {
             "put": {
-                "description": "The key opens what the answer names, not what the tool asked for; without spaces, only those the tool creates. A request is answered once.",
+                "description": "What the answer names counts, not what the tool asked for. A new key opens that and the spaces it creates; a key the tool already has keeps the rest of what it opens. A request is answered once.",
                 "parameters": [
                     {
                         "description": "managed servers: the control token",
@@ -7714,7 +7714,7 @@ const docTemplate = `{
         },
         "/key-requests/{id}/collect": {
             "post": {
-                "description": "Needs no token but the secret of the request. While the user has not answered, the reply is ` + "`" + `waiting` + "`" + ` alone. Once allowed, it has the key, once: the request is over then.",
+                "description": "Needs no token but the secret of the request. While the user has not answered, the reply is ` + "`" + `waiting` + "`" + ` alone. Once allowed, it has the new key, or no ` + "`" + `key` + "`" + ` when the tool asked for more spaces for the key it has. The request is over then.",
                 "parameters": [
                     {
                         "description": "Request id",

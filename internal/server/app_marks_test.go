@@ -23,7 +23,7 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
-// markBody installs a mark as docs/32-local-auth.md tells the tools to.
+// markBody is the body that installs a mark, as in docs/32-local-auth.md.
 func markBody(app, use string) string {
 	return fmt.Sprintf(`{"id":"app:%s/%s","name":"%s","xKey":"%s-%s","hidden":true}`, app, use, app, app, use)
 }
@@ -62,7 +62,7 @@ func TestAppBundles_OwnOnly(t *testing.T) {
 		s.ok(t, http.MethodPost, install, body, app)
 	}
 
-	// Two apps mark one space, and each reads the mark of the other.
+	// Two apps mark one space, and the others read the first one's mark.
 	root := s.mark(t, own, "any-agents", "team", agents)
 	s.mark(t, own, "notes", "team", notes)
 	team := bundlePath(own, "app:any-agents/team")
@@ -87,7 +87,7 @@ func TestAppBundles_OwnOnly(t *testing.T) {
 	s.mark(t, own, "any-agents", "team", full)
 	s.ok(t, http.MethodDelete, team, "", full)
 
-	// A bundle outside "app:" is anybody's.
+	// An ordinary bundle outside "app:" is anybody's.
 	s.ok(t, http.MethodPost, install, `{"id":"notes/v1","name":"Notes","rootType":"page"}`, agents)
 	s.ok(t, http.MethodDelete, bundlePath(own, "notes/v1"), "", noApp)
 }
