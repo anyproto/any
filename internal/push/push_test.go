@@ -7,8 +7,12 @@ import (
 	"testing"
 
 	"github.com/anyproto/any-store/v2/anyenc"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any-sync-sdk/space"
+
+	"github.com/anyproto/any/internal/chat"
 )
 
 // fakePushAPI is a func-field stub for the SDK's space.PushAPI —
@@ -409,4 +413,55 @@ func TestChatOwnersFilter(t *testing.T) {
 			t.Errorf("%s: Ok = %v, want %v", name, got, tc.want)
 		}
 	}
+}
+
+// reusedRowIterator serves every row from one parser, the way a storage
+// iterator does: a row is valid only until the next one.
+type reusedRowIterator struct {
+	rows [][]byte
+	p    anyenc.Parser
+	next int
+	err  error
+}
+
+func (it *reusedRowIterator) Next() bool {
+	if it.next >= len(it.rows) {
+		return false
+	}
+	it.next++
+	return true
+}
+
+func (it *reusedRowIterator) Doc() (*anyenc.Value, error) { return it.p.Parse(it.rows[it.next-1]) }
+func (it *reusedRowIterator) Err() error                  { return it.err }
+func (it *reusedRowIterator) Close() error                { return nil }
+
+func chatRow(id, mode string) []byte {
+	a := &anyenc.Arena{}
+	v := a.NewObject()
+	v.Set("id", a.NewString(id))
+	if mode != "" {
+		ns := a.NewObject()
+		ns.Set(chat.PropNotifyMode, a.NewString(mode))
+		v.Set(chat.Module, ns)
+	}
+	return v.MarshalTo(nil)
+}
+
+// TestReadChatModes: entries outlive the iterator's reused row, and a
+// space where no chat carries a valid override yields none.
+func TestReadChatModes(t *testing.T) {
+	got, err := readChatModes(&reusedRowIterator{rows: [][]byte{
+		chatRow("c1", ""), chatRow("c2", ModeNone), chatRow("c3", "garbage"),
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, []chatNotify{{objectId: "c1"}, {objectId: "c2", mode: ModeNone}, {objectId: "c3", mode: "garbage"}}, got)
+
+	got, err = readChatModes(&reusedRowIterator{rows: [][]byte{chatRow("c1", ""), chatRow("c2", "garbage")}})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	failed := errors.New("read failed")
+	_, err = readChatModes(&reusedRowIterator{rows: [][]byte{chatRow("c1", ModeNone)}, err: failed})
+	assert.ErrorIs(t, err, failed)
 }
