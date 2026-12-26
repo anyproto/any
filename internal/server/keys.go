@@ -160,11 +160,6 @@ func openKeys(ctx context.Context, db anystore.DB, session context.Context, tech
 	return s, rows.Err()
 }
 
-func hashKey(text string) string {
-	hash := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(hash[:])
-}
-
 // admit puts a key into the copy. With old it takes over old's session, so
 // the open streams go on; without, it starts one.
 func (s *keyStore) admit(rec keyRecord, old *apiToken) {
@@ -216,8 +211,6 @@ func (s *keyStore) find(text string) *apiToken {
 	tok.key.lastUsed.Store(&now)
 	return tok
 }
-
-func keyTime() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
 
 // list returns the keys, oldest first.
 func (s *keyStore) list() []*apiToken {
@@ -340,3 +333,10 @@ func (s *keyStore) keepLastUsed(ctx context.Context) {
 		}
 	}
 }
+
+func hashKey(text string) string {
+	hash := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(hash[:])
+}
+
+func keyTime() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }

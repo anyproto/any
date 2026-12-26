@@ -105,14 +105,14 @@ func newKeyApproveCmd() *cobra.Command {
 
 // findKeyRequest looks a waiting request up by its code, in either case. The
 // list it is from has the spaces to choose from.
-func findKeyRequest(ctx context.Context, c *client.Client, code string) (api.KeyRequest, *api.KeyRequestListResponse, error) {
-	list, err := c.KeyRequests(ctx)
+func findKeyRequest(ctx context.Context, c *client.Client, code string) (req api.KeyRequest, list *api.KeyRequestListResponse, err error) {
+	list, err = c.KeyRequests(ctx)
 	if err != nil {
-		return api.KeyRequest{}, nil, err
+		return req, nil, err
 	}
 	i := slices.IndexFunc(list.Requests, func(r api.KeyRequest) bool { return strings.EqualFold(r.Code, code) })
 	if i < 0 {
-		return api.KeyRequest{}, nil, fmt.Errorf("no request with code %s waits: it may have ended, so let the tool ask again. `any key requests` lists those that wait", code)
+		return req, nil, fmt.Errorf("no request with code %s waits: it may have ended, so let the tool ask again. `any key requests` lists those that wait", code)
 	}
 	return list.Requests[i], list, nil
 }
@@ -163,13 +163,6 @@ func (p *keyPrompt) line(question string) (string, error) {
 		return "", errNoAnswer
 	}
 	return strings.TrimSpace(line), nil
-}
-
-func accessWords(access string) string {
-	if access == api.KeyAccessWrite {
-		return "read and write"
-	}
-	return access
 }
 
 func (p *keyPrompt) show(req api.KeyRequest) {
@@ -254,6 +247,39 @@ func (p *keyPrompt) showSpaces(app string) {
 	}
 }
 
+func (p *keyPrompt) confirm(req api.KeyRequest, answer *api.KeyRequestAnswer) error {
+	fmt.Fprintf(p.out, "\n%q gets:\n", req.Name)
+	if answer.AllSpaces != "" {
+		fmt.Fprintf(p.out, "  - every space, also those to come, to %s\n", accessWords(answer.AllSpaces))
+	}
+	for _, sp := range answer.Spaces {
+		space := sp.SpaceId
+		if i := slices.IndexFunc(p.list.Spaces, func(own api.SpaceMarks) bool { return own.SpaceId == space }); i >= 0 {
+			space = fmt.Sprintf("%q %s", p.list.Spaces[i].Name, space)
+		}
+		fmt.Fprintf(p.out, "  - %s, to %s\n", space, accessWords(sp.Access))
+	}
+	if req.KeyId != "" {
+		fmt.Fprintln(p.out, "  - the rest of what its key opens")
+	}
+	fmt.Fprintln(p.out, "  - the spaces it creates itself")
+	line, err := p.line("Allow? [y/N] ")
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(line, "y") && !strings.EqualFold(line, "yes") {
+		return fmt.Errorf("nothing allowed, and the request still waits: `any key deny %s` refuses it", req.Code)
+	}
+	return nil
+}
+
+func accessWords(access string) string {
+	if access == api.KeyAccessWrite {
+		return "read and write"
+	}
+	return access
+}
+
 // preselected has the numbers of the spaces to suggest for a use: marked for
 // it, and known to have nobody else in them who may have set the mark.
 func preselected(bundle string, spaces []api.SpaceMarks) string {
@@ -287,30 +313,4 @@ func pickSpaces(line string, spaces []api.SpaceMarks, access string) ([]api.KeyS
 		out = append(out, api.KeySpace{SpaceId: spaces[n-1].SpaceId, Access: level})
 	}
 	return out, nil
-}
-
-func (p *keyPrompt) confirm(req api.KeyRequest, answer *api.KeyRequestAnswer) error {
-	fmt.Fprintf(p.out, "\n%q gets:\n", req.Name)
-	if answer.AllSpaces != "" {
-		fmt.Fprintf(p.out, "  - every space, also those to come, to %s\n", accessWords(answer.AllSpaces))
-	}
-	for _, sp := range answer.Spaces {
-		space := sp.SpaceId
-		if i := slices.IndexFunc(p.list.Spaces, func(own api.SpaceMarks) bool { return own.SpaceId == space }); i >= 0 {
-			space = fmt.Sprintf("%q %s", p.list.Spaces[i].Name, space)
-		}
-		fmt.Fprintf(p.out, "  - %s, to %s\n", space, accessWords(sp.Access))
-	}
-	if req.KeyId != "" {
-		fmt.Fprintln(p.out, "  - the rest of what its key opens")
-	}
-	fmt.Fprintln(p.out, "  - the spaces it creates itself")
-	line, err := p.line("Allow? [y/N] ")
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(line, "y") && !strings.EqualFold(line, "yes") {
-		return fmt.Errorf("nothing allowed, and the request still waits: `any key deny %s` refuses it", req.Code)
-	}
-	return nil
 }

@@ -778,8 +778,8 @@ func bundleIdParam(c echo.Context) (string, error, bool) {
 }
 
 // ownBundleIdParam is bundleIdParam for a call that changes the bundle.
-func ownBundleIdParam(c echo.Context) (string, error, bool) {
-	id, errResp, done := bundleIdParam(c)
+func ownBundleIdParam(c echo.Context) (id string, errResp error, done bool) {
+	id, errResp, done = bundleIdParam(c)
 	if !done && !limitedKey(c).ownsBundle(id) {
 		return "", appBundleForbidden(c), true
 	}
