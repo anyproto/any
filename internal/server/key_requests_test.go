@@ -335,6 +335,19 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	require.Len(t, got.Wanted, 2)
 	assert.Equal(t, api.WantedApproved, got.Wanted[1].State)
 
+	// Chosen again, for the other use alone, the space moves there.
+	moved := s.ask(t, askBody, key)
+	require.Equal(t, http.StatusNoContent, s.answer(t, moved.Id, `{"decision":"allow","spaces":[`+
+		`{"spaceId":"`+other+`","access":"write","bundles":["app:any-agents/private"]}]}`, s.owner).Code)
+	got, code = s.collect(t, moved.Id, moved.Secret)
+	require.Empty(t, code)
+	require.Len(t, got.Wanted, 2)
+	assert.Equal(t, [2]string{api.WantedApproved, api.WantedNone}, states(t, got.Wanted))
+
+	// All spaces include it, so what it was chosen for stays.
+	s.ok(t, http.MethodPut, "/v1/keys/"+id, `{"name":"a tool","allSpaces":"read"}`, s.owner)
+	assert.Equal(t, [2]string{api.WantedApproved, api.WantedNone}, states(t, s.wanted(t, key)))
+
 	// The owner takes the space away, and with it what it was chosen for: it
 	// comes back for no use.
 	for _, access := range []string{oneSpace(own, "write"), oneSpace(other, "write")} {

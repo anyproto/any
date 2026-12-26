@@ -136,7 +136,8 @@ func (rec *keyRecord) allow(r *keyRequest) {
 	for _, want := range r.Wanted {
 		ids := slices.Clone(wanted[want.Bundle])
 		for _, chosen := range r.answer.Spaces {
-			if slices.Contains(chosen.Bundles, want.Bundle) && !slices.Contains(ids, chosen.SpaceId) {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return id == chosen.SpaceId })
+			if slices.Contains(chosen.Bundles, want.Bundle) {
 				ids = append(ids, chosen.SpaceId)
 			}
 		}
