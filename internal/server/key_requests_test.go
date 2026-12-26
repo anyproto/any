@@ -45,11 +45,20 @@ func (s *tokenServer) answer(t *testing.T, id, body string, headers map[string]s
 	return s.call(t, http.MethodPut, "/v1/key-requests/"+id, body, headers)
 }
 
-// collect returns the reply when it is a success, and else its error code. An
-// error has neither a key nor a secret in it.
+func (s *tokenServer) callCollect(t *testing.T, id, secret string) *httptest.ResponseRecorder {
+	t.Helper()
+	return s.call(t, http.MethodPost, "/v1/key-requests/"+id+"/collect", `{"secret":"`+secret+`"}`, nil)
+}
+
 func (s *tokenServer) collect(t *testing.T, id, secret string) (out api.KeyCollectResponse, code string) {
 	t.Helper()
-	rec := s.call(t, http.MethodPost, "/v1/key-requests/"+id+"/collect", `{"secret":"`+secret+`"}`, nil)
+	return collected(t, s.callCollect(t, id, secret))
+}
+
+// collected returns the reply when it is a success, and else its error code.
+// An error has neither a key nor a secret in it.
+func collected(t *testing.T, rec *httptest.ResponseRecorder) (out api.KeyCollectResponse, code string) {
+	t.Helper()
 	if rec.Code != http.StatusOK {
 		assert.NotRegexp(t, "[0-9a-fA-F]{63}", rec.Body)
 		return out, fmt.Sprintf("%d %s", rec.Code, errCode(t, rec.Body.Bytes()))
@@ -195,13 +204,17 @@ func TestKeyRequest_Flow(t *testing.T) {
 func TestKeyRequest_Collect(t *testing.T) {
 	s, _ := newKeyServer(t, config.ModeStandalone)
 	keys := func() int { return len(s.ok(t, http.MethodGet, "/v1/keys", "", s.owner)["keys"].([]any)) }
-	tryCollect := func(id, secret string) string {
+	outcome := func(rec *httptest.ResponseRecorder) string {
 		t.Helper()
-		out, code := s.collect(t, id, secret)
+		out, code := collected(t, rec)
 		if out.Status == api.KeyRequestAllowed {
 			s.ok(t, http.MethodGet, "/v1/keys/me", "", bearer(out.Key))
 		}
 		return out.Status + code
+	}
+	tryCollect := func(id, secret string) string {
+		t.Helper()
+		return outcome(s.callCollect(t, id, secret))
 	}
 
 	made, another := s.ask(t, askBody, nil), s.ask(t, askBody, nil)
@@ -217,17 +230,16 @@ func TestKeyRequest_Collect(t *testing.T) {
 	assert.Equal(t, requestGone, tryCollect(made.Id, ""))
 	require.Zero(t, keys())
 
-	// Two calls at once: one of them gets the key.
+	// Of several calls at once, one gets the key.
 	var wg sync.WaitGroup
-	results := make(chan string, 8)
-	for range cap(results) {
-		wg.Go(func() { results <- tryCollect(made.Id, made.Secret) })
+	replies := make([]*httptest.ResponseRecorder, 8)
+	for i := range replies {
+		wg.Go(func() { replies[i] = s.callCollect(t, made.Id, made.Secret) })
 	}
 	wg.Wait()
-	close(results)
 	count := map[string]int{}
-	for result := range results {
-		count[result]++
+	for _, reply := range replies {
+		count[outcome(reply)]++
 	}
 	assert.Equal(t, map[string]int{api.KeyRequestAllowed: 1, requestGone: 7}, count)
 	assert.Equal(t, 1, keys())

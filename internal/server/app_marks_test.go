@@ -295,14 +295,18 @@ func (s *tokenServer) synced(t *testing.T) {
 	ctx := t.Context()
 	require.Eventually(t, func() bool {
 		infos, err := s.d.sdk.Spaces().List(ctx)
-		require.NoError(t, err)
+		if err != nil {
+			return false
+		}
 		ids := []string{s.d.sdk.TechSpaceId()}
 		for _, info := range infos {
 			ids = append(ids, info.Id)
 		}
 		return !slices.ContainsFunc(ids, func(id string) bool {
 			sp, err := s.d.sdk.Spaces().Get(ctx, id)
-			require.NoError(t, err)
+			if err != nil {
+				return true
+			}
 			if sp.SyncStatus().Object(sp.SpaceIndexObjectId()).State == space.SyncStateSynced {
 				return false
 			}
