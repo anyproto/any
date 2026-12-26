@@ -83,22 +83,9 @@ type startResult struct {
 // the testable core behind the //export AnyLibStart wrapper.
 //
 // The search index is not a host parameter: FTS on, no embedder, same as
-// the Android bind. pushPeerId/pushAddrs configure the push node (addrs
-// comma-separated, see embedded.Options); empty strings select the
-// production push node when nodeconfYAML is empty too, and turn push off
-// when it is not. mode/controlToken select the ownership mode ("" =
-// standalone; "managed" needs a non-empty controlToken).
-func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) startResult {
-	res, err := embedded.StartWithResult(embedded.Options{
-		DataDir:       dataDir,
-		ListenAddr:    listenAddr,
-		NodeconfYAML:  nodeconfYAML,
-		PushPeerId:    pushPeerId,
-		PushAddrs:     pushAddrs,
-		Mode:          mode,
-		ControlToken:  controlToken,
-		RequireTokens: requireTokens,
-	})
+// the Android bind.
+func startEngine(opts embedded.Options) startResult {
+	res, err := embedded.StartWithResult(opts)
 	if err != nil {
 		return startResult{code: embedded.Code(err), message: err.Error()}
 	}
@@ -231,16 +218,16 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 //
 //export AnyLibStartWithTokens
 func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char, requireTokens C.int32_t) C.AnyLibStartResult {
-	return toCResult(startEngine(
-		C.GoString(dataDir),
-		C.GoString(listenAddr),
-		C.GoString(nodeconfYAML),
-		C.GoString(pushPeerId),
-		C.GoString(pushAddrs),
-		C.GoString(mode),
-		C.GoString(controlToken),
-		requireTokens != 0,
-	))
+	return toCResult(startEngine(embedded.Options{
+		DataDir:       C.GoString(dataDir),
+		ListenAddr:    C.GoString(listenAddr),
+		NodeconfYAML:  C.GoString(nodeconfYAML),
+		PushPeerId:    C.GoString(pushPeerId),
+		PushAddrs:     C.GoString(pushAddrs),
+		Mode:          C.GoString(mode),
+		ControlToken:  C.GoString(controlToken),
+		RequireTokens: requireTokens != 0,
+	}))
 }
 
 // AnyLibSetDeviceState reports the app's lifecycle state (0 background,

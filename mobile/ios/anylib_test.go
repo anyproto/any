@@ -71,7 +71,16 @@ func cleanupEngine(t *testing.T) {
 // start boots with push off — the arguments every lifecycle test shares.
 func start(t *testing.T, dataDir string) startResult {
 	t.Helper()
-	return startEngine(dataDir, loopbackEphemeral, nodeconfFixture(t), "", "", "", "", false)
+	return startEngine(embedded.Options{DataDir: dataDir, ListenAddr: loopbackEphemeral, NodeconfYAML: nodeconfFixture(t)})
+}
+
+// startMode is start in a new data dir, with a mode and its control token.
+func startMode(t *testing.T, mode, controlToken string, requireTokens bool) startResult {
+	t.Helper()
+	return startEngine(embedded.Options{
+		DataDir: t.TempDir(), ListenAddr: loopbackEphemeral, NodeconfYAML: nodeconfFixture(t),
+		Mode: mode, ControlToken: controlToken, RequireTokens: requireTokens,
+	})
 }
 
 // dialAddr asserts the address is bound and reachable: a TCP dial
@@ -132,7 +141,7 @@ func TestStartEngine_BadOptions(t *testing.T) {
 		"managed without token": {"managed", ""},
 		"unknown mode":          {"hosted", "tok"},
 	} {
-		res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", in[0], in[1], false)
+		res := startMode(t, in[0], in[1], false)
 		if res.code != embedded.CodeBadOptions {
 			t.Fatalf("%s: code %d (%q), want embedded.CodeBadOptions (%d)", name, res.code, res.message, embedded.CodeBadOptions)
 		}
@@ -145,7 +154,7 @@ func TestStartEngine_BadOptions(t *testing.T) {
 	}
 
 	// A managed start with a token boots (unauthorized, as managed does).
-	res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", false)
+	res := startMode(t, "managed", "tok", false)
 	require.Equal(t, embedded.CodeOK, res.code, res.message)
 	assert.Equal(t, int64(1), res.listenerGeneration)
 	stopEngine(true)
@@ -341,7 +350,7 @@ func TestDumpGoroutines_Codes(t *testing.T) {
 func TestStartEngine_RequireTokens(t *testing.T) {
 	cleanupEngine(t)
 	for _, required := range []bool{false, true} {
-		res := startEngine(t.TempDir(), loopbackEphemeral, nodeconfFixture(t), "", "", "managed", "tok", required)
+		res := startMode(t, "managed", "tok", required)
 		if res.code != embedded.CodeOK {
 			t.Fatalf("start: %+v", res)
 		}
