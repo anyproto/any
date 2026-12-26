@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,19 +21,13 @@ import (
 )
 
 // TestMain keeps the commands under test off the user's data dir: each one
-// looks there for the token of the server it calls.
+// looks there for the token of the server it calls. The dir does not exist.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "any-cli-test")
-	if err != nil {
-		panic(err)
-	}
 	for _, name := range []string{"ANY_TOKEN", "ANY_CONTROL_TOKEN", "ANY_ACCOUNT", "ANY_MODE"} {
 		os.Unsetenv(name)
 	}
-	os.Setenv("ANY_DATA_DIR", dir)
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	os.Setenv("ANY_DATA_DIR", filepath.Join(os.TempDir(), "any-cli-test-none"))
+	os.Exit(m.Run())
 }
 
 const testControlToken = "the-control-token"

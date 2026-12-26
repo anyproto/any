@@ -2047,7 +2047,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "tokensRequired": {
-                        "description": "TokensRequired says that the server refuses every call without a token\nbut this one and a tool's request for a key.",
+                        "description": "TokensRequired says that a call needs a token, but for this one and for\na tool that asks for a key and collects it.",
                         "type": "boolean"
                     },
                     "version": {
@@ -2455,7 +2455,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "wanted": {
-                        "description": "Wanted has an entry for each bundle the tool ever asked a space for\nwith this key.",
+                        "description": "Wanted has an entry for each bundle of the requests the tool has\ncollected with this key.",
                         "items": {
                             "$ref": "#/components/schemas/api.WantedAnswer"
                         },
@@ -2636,7 +2636,7 @@ const docTemplate = `{
                         "uniqueItems": false
                     },
                     "wanted": {
-                        "description": "Wanted has an entry for each bundle the tool ever asked a space for\nwith this key.",
+                        "description": "Wanted has an entry for each bundle of the requests the tool has\ncollected with this key.",
                         "items": {
                             "$ref": "#/components/schemas/api.WantedAnswer"
                         },
@@ -7931,7 +7931,7 @@ const docTemplate = `{
         },
         "/keys/me": {
             "get": {
-                "description": "A key is described as in the list, with ` + "`" + `wanted` + "`" + `: what became of each space the tool has asked for (` + "`" + `POST /v1/key-requests` + "`" + `). An app token, and the token of the server itself, answer ` + "`" + `fullAccess` + "`" + ` alone.",
+                "description": "A key is described as in the list, with ` + "`" + `wanted` + "`" + `: for each bundle the tool has asked a space for (` + "`" + `POST /v1/key-requests` + "`" + `), what became of it. An app token, and the token of the server itself, answer ` + "`" + `fullAccess` + "`" + ` alone.",
                 "responses": {
                     "200": {
                         "content": {

@@ -6,8 +6,8 @@ import "time"
 type HealthPublic struct {
 	Status  string `json:"status"`
 	Version string `json:"version"`
-	// TokensRequired says that the server refuses every call without a token
-	// but this one and a tool's request for a key.
+	// TokensRequired says that a call needs a token, but for this one and for
+	// a tool that asks for a key and collects it.
 	TokensRequired bool `json:"tokensRequired"`
 }
 

@@ -16,7 +16,7 @@ import (
 )
 
 // marksTimeout bounds the list of the spaces, and then again the look into
-// them. A space that is not on this device yet would hold up either.
+// them: a space that is still loading would use up the time of both.
 const marksTimeout = time.Second
 
 // appBundlePrefix starts the ids of the bundles by which apps mark their
@@ -36,7 +36,8 @@ func appBundleForbidden(c echo.Context) error {
 }
 
 // isMark reports whether the id is app:<slug>/<use>. Others under "app:" are
-// no marks: any member of a space can install one, with any text in its id.
+// no marks: any member who writes the space can install one, with any text in
+// its id.
 func isMark(id string) bool {
 	rest, under := strings.CutPrefix(id, appBundlePrefix)
 	app, use, _ := strings.Cut(rest, "/")
@@ -47,8 +48,6 @@ func isMark(id string) bool {
 // complete is false, a missing mark proves nothing. One-to-one spaces and those
 // of Any's own apps are read too, but complete does not wait for them.
 func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete bool) {
-	// The list waits for a space that is loading. The look into the others
-	// has its own time, or it would find nothing.
 	listCtx, cancel := context.WithTimeout(ctx, marksTimeout)
 	defer cancel()
 	devices, err := d.sdk.Spaces().ListDevices(listCtx)

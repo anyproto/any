@@ -77,8 +77,8 @@ const (
 	KeyRequestDeny  = "deny"
 )
 
-// KeyRequestAnswer is the body of PUT /v1/key-requests/:id. What it names
-// counts, not what the tool asked for. A new key opens that and the spaces it
+// KeyRequestAnswer is the body of PUT /v1/key-requests/:id. The key gets what
+// it names, not what the tool asked for. A new key also opens the spaces it
 // creates; a key the tool already has keeps the rest of what it opens.
 type KeyRequestAnswer struct {
 	Decision string `json:"decision" enums:"allow,deny" validate:"required"`
@@ -121,8 +121,8 @@ type KeyCollectResponse struct {
 // KeyMeResponse is the body of GET /v1/keys/me.
 type KeyMeResponse struct {
 	KeyInfo
-	// Wanted has an entry for each bundle the tool ever asked a space for
-	// with this key.
+	// Wanted has an entry for each bundle of the requests the tool has
+	// collected with this key.
 	Wanted []WantedAnswer `json:"wanted,omitempty"`
 }
 

@@ -35,9 +35,8 @@ type keyRequest struct {
 	answer *api.KeyRequestAnswer
 }
 
-// liveRequests drops the requests whose time is up and returns the others.
-// s.mu is held.
-func (s *keyStore) liveRequests() []*keyRequest {
+// liveRequestsLocked drops the requests whose time is up and returns the others.
+func (s *keyStore) liveRequestsLocked() []*keyRequest {
 	now := keyTime()
 	s.requests = slices.DeleteFunc(s.requests, func(r *keyRequest) bool { return !now.Before(r.ExpiresAt) })
 	return s.requests
@@ -47,13 +46,12 @@ func (s *keyStore) liveRequests() []*keyRequest {
 func (s *keyStore) waitingRequests() []api.KeyRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.waiting()
+	return s.waitingRequestsLocked()
 }
 
-// waiting is waitingRequests with s.mu held.
-func (s *keyStore) waiting() []api.KeyRequest {
+func (s *keyStore) waitingRequestsLocked() []api.KeyRequest {
 	out := []api.KeyRequest{}
-	for _, r := range s.liveRequests() {
+	for _, r := range s.liveRequestsLocked() {
 		if r.answer == nil {
 			out = append(out, r.KeyRequest)
 		}
@@ -64,7 +62,7 @@ func (s *keyStore) waiting() []api.KeyRequest {
 func (s *keyStore) request(req api.KeyRequest) (api.KeyRequestCreated, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.waiting()) >= maxKeyRequests {
+	if len(s.waitingRequestsLocked()) >= maxKeyRequests {
 		return api.KeyRequestCreated{}, errKeyRequestTooMany
 	}
 	secret := mintToken()
@@ -79,7 +77,7 @@ func (s *keyStore) request(req api.KeyRequest) (api.KeyRequestCreated, error) {
 func (s *keyStore) answerRequest(id string, answer *api.KeyRequestAnswer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.liveRequests(), func(r *keyRequest) bool { return r.Id == id && r.answer == nil })
+	i := slices.IndexFunc(s.liveRequestsLocked(), func(r *keyRequest) bool { return r.Id == id && r.answer == nil })
 	if i < 0 {
 		return errKeyRequestNotFound
 	}
@@ -94,7 +92,7 @@ func (s *keyStore) collectRequest(ctx context.Context, id, secret string) (text 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hash := hashKey(secret)
-	i := slices.IndexFunc(s.liveRequests(), func(r *keyRequest) bool { return r.Id == id && r.secretHash == hash })
+	i := slices.IndexFunc(s.liveRequestsLocked(), func(r *keyRequest) bool { return r.Id == id && r.secretHash == hash })
 	if i < 0 {
 		return "", nil, errKeyRequestNotFound
 	}

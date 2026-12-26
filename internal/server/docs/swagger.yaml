@@ -1780,8 +1780,8 @@ components:
           type: string
         tokensRequired:
           description: |-
-            TokensRequired says that the server refuses every call without a token
-            but this one and a tool's request for a key.
+            TokensRequired says that a call needs a token, but for this one and for
+            a tool that asks for a key and collects it.
           type: boolean
         version:
           type: string
@@ -2084,8 +2084,8 @@ components:
           type: string
         wanted:
           description: |-
-            Wanted has an entry for each bundle the tool ever asked a space for
-            with this key.
+            Wanted has an entry for each bundle of the requests the tool has
+            collected with this key.
           items:
             $ref: '#/components/schemas/api.WantedAnswer'
           type: array
@@ -2233,8 +2233,8 @@ components:
           uniqueItems: false
         wanted:
           description: |-
-            Wanted has an entry for each bundle the tool ever asked a space for
-            with this key.
+            Wanted has an entry for each bundle of the requests the tool has
+            collected with this key.
           items:
             $ref: '#/components/schemas/api.WantedAnswer'
           type: array
@@ -6242,9 +6242,9 @@ paths:
       - keys
   /keys/me:
     get:
-      description: 'A key is described as in the list, with `wanted`: what became
-        of each space the tool has asked for (`POST /v1/key-requests`). An app token,
-        and the token of the server itself, answer `fullAccess` alone.'
+      description: 'A key is described as in the list, with `wanted`: for each bundle
+        the tool has asked a space for (`POST /v1/key-requests`), what became of it.
+        An app token, and the token of the server itself, answer `fullAccess` alone.'
       responses:
         "200":
           content:

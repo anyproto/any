@@ -94,8 +94,8 @@ func (k *apiKey) allows(spaceId string, rule accessRule) bool {
 }
 
 // spaceInfo leaves out what a limited key does not see of a space: the push
-// keys, the private settings, which anySpaceType is one of, and the id of a
-// parent that is no space of the key.
+// keys, the owner's private settings and anySpaceType, and the id of a parent
+// that is no space of the key.
 func (k *apiKey) spaceInfo(info api.SpaceInfo) api.SpaceInfo {
 	if k == nil {
 		return info

@@ -222,8 +222,6 @@ func TestToken_EndsWithTheAccount(t *testing.T) {
 		s := newTokenServer(t, config.ModeManaged, required)
 		app := s.mint(t, `{"name":"any-ui"}`)
 		first := s.login(t, `{}`)
-		phrase, err := json.Marshal(first.Mnemonic)
-		require.NoError(t, err)
 		key, _ := s.key(t, "")
 		account := func(headers map[string]string) int {
 			return s.call(t, http.MethodGet, "/v1/account", "", headers).Code
@@ -242,26 +240,23 @@ func TestToken_EndsWithTheAccount(t *testing.T) {
 		rec := s.call(t, http.MethodGet, "/v1/account", "", app)
 		assert.Equal(t, "auth.required", errCode(t, rec.Body.Bytes()))
 
-		s.login(t, `{"mnemonic":`+string(phrase)+`}`)
+		s.login(t, `{"mnemonic":"`+first.Mnemonic+`"}`)
 		waitOpen(t, s.d)
 		assert.Equal(t, invalid, ended(tied), "the same account, opened again")
 		assert.Equal(t, http.StatusOK, account(app))
 
 		tied = s.mint(t, `{"name":"bao","tiedToAccount":true}`)
 		require.Equal(t, http.StatusOK, account(tied))
-		// The other account is made on another server.
-		other := newTokenServer(t, config.ModeManaged, false).login(t, `{}`)
-		otherPhrase, err := json.Marshal(other.Mnemonic)
-		require.NoError(t, err)
+		otherPhrase, otherId := otherMnemonic(t)
 		s.d.firstSync = func(context.Context, *anysyncsdk.SDK) error { return nil }
-		require.Equal(t, other.AccountId, s.login(t, `{"replace":true,"mnemonic":`+string(otherPhrase)+`}`).AccountId)
+		require.Equal(t, otherId, s.login(t, `{"replace":true,"mnemonic":"`+otherPhrase+`"}`).AccountId)
 		waitOpen(t, s.d)
 		assert.Equal(t, invalid, ended(tied), "another account")
 		assert.Equal(t, invalid, ended(key), "another account")
 		assert.Empty(t, s.ok(t, http.MethodGet, "/v1/keys", "", s.owner)["keys"])
 		assert.Equal(t, http.StatusOK, account(app))
 
-		s.login(t, `{"replace":true,"mnemonic":`+string(phrase)+`}`)
+		s.login(t, `{"replace":true,"mnemonic":"`+first.Mnemonic+`"}`)
 		waitOpen(t, s.d)
 		assert.Equal(t, http.StatusOK, account(key))
 	}
@@ -276,12 +271,11 @@ func waitOpen(t *testing.T, d *deps) {
 // waits for its first sync are checked like the others, and it is no open
 // account to tie a token to.
 func TestToken_WaitingLogin(t *testing.T) {
-	phrase, err := json.Marshal(newTokenServer(t, config.ModeManaged, false).login(t, `{}`).Mnemonic)
-	require.NoError(t, err)
+	phrase, _ := otherMnemonic(t)
 	for _, mode := range []string{config.ModeStandalone, config.ModeManaged} {
 		s := newTokenServer(t, mode, true)
 		s.d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error { <-ctx.Done(); return ctx.Err() }
-		require.NotNil(t, s.login(t, `{"mnemonic":`+string(phrase)+`}`).Login)
+		require.NotNil(t, s.login(t, `{"mnemonic":"`+phrase+`"}`).Login)
 		app := s.mint(t, `{"name":"any-ui"}`)
 
 		rec := s.call(t, http.MethodPost, "/v1/tokens", `{"name":"bao","tiedToAccount":true}`, s.owner)

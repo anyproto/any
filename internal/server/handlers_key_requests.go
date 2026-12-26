@@ -75,10 +75,8 @@ func (d *deps) keyRequestCreate(c echo.Context) error {
 	return c.JSON(http.StatusCreated, out)
 }
 
-// checkKeyRequest refuses what the owner could not judge: words that do not
-// show as they are, and a use that is not the tool's own.
-func checkKeyRequest(c echo.Context, body *api.KeyRequestCreate) (error, bool) {
-	if errResp, done := checkApp(c, body.App); done {
+func checkKeyRequest(c echo.Context, body *api.KeyRequestCreate) (errResp error, done bool) {
+	if errResp, done = checkApp(c, body.App); done {
 		return errResp, done
 	}
 	const text = "must be one line of at most 100 characters, without control characters"

@@ -170,19 +170,12 @@ func TestKeyRequest_Flow(t *testing.T) {
 
 	// A space that was chosen for no use serves those it is marked for: one the
 	// tool creates, or was given without a use.
-	me := func() api.KeyMeResponse {
-		rec := s.call(t, http.MethodGet, "/v1/keys/me", "", key)
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body)
-		var out api.KeyMeResponse
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-		return out
-	}
-	assert.Equal(t, got.Wanted, me().Wanted)
+	assert.Equal(t, got.Wanted, s.wanted(t, key))
 	created := s.space(t, "Agents", key)
-	assert.Equal(t, got.Wanted, me().Wanted, "not marked yet")
+	assert.Equal(t, got.Wanted, s.wanted(t, key), "not marked yet")
 	mark(created, "private", key)
 	mark(third, "private", app)
-	now := me().Wanted
+	now := s.wanted(t, key)
 	assert.Equal(t, api.WantedApproved, now[0].State)
 	assert.ElementsMatch(t, []api.ApprovedSpace{
 		{KeySpace: thirdRead, Installed: true, Shared: new(false)},
@@ -194,7 +187,7 @@ func TestKeyRequest_Flow(t *testing.T) {
 	for _, spaceId := range []string{created, third, other} {
 		s.ok(t, http.MethodDelete, "/v1/spaces/"+spaceId, "", app)
 	}
-	assert.Equal(t, [2]string{api.WantedNone, api.WantedNone}, states(t, me().Wanted))
+	assert.Equal(t, [2]string{api.WantedNone, api.WantedNone}, states(t, s.wanted(t, key)))
 }
 
 // TestKeyRequest_Collect: the key is given once and to the secret alone, and
@@ -377,24 +370,18 @@ func TestKeyRequest_Bodies(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	own := s.space(t, "own", app)
 	use := func(bundle, title, access string) string {
-		raw, err := json.Marshal(map[string]any{"app": "any-agents", "name": "Any Agents",
-			"wanted": []any{map[string]any{"bundle": bundle, "title": title, "access": access, "create": map[string]any{"name": "Agents"}}}})
-		require.NoError(t, err)
-		return string(raw)
+		return string(mustJSON(t, map[string]any{"app": "any-agents", "name": "Any Agents",
+			"wanted": []any{map[string]any{"bundle": bundle, "title": title, "access": access, "create": map[string]any{"name": "Agents"}}}}))
 	}
 	uses := func(n int) string {
 		var wanted []api.WantedSpace
 		for i := range n {
 			wanted = append(wanted, api.WantedSpace{Bundle: fmt.Sprintf("app:any-agents/%d", i), Title: "x", Access: "read"})
 		}
-		raw, err := json.Marshal(api.KeyRequestCreate{App: "any-agents", Name: "Any Agents", Wanted: wanted})
-		require.NoError(t, err)
-		return string(raw)
+		return string(mustJSON(t, api.KeyRequestCreate{App: "any-agents", Name: "Any Agents", Wanted: wanted}))
 	}
 	named := func(name string) string {
-		raw, err := json.Marshal(map[string]any{"app": "any-agents", "name": name})
-		require.NoError(t, err)
-		return string(raw)
+		return string(mustJSON(t, map[string]any{"app": "any-agents", "name": name}))
 	}
 	for body, code := range map[string]string{
 		`{}`:                                     "request.invalid_field",
@@ -531,11 +518,7 @@ func TestKeyRequest_EndsWithTheAccount(t *testing.T) {
 		_, code = s.collect(t, made.Id, made.Secret)
 		assert.Equal(t, requestGone, code)
 	}
-	rec := s.call(t, http.MethodGet, "/v1/keys/me", "", bearer(got.Key))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body)
-	var me api.KeyMeResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
-	assert.Equal(t, got.Wanted, me.Wanted)
+	assert.Equal(t, got.Wanted, s.wanted(t, bearer(got.Key)))
 
 	require.NoError(t, filepath.WalkDir(s.d.root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {

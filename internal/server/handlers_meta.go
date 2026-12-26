@@ -277,7 +277,7 @@ func (d *deps) bootstrapping() bool {
 // @Router			/health [get]
 func (d *deps) health(c echo.Context) error {
 	public := api.HealthPublic{Status: "ok", Version: version.String(), TokensRequired: d.cfg.Auth.RequireTokens}
-	if d.cfg.Auth.RequireTokens && c.Get(tokenKey) == nil {
+	if d.cfg.Auth.RequireTokens && requestToken(c) == nil {
 		return c.JSON(http.StatusOK, public)
 	}
 	account, login := d.authState()

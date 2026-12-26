@@ -41,6 +41,10 @@ type Config struct {
 	Log     logger.Config `yaml:"log"`
 }
 
+// WebUIEnabled reports whether the server mounts /ui. The harness sends no
+// token, so a server that requires them has no use for it.
+func (c Config) WebUIEnabled() bool { return c.WebUI.Enabled && !c.Auth.RequireTokens }
+
 type Listen struct {
 	Addr string `yaml:"addr"`
 }
@@ -52,10 +56,6 @@ type Listen struct {
 type WebUI struct {
 	Enabled bool `yaml:"enabled"`
 }
-
-// WebUIEnabled reports whether the server mounts /ui. The harness sends no
-// token, so a server that requires them has no use for it.
-func (c Config) WebUIEnabled() bool { return c.WebUI.Enabled && !c.Auth.RequireTokens }
 
 type Auth struct {
 	WalletPath string `yaml:"walletPath"`

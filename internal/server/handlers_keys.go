@@ -52,7 +52,7 @@ func (d *deps) keyList(c echo.Context) error {
 // keyMe handles GET /v1/keys/me.
 //
 //	@Summary		What the token of this call allows
-//	@Description	A key is described as in the list, with `wanted`: what became of each space the tool has asked for (`POST /v1/key-requests`). An app token, and the token of the server itself, answer `fullAccess` alone.
+//	@Description	A key is described as in the list, with `wanted`: for each bundle the tool has asked a space for (`POST /v1/key-requests`), what became of it. An app token, and the token of the server itself, answer `fullAccess` alone.
 //	@Tags			keys
 //	@Produce		json
 //	@Success		200	{object}	api.KeyMeResponse
@@ -189,7 +189,7 @@ var keyLevels = []string{api.KeyAccessRead, api.KeyAccessWrite}
 
 // checkKeyAccess takes the active spaces of the account only. The SDK's list
 // leaves the tech space out.
-func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (error, bool) {
+func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (errResp error, done bool) {
 	if access.FullAccess && (access.AllSpaces != "" || len(access.Spaces) > 0) {
 		return invalidField(c, "fullAccess", "fullAccess stands alone, without allSpaces and spaces")
 	}

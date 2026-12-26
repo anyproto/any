@@ -193,8 +193,8 @@ func (s *tokenServer) callSpace(ctx context.Context, spaceId, call string, heade
 }
 
 // TestKey_ForeignIds: a key that writes one space sends the ids of another,
-// one at a time and all at once, wherever a call takes an id. Nothing of the
-// other space comes back, and nothing changes there.
+// one at a time and all at once, wherever a call takes an id. No reply has the
+// other space's content or an id that was not sent, and nothing changes there.
 func TestKey_ForeignIds(t *testing.T) {
 	s := newTokenServer(t, config.ModeStandalone, true)
 	s.d.cfg.Index.Enabled, s.d.cfg.Index.Embedder = true, "none"
@@ -294,15 +294,18 @@ func TestKey_ForeignIds(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel() // before Close, which waits for the streams
-	watch := func(spaceId string, headers map[string]string) <-chan client.SSEFrame {
+	watch := func(spaceId string, headers map[string]string) (<-chan client.SSEFrame, <-chan error) {
 		body := fillIds(`{"objectId":":objectId","dataset":"chat_messages"}`, other)
-		frames, _ := openStream(ctx, clientOf(srv, headers).StreamQuerySubscribe, spaceId, body)
-		return frames
+		return openStream(ctx, clientOf(srv, headers).StreamQuerySubscribe, spaceId, body)
 	}
-	theirs, ours := watch(other["spaceId"], app), watch(own["spaceId"], key)
+	theirs, theirsDone := watch(other["spaceId"], app)
+	ours, oursDone := watch(own["spaceId"], key)
 	assert.NotEmpty(t, readSnapshot(t, theirs).Records)
 	assert.Empty(t, readSnapshot(t, ours).Records)
 	s.callSpace(ctx, other["spaceId"], fillIds(`POST /objects/:objectId/chat/messages {"text":"late"}`, other), app)
 	assert.Equal(t, "changes", waitFrame(t, theirs, 10*time.Second).Event)
 	assert.Never(t, func() bool { return len(ours) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
+	cancel()
+	<-theirsDone
+	<-oursDone
 }

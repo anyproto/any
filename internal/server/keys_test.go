@@ -244,14 +244,14 @@ func TestKey_Restart(t *testing.T) {
 			}
 		}
 		// A request that still runs holds the closing up.
-		session, running, closed := s.d.keys.Load().session, s.d.enterGate(), make(chan struct{})
+		session, leave, closed := s.d.keys.Load().session, enterStraggler(t, s.d), make(chan struct{})
 		go func() {
 			s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
 			close(closed)
 		}()
 		<-session.Done()
 		notOpen("the account closes")
-		s.d.gate.leave(running)
+		leave()
 		<-closed
 		notOpen("no account is open")
 		assert.Nil(t, s.d.keys.Load())

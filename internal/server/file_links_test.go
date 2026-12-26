@@ -49,22 +49,22 @@ func TestFileLink_Example(t *testing.T) {
 }
 
 // TestFileLink_Content loads a file, its thumbnail and both avatar routes by
-// their links alone, and refuses every wrong signature, whether or not tokens
-// are required.
+// their links alone, whether or not tokens are required. A wrong signature is
+// refused, unless the call has a token that opens the file.
 func TestFileLink_Content(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	base := "/v1/spaces/" + s.space(t, "a space", app)
 	object := s.ok(t, http.MethodPost, base+"/objects", `{"type":"page"}`, app)["objectId"].(string)
 	raw := maps.Clone(app)
 	raw[echo.HeaderContentType] = "image/png"
-	attach := func(query, image string) string {
+	attach := func(query, image string) (id, path string) {
 		t.Helper()
-		id := s.ok(t, http.MethodPost, base+"/objects/"+object+"/files?name=a.png"+query, image, raw)["fileId"].(string)
-		return base + "/files/" + id + "/content"
+		id = s.ok(t, http.MethodPost, base+"/objects/"+object+"/files?name=a.png"+query, image, raw)["fileId"].(string)
+		return id, base + "/files/" + id + "/content"
 	}
 	image, thumb, avatar := string(fakePNG(9000)), string(fakePNG(700)), string(fakePNG(1500))
-	file, other := attach("", image), attach("", thumb)
-	fileId := strings.Split(file, "/")[5]
+	fileId, file := attach("", image)
+	_, other := attach("", thumb)
 	attach("&variant=thumb&variantOf="+fileId, thumb)
 	// Stored, and then not published: there is no network.
 	s.call(t, http.MethodPut, iconPath, avatar, raw)
@@ -164,7 +164,7 @@ func TestFileLink_Routes(t *testing.T) {
 // while that one is open. The path of the avatar is the same in every account.
 func TestFileLink_Account(t *testing.T) {
 	const opens = "account.icon_not_found" // the handler's reply
-	other := newTokenServer(t, config.ModeManaged, false).login(t, `{}`)
+	otherPhrase, _ := otherMnemonic(t)
 	for _, required := range []bool{true, false} {
 		s := newTokenServer(t, config.ModeManaged, required)
 		get := func(sig string) string {
@@ -176,7 +176,7 @@ func TestFileLink_Account(t *testing.T) {
 		assert.Equal(t, opens, get(link))
 
 		s.d.firstSync = func(context.Context, *anysyncsdk.SDK) error { return nil }
-		s.login(t, `{"replace":true,"mnemonic":"`+other.Mnemonic+`"}`)
+		s.login(t, `{"replace":true,"mnemonic":"`+otherPhrase+`"}`)
 		waitOpen(t, s.d)
 		assert.Equal(t, "token.invalid", get(link), "another account")
 		assert.Equal(t, opens, get(s.sig(iconPath)))
