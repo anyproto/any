@@ -356,7 +356,7 @@ func TestToken_Host(t *testing.T) {
 }
 
 // TestToken_HostWhileOptional: a web page that reaches a standalone server
-// under its own domain gets no access that outlives the time without tokens.
+// under its own domain gets no token and no key, which would still work later.
 func TestToken_HostWhileOptional(t *testing.T) {
 	s := newTokenServer(t, config.ModeStandalone, false)
 	s.login(t, `{}`)

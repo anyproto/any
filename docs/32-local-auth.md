@@ -250,7 +250,7 @@ next `PUT`, which refuses it like any other that is not active.
 
 | | |
 |---|---|
-| in its spaces | the objects, types, collections, files, chats, search, history and bundles; reading the members |
+| in its spaces | the objects, types, collections, files, chats, search, history and bundles; the name of the space; reading the members and the sync status |
 | bundles under `app:` | reads all of them; installs, changes and removes those of its own app, `app:<app>/…`. A key without an `app` changes none |
 | `POST /v1/catalog/:usecaseId/setup` | into a space it writes |
 | `GET /v1/spaces` | lists its spaces only |
@@ -330,7 +330,8 @@ You install it yourself in step 5. `title` is for the user to read, also if it
 names a space: nothing in the answer depends on it.
 
 **2. Show the code**, with both ways to answer: "Allow Any Agents in Any,
-code K7P4QX, or run `any key approve K7P4QX`".
+code K7P4QX, or run `any key approve K7P4QX`". The command is for a server the
+user runs themselves; an app that runs its own server asks in its window.
 
 **3. Collect**, every second or two until `expiresAt`. Wait at least 5 s for
 each reply: the server may take two to look into the spaces, and the key is
@@ -357,7 +358,7 @@ lost with a reply that you don't wait for. `GET /v1/keys/me` takes as long.
 |---|---|
 | `403 key_request.denied` | the user said no: stop, and do not ask again by yourself |
 | `404 key_request.not_found` | the request is over: its time is up, it was collected, the account was closed, or the key it was made with was revoked. Also for a wrong secret. Ask again if you have no key |
-| `401 auth.required` | no account is open any more, so the request is over too |
+| `401 auth.required`, `503 auth.login_pending` | the account of the request is not open any more, so the request is over too |
 
 **4. Keep the key** where only the user can read it, and send it as
 `Authorization: Bearer <key>`. The key comes once: a second collect is a
@@ -381,6 +382,8 @@ A space you only read you use as it is, without the bundle.
 - It installs nothing where the bundle is already.
 - `409 bundle.not_ready`: the space has not arrived on this device. Try again
   every few seconds and do not use the space before.
+- `409 space.not_available`: the space cannot be opened on this device now.
+  Tell the user, and try again when they ask or the tool starts again.
 - `403 space.read_only`: the key may write, but the user only reads in this
   space. Use it like one you only read.
 - Leave the root a created one, without `derived`: a derived bundle can never
@@ -601,8 +604,9 @@ off. A server without the field has no tokens.
 
 ## The check
 
-One middleware does all of the above. It runs after routing and ahead of
-the engine gate, and it goes by one table: `routeAccessRules` in
+The `Host` check comes first, ahead of CORS; while tokens are optional, only
+the four routes named there have it. One middleware does the rest. It runs
+after routing and ahead of the engine gate, and it goes by one table: `routeAccessRules` in
 `internal/server/route_access.go` holds a rule for every route, in `/v1`
 and outside it. **A new route needs its rule there**; a test fails without
 one, and the server answers the route like a path that does not exist,

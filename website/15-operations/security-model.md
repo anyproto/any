@@ -32,7 +32,7 @@ It is off by default, and fixed until the server restarts. With it on:
 - every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only three calls answer without one: `GET /v1/health`, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network, and the two with which a tool [asks for a key](#a-tool-asks-for-its-key) and collects it. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
 - the `/ui` debug page is not served;
 - an `<img>` or a `<video>` needs a [signed link](#file-links);
-- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`. The calls that make a token, make or change a key, or answer a request for one refuse it without this setting too.
+- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`. `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id` and `PUT /v1/key-requests/:id` refuse it without this setting too.
 
 On a standalone server, look through `any key list` before you turn it on, and revoke what you don't know: until then any program on the machine can create a key.
 
@@ -89,10 +89,10 @@ any key create "Any Agents" --app any-agents --space "$SPACE=write"
 - In its spaces a tool works with objects, types, files, chats, search and history, and reads the member list. `GET /v1/spaces` shows it those spaces only, without their push keys and your private settings.
 - Another space, a write where the key only reads, member changes, invites, deleting a space, and every route that spans spaces answer `403 token.forbidden`.
 - A space the tool creates joins its key, to read and write.
-- A tool marks its spaces with [bundles](../collaboration/bundles.html) under `app:<its slug>/`. It can't install, change or remove those of another app.
+- A tool marks its spaces with [bundles](../collaboration/bundles.html) under `app:<its slug>/`. The bundle calls refuse it those of another app. In a space it writes it can still delete their root objects, like any other object there.
 - `--app` is the tool's slug. It never changes, and it is the only app the key can register on this device.
 
-`any key list` shows the keys and when each was last used. `any key change <id> <name>` with the same flags replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.
+`any key list` shows the keys and when each was last used. `any key change <id> <name>` with `--space`, `--all-spaces` or `--full-access` replaces the name and all the access. `any key revoke <id>` ends the key: its next call answers `401 token.invalid`, and its open streams end with `closed{reason: "deauthorized"}`.
 
 A key belongs to one account and works while that account is open. While none is, during a restart or before a sign-in, it answers `401 auth.required`: the tool keeps its key and tries again later. `401 token.invalid` means that the key was revoked or that another account is open; after a switch back it works again. So the tool keeps the key, with the account's `id` from `GET /v1/account`, pauses and tells you, and asks for a new one only when you start that. A tool that lost its key gets a second one: revoke the first. `GET /v1/keys/me` tells a tool what its key opens.
 

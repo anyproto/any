@@ -114,7 +114,8 @@ those marked for the use that nobody else is in (`32-local-auth.md` § For the
 app that shows the request). All of that is on stderr, and anything but `y` or `yes` allows
 nothing and exits 1. With `--space` or `--all-spaces` it only asks to
 confirm; with `--yes` it asks nothing and gives what the flags say, which
-without either flag is no space but those the tool creates. `:BUNDLE` says
+without either flag gives a new key no space but those the tool creates, and
+a key that asks for more nothing more. `:BUNDLE` says
 which use of the request the space is for; repeat the flag for a space with
 several. `any key deny <code>` refuses the tool.
 

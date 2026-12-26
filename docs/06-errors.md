@@ -74,7 +74,7 @@ request.not_found                # 404 — no such route
 request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
-request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call makes a token, makes or changes a key, or answers a request for one
+request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id or PUT /v1/key-requests/:id
 
 token.invalid                    # 401 — the token is malformed, unknown or ended, or the signature of a file link is wrong (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
 token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a bundle under "app:" of another app, a route it never opens; a route without an access rule is a 404, not this
