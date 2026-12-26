@@ -560,7 +560,7 @@ func TestKeyRequest_Event(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel() // before Close, which waits for the stream
-	cl := client.New(strings.TrimPrefix(srv.URL, "http://"), 0).WithToken(strings.TrimPrefix(app[echo.HeaderAuthorization], "Bearer "))
+	cl := clientOf(srv, app)
 	frames := make(chan client.SSEFrame, 16)
 	go func() {
 		_ = cl.StreamEvents(ctx, url.Values{"type": {"key_request.*"}}, func(f client.SSEFrame) error { frames <- f; return nil })

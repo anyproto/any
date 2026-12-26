@@ -347,6 +347,11 @@ func TestKey_NotReadable(t *testing.T) {
 	assert.Equal(t, anyenc.TypeString, row.Value().Get("hash").Type())
 }
 
+// clientOf calls srv with the token of these headers.
+func clientOf(srv *httptest.Server, headers map[string]string) *client.Client {
+	return client.New(strings.TrimPrefix(srv.URL, "http://"), 0).WithToken(strings.TrimPrefix(headers[echo.HeaderAuthorization], "Bearer "))
+}
+
 // TestKey_Streams: a revoked or changed key loses its open streams at once,
 // with a reason, and nobody else's end.
 func TestKey_Streams(t *testing.T) {
@@ -360,7 +365,7 @@ func TestKey_Streams(t *testing.T) {
 
 	// open starts one stream of each driver and returns their frames.
 	open := func(headers map[string]string) map[string]chan client.SSEFrame {
-		cl := client.New(strings.TrimPrefix(srv.URL, "http://"), 0).WithToken(strings.TrimPrefix(headers[echo.HeaderAuthorization], "Bearer "))
+		cl := clientOf(srv, headers)
 		out := map[string]chan client.SSEFrame{}
 		for name, stream := range map[string]func(fn func(client.SSEFrame) error) error{
 			"objects": func(fn func(client.SSEFrame) error) error {

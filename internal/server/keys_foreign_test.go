@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/client"
 	"github.com/anyproto/any/internal/config"
 )
 
@@ -290,17 +291,19 @@ func TestKey_ForeignIds(t *testing.T) {
 	}
 
 	// A stream on an object of the other space opens empty and stays empty.
-	watch := func(spaceId string, headers map[string]string) string {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		time.AfterFunc(300*time.Millisecond, func() {
-			s.callSpace(t.Context(), other["spaceId"], fillIds(`POST /objects/:objectId/chat/messages {"text":"a late SECRET"}`, other), app)
-		})
-		return s.callSpace(ctx, spaceId, fillIds(`POST /query/subscribe {"objectId":":objectId","dataset":"chat_messages"}`, other), headers).Body.String()
+	srv := httptest.NewServer(s.e)
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel() // before Close, which waits for the streams
+	watch := func(spaceId string, headers map[string]string) <-chan client.SSEFrame {
+		body := fillIds(`{"objectId":":objectId","dataset":"chat_messages"}`, other)
+		frames, _ := openStream(ctx, clientOf(srv, headers).StreamQuerySubscribe, spaceId, body)
+		return frames
 	}
-	assert.Contains(t, watch(other["spaceId"], app), "event: changes")
-	reply := watch(own["spaceId"], key)
-	assert.Contains(t, reply, "event: snapshot")
-	assert.NotContains(t, reply, "event: changes")
-	assert.NotContains(t, reply, "SECRET")
+	theirs, ours := watch(other["spaceId"], app), watch(own["spaceId"], key)
+	assert.NotEmpty(t, readSnapshot(t, theirs).Records)
+	assert.Empty(t, readSnapshot(t, ours).Records)
+	s.callSpace(ctx, other["spaceId"], fillIds(`POST /objects/:objectId/chat/messages {"text":"late"}`, other), app)
+	assert.Equal(t, "changes", waitFrame(t, theirs, 10*time.Second).Event)
+	assert.Never(t, func() bool { return len(ours) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
 }
