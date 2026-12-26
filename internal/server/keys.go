@@ -143,15 +143,18 @@ func openKeys(ctx context.Context, db anystore.DB, session context.Context, tech
 		return nil, err
 	}
 	defer rows.Close()
+	fa := getFastjsonArena()
+	defer putFastjsonArena(fa)
 	for rows.Next() {
 		doc, err := rows.Doc()
 		if err != nil {
 			return nil, err
 		}
 		var rec keyRecord
-		if err := json.Unmarshal([]byte(doc.Value().String()), &rec); err != nil {
+		if err := json.Unmarshal(doc.Value().FastJson(fa).MarshalTo(nil), &rec); err != nil {
 			return nil, err
 		}
+		fa.Reset()
 		s.admit(rec, nil)
 	}
 	return s, rows.Err()
