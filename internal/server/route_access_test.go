@@ -12,7 +12,6 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
-// routesWhere lists the table's routes that match, sorted.
 func routesWhere(match func(route string, a routeAccess) bool) []string {
 	out := []string{}
 	for route, a := range routeAccessRules {
@@ -32,7 +31,6 @@ func isSpaceRule(a routeAccess) bool {
 	return a.rule == accessSpaceRead || a.rule == accessSpaceWrite
 }
 
-// hasSpaceId reports whether the route's path has the :spaceId parameter.
 func hasSpaceId(route string) bool {
 	return slices.Contains(strings.Split(route, "/"), ":spaceId")
 }

@@ -340,7 +340,7 @@ func (d *deps) streamQuerySubscribeFinish(c echo.Context, sub space.QuerySubscri
 }
 
 // streamSession is the context that ends the streams of this call: the token's
-// session, which is the engine's or under it, or else the engine's.
+// session when it has one, else the engine's.
 func (d *deps) streamSession(c echo.Context) context.Context {
 	if tok := requestToken(c); tok != nil && tok.session != nil {
 		return tok.session
@@ -349,8 +349,8 @@ func (d *deps) streamSession(c echo.Context) context.Context {
 }
 
 // sessionCloseReason is why streamSession ended; "" while it has not. The
-// engine is asked first: its end reaches the call's context, which wakes the
-// stream, maybe before it reaches the key's session.
+// engine is asked first: its end can wake the stream before the key's session
+// has ended.
 func (d *deps) sessionCloseReason(c echo.Context) string {
 	if d.shutdownCtx != nil && d.shutdownCtx.Err() != nil {
 		return d.engineCloseReason()

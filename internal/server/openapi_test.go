@@ -70,8 +70,7 @@ func TestServeOpenAPI(t *testing.T) {
 	}
 }
 
-// TestOpenAPI_RequiredBodies: the bodies of the child removal, the child
-// ownership, the token and the key routes are one schema each, with their required
+// TestOpenAPI_RequiredBodies: each body below is one schema with its required
 // fields, so a JSON Schema validator accepts a valid body and refuses an
 // incomplete one.
 func TestOpenAPI_RequiredBodies(t *testing.T) {

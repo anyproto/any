@@ -3,7 +3,7 @@ package api
 import "time"
 
 // KeyRequestCreate is the body of POST /v1/key-requests. Unknown fields are
-// ignored, so a newer tool can ask an older server.
+// ignored.
 type KeyRequestCreate struct {
 	// App is the slug of the tool, by the rule of KeyCreateRequest.App. To ask
 	// for more spaces for a key, it must be the app of that key.
@@ -11,18 +11,16 @@ type KeyRequestCreate struct {
 	// Name is what the user sees: at most 100 characters, without control
 	// characters and line breaks. Nothing verifies it.
 	Name string `json:"name" validate:"required"`
-	// Wanted is what the tool needs a space for, at most 10. A tool that
-	// needs none leaves it out.
+	// Wanted is what the tool needs a space for, at most 10 entries.
 	Wanted []WantedSpace `json:"wanted,omitempty"`
 }
 
 // WantedSpace is one use the tool has for a space.
 type WantedSpace struct {
 	// Bundle is the id of the bundle that marks a space for this use:
-	// app:<app>/<use>, such as app:any-agents/team. The use is written by the
-	// rule of an app.
+	// app:<app>/<use>, such as app:any-agents/team. The use is a slug too.
 	Bundle string `json:"bundle" validate:"required"`
-	// Title tells the user what the space is for, by the rule of Name.
+	// Title tells the user what the space is for, within the limits of Name.
 	Title  string `json:"title" validate:"required"`
 	Access string `json:"access" enums:"read,write" validate:"required"`
 }
@@ -58,8 +56,7 @@ type SpaceMarks struct {
 	SpaceId string `json:"spaceId"`
 	Name    string `json:"name"`
 	// Shared reports whether somebody else is in the space. It is absent while
-	// the server does not know, as for a space that has not arrived on this
-	// device; Bundles is empty then. A one-to-one space is always shared.
+	// the server does not know. A one-to-one space is always shared.
 	Shared *bool `json:"shared,omitempty"`
 	// Bundles has the marks of all apps, app:<app>/<use>. Any member who can
 	// write in the space may have set them.
@@ -75,7 +72,6 @@ type KeyRequestListResponse struct {
 	Syncing bool `json:"syncing"`
 }
 
-// The two answers to a request.
 const (
 	KeyRequestAllow = "allow"
 	KeyRequestDeny  = "deny"
@@ -130,15 +126,13 @@ type KeyMeResponse struct {
 	Wanted []WantedAnswer `json:"wanted,omitempty"`
 }
 
-// The states of a WantedAnswer.
 const (
 	// WantedApproved: the key has a space for this use.
 	WantedApproved = "approved"
 	// WantedNotApproved: a space of the account is marked for it, and the user
 	// has not given it to the key for this use.
 	WantedNotApproved = "not_approved"
-	// WantedNone: no space of the account is marked for it, so the tool
-	// creates one.
+	// WantedNone: no space of the account is marked for it.
 	WantedNone = "none"
 	// WantedSyncing: none is known, but this device has not seen all spaces
 	// yet; ask GET /v1/keys/me later.

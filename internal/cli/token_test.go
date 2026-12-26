@@ -110,7 +110,7 @@ func TestCLI_StandaloneServerToken(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &made))
 	require.NotEmpty(t, made.Token)
 
-	// A token the user names wins over the file, and is what it is.
+	// A token the user names wins over the file.
 	t.Setenv("ANY_TOKEN", made.Token)
 	_, err = runJSON(t, addr, "devices", "list")
 	require.NoError(t, err)
@@ -316,7 +316,7 @@ func TestCLI_KeyRequests(t *testing.T) {
 		assert.Equal(t, []api.ApprovedSpace{{KeySpace: got.Spaces[0], Shared: new(false)}}, answer.Spaces)
 	}
 
-	// A tool that names no use, then a denied one.
+	// A tool that names no use.
 	made = ask(`{"app":"notes","name":"Notes"}`)
 	shown, err = runTyped(t, addr, "2\nyes\n", "key", "approve", made.Code)
 	require.NoError(t, err, shown)
@@ -427,7 +427,7 @@ func TestKeyPrompt_Marked(t *testing.T) {
 		{SpaceId: "c", Shared: new(true), Bundles: []string{team}},
 		{SpaceId: "d", Shared: new(false), Bundles: []string{private, team, "app:any-agents-2/x"}},
 		{SpaceId: "e", Shared: new(false), Bundles: []string{team}},
-		{SpaceId: "f", Bundles: []string{team}}, // not known yet
+		{SpaceId: "f", Bundles: []string{team}}, // who is in it is not known
 	}}
 	var shown strings.Builder
 	p := &keyPrompt{in: bufio.NewReader(strings.NewReader("\n")), out: &shown, list: list}

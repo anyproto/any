@@ -224,7 +224,7 @@ func TestKey_ForeignIds(t *testing.T) {
 			calls = append(calls, bare)
 		}
 	}
-	// What deletes comes last, and what is inside before what it is in.
+	// Deletes come last, and what is inside before what holds it.
 	deletes := func(call string) bool { return strings.HasPrefix(call, "DELETE ") }
 	last := func(call string) int {
 		if deletes(call) {
@@ -242,7 +242,7 @@ func TestKey_ForeignIds(t *testing.T) {
 			}
 		}
 		// The foreign ids come first: once a call has created something, the
-		// next one like it is not judged by its ids. With a delete the own ids do.
+		// next one like it is not judged by its ids. Deletes go the other way.
 		tries := slices.Collect(slices.Chunk(names, 1))
 		if len(names) > 1 {
 			tries = append(tries, names)

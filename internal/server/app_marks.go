@@ -15,16 +15,14 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// marksTimeout bounds each half of the search for marked spaces: the list of
-// spaces, then the look into them. Only a space that is not on this device yet
-// takes that long; the caller asks again. checkKeyAccess lists with it too.
+// marksTimeout bounds the list of the spaces, and then again the look into
+// them. A space that is not on this device yet would hold up either.
 const marksTimeout = time.Second
 
 // appBundlePrefix starts the ids of the bundles by which apps mark their
 // spaces, app:<slug>/<use>.
 const appBundlePrefix = "app:"
 
-// appBundles is what the ids of one app's bundles start with.
 func appBundles(app string) string { return appBundlePrefix + app + "/" }
 
 // ownsBundle reports whether the key may install, change and remove the
@@ -55,7 +53,7 @@ func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete
 	defer cancel()
 	devices, err := d.sdk.Spaces().ListDevices(listCtx)
 	onlyDevice := err == nil && !slices.ContainsFunc(devices, func(dev space.Device) bool { return dev.PeerId != d.sdk.PeerId() })
-	// Before the list is read: what arrives in between is no proof for it.
+	// Before the list is read: a later sync says nothing about an earlier list.
 	tech, err := d.sdk.Spaces().Get(listCtx, d.sdk.TechSpaceId())
 	complete = err == nil && indexSynced(listCtx, tech, onlyDevice)
 	infos, err := d.sdk.Spaces().List(listCtx)
@@ -124,7 +122,6 @@ func indexSynced(ctx context.Context, sp space.Space, onlyDevice bool) bool {
 	return sp.IndexSeeded(ctx) && (onlyDevice || !sp.SyncStatus().Object(sp.SpaceIndexObjectId()).LastSyncAt.IsZero())
 }
 
-// hasOthers reports whether somebody but the account is in a space.
 func hasOthers(members []space.Member, account string) bool {
 	return slices.ContainsFunc(members, func(m space.Member) bool {
 		return m.Identity != account && (m.Status == space.MemberStatusActive || m.Status == space.MemberStatusRemoving)

@@ -211,10 +211,9 @@ func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddr
 	return AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, 0)
 }
 
-// AnyLibStartWithTokens is AnyLibStartWithMode plus the token
-// requirement: with a non-zero requireTokens only the few public routes
-// answer a call without a token. A managed host gets one from
-// POST /v1/tokens, which takes controlToken.
+// AnyLibStartWithTokens is AnyLibStartWithMode plus the token requirement: with
+// a non-zero requireTokens only the few public routes answer a call without a
+// token. A managed host gets one from POST /v1/tokens, which takes controlToken.
 //
 //export AnyLibStartWithTokens
 func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char, requireTokens C.int32_t) C.AnyLibStartResult {

@@ -220,10 +220,9 @@ type Options struct {
 	// keep them while the app runs: file links are signed with them.
 	// Ignored in standalone.
 	ControlToken string
-	// RequireTokens is auth.requireTokens: only the few public routes
-	// answer a call without a token. A managed host gets its token from
-	// POST /v1/tokens with ControlToken; a standalone one reads the
-	// server's own from DataDir (docs/32-local-auth.md).
+	// RequireTokens is auth.requireTokens: only the few public routes answer a
+	// call without a token. A managed host gets one from POST /v1/tokens, a
+	// standalone one reads the server's own from DataDir (docs/32-local-auth.md).
 	RequireTokens bool
 }
 

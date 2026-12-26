@@ -26,10 +26,9 @@ func hmacSHA256(key []byte, message string) []byte {
 	return mac.Sum(nil)
 }
 
-// fileLinkToken checks the `sig` of a request to a fileLink route; the token
-// it stands for has full access and ends with the request. sent is true also
-// for a wrong one. Without a control token anyone could sign, so a standalone
-// server takes no links.
+// fileLinkToken checks the `sig` of a request to a fileLink route and returns
+// a token for this request alone. sent is true also for a wrong one. Without a
+// control token anyone could sign, so a standalone server takes no links.
 func (d *deps) fileLinkToken(c echo.Context) (tok *apiToken, sent bool) {
 	if d.controlToken == "" || !c.QueryParams().Has("sig") {
 		return nil, false

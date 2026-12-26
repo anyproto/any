@@ -16,7 +16,6 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// apiToken is a token the server accepts.
 type apiToken struct {
 	// owner marks the standalone server's own token (servertoken.go), the
 	// one Bearer token that opens the accessControl routes.
@@ -24,11 +23,9 @@ type apiToken struct {
 	// session is the context the token ends with, its engine's or one under
 	// it; nil for a token that outlives the account.
 	session context.Context
-	// key is set for a key (keys.go).
-	key *apiKey
+	key     *apiKey
 }
 
-// opens reports whether the token admits a call of the route on this space.
 func (t *apiToken) opens(access routeAccess, spaceId string) bool {
 	switch access.rule {
 	case accessControl:
@@ -49,9 +46,9 @@ func (t *apiToken) limits() *apiKey {
 	return t.key
 }
 
-// tokenStore holds the accepted tokens by hash, in memory only. The zero
-// value is ready. A tied token ends with its engine's context, so a teardown
-// neither calls the store nor waits for it.
+// tokenStore holds the app tokens and the server's own by hash, in memory
+// only. A tied token ends with its engine's context, so a teardown neither
+// calls the store nor waits for it.
 type tokenStore struct {
 	mu     sync.RWMutex
 	byHash map[[sha256.Size]byte]*apiToken
@@ -69,7 +66,6 @@ func (s *tokenStore) issue(t *apiToken) string {
 	return text
 }
 
-// find returns the live token with this text, nil when there is none.
 func (s *tokenStore) find(text string) *apiToken {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -110,9 +106,8 @@ func requestToken(c echo.Context) *apiToken {
 func limitedKey(c echo.Context) *apiKey { return requestToken(c).limits() }
 
 // checkToken is the one access check of the server, for /v1 and the routes
-// outside it. It goes by routeAccessRules and refuses before the engine gate.
-// Without a rule it answers 404, as for a path no route takes, and never runs
-// what may be registered there.
+// outside it, ahead of the engine gate. It goes by routeAccessRules: a route
+// without a rule answers 404, as a path no route takes, and never runs.
 func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		access, ruled := routeAccessRules[c.Request().Method+" "+c.Path()]
@@ -125,7 +120,7 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 			tok, sent = d.fileLinkToken(c)
 		}
 		if sent && tok == nil {
-			// It may be a key: its tool tries again on this.
+			// It may be a key, known once its account opens: the tool tries again.
 			if !keys.open() {
 				return writeError(c, http.StatusUnauthorized, "auth.required",
 					"no account is open, so the token cannot be checked", nil)

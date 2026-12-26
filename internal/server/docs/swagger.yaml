@@ -2301,9 +2301,7 @@ components:
             characters and line breaks. Nothing verifies it.
           type: string
         wanted:
-          description: |-
-            Wanted is what the tool needs a space for, at most 10. A tool that
-            needs none leaves it out.
+          description: Wanted is what the tool needs a space for, at most 10 entries.
           items:
             $ref: '#/components/schemas/api.WantedSpace'
           type: array
@@ -3962,8 +3960,7 @@ components:
         shared:
           description: |-
             Shared reports whether somebody else is in the space. It is absent while
-            the server does not know, as for a space that has not arrived on this
-            device; Bundles is empty then. A one-to-one space is always shared.
+            the server does not know. A one-to-one space is always shared.
           type: boolean
         spaceId:
           type: string
@@ -4442,12 +4439,11 @@ components:
         bundle:
           description: |-
             Bundle is the id of the bundle that marks a space for this use:
-            app:<app>/<use>, such as app:any-agents/team. The use is written by the
-            rule of an app.
+            app:<app>/<use>, such as app:any-agents/team. The use is a slug too.
           type: string
         title:
-          description: Title tells the user what the space is for, by the rule of
-            Name.
+          description: Title tells the user what the space is for, within the limits
+            of Name.
           type: string
       required:
       - access

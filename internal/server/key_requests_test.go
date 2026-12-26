@@ -30,7 +30,6 @@ const askBody = `{"app":"any-agents","name":"Any Agents","wanted":[` +
 	`{"bundle":"app:any-agents/team","title":"Shared with your team","access":"write"},` +
 	`{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`
 
-// ask makes a request, with a key or without, and returns the reply.
 func (s *tokenServer) ask(t *testing.T, body string, headers map[string]string) api.KeyRequestCreated {
 	t.Helper()
 	rec := s.call(t, http.MethodPost, "/v1/key-requests", body, headers)
@@ -78,8 +77,7 @@ const (
 )
 
 // TestKeyRequest_OwnerOnly: nobody but the owner lists or answers a request,
-// neither the tool with its secret nor a key or an app token. The very same
-// calls succeed for the owner.
+// neither the tool with its secret nor a key or an app token.
 func TestKeyRequest_OwnerOnly(t *testing.T) {
 	for _, mode := range []string{config.ModeStandalone, config.ModeManaged} {
 		s, app := newKeyServer(t, mode)
@@ -251,7 +249,8 @@ func TestKeyRequest_Collect(t *testing.T) {
 	assert.Equal(t, requestGone, tryCollect(another.Id, made.Secret))
 	assert.Equal(t, http.StatusNotFound, s.answer(t, another.Id, `{"decision":"allow"}`, s.owner).Code, "no change of mind")
 
-	// The time is up. Each call notices it by itself, so each is the first.
+	// The time is up. Each operation checks that itself, so each gets its own
+	// late request.
 	store := s.d.keys.Load()
 	late := func(allow bool) api.KeyRequestCreated {
 		made := s.ask(t, askBody, nil)
@@ -374,7 +373,6 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	assert.NotContains(t, s.waiting(t)[0], "keyId")
 }
 
-// TestKeyRequest_Bodies covers what the two bodies may hold.
 func TestKeyRequest_Bodies(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	own := s.space(t, "own", app)

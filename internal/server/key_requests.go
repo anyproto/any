@@ -27,8 +27,7 @@ var (
 )
 
 // keyRequest is a tool's request for a key, or for more spaces for the key it
-// has. It is in memory only, in the keyStore, and goes with it when the
-// account closes.
+// has. It is in memory only, until the account closes.
 type keyRequest struct {
 	api.KeyRequest
 	secretHash string
@@ -62,7 +61,6 @@ func (s *keyStore) waiting() []api.KeyRequest {
 	return out
 }
 
-// request adds what a tool asks for.
 func (s *keyStore) request(req api.KeyRequest) (api.KeyRequestCreated, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -89,9 +87,8 @@ func (s *keyStore) answerRequest(id string, answer *api.KeyRequestAnswer) error 
 	return nil
 }
 
-// collectRequest gives the tool what the owner allowed, once: the text and
-// the record of a new key, or the record alone of the key that got more
-// spaces. The record is nil while the request waits. A failed save leaves the
+// collectRequest gives the tool what the owner allowed, once. rec is nil while
+// the request waits; text is only there for a new key. A failed save leaves the
 // request to be collected again.
 func (s *keyStore) collectRequest(ctx context.Context, id, secret string) (text string, rec *keyRecord, err error) {
 	s.mu.Lock()

@@ -9,8 +9,7 @@ type TokenRequest struct {
 	TiedToAccount bool `json:"tiedToAccount,omitempty"`
 }
 
-// TokenResponse carries a new token. The server keeps only its hash, so
-// no other reply ever has it.
+// TokenResponse carries a new token. No other reply has it.
 type TokenResponse struct {
 	Token string `json:"token"`
 }

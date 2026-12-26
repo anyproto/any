@@ -206,7 +206,7 @@ func TestAppMarks(t *testing.T) {
 	offered("marked")
 
 	// The key made before opens none of them: it learns that they are there and
-	// not which. One for every space has them, but for what was chosen otherwise.
+	// not which. A key for every space has all but those chosen for another use.
 	assert.Equal(t, [2]string{api.WantedNotApproved, api.WantedNotApproved}, states(t, s.wanted(t, key)))
 	all, _ := s.key(t, `,"app":"any-agents","allSpaces":"read"`)
 	assert.Empty(t, s.wanted(t, all), "it has not asked")
@@ -272,7 +272,7 @@ func TestAppMarks_AnotherDeviceOffline(t *testing.T) {
 	assert.Equal(t, []api.SpaceMarks{carries(team, "Team", teamBundle)}, list.Spaces)
 	assert.True(t, list.Syncing)
 
-	// Without a space the list of them is still not known to be whole.
+	// An empty list of spaces can be incomplete too.
 	s.ok(t, http.MethodDelete, "/v1/spaces/"+team, "", bearer(s.d.tokens.issue(&apiToken{})))
 	assert.Equal(t, [2]string{api.WantedSyncing, api.WantedSyncing}, states(t, s.wanted(t, key)))
 }
@@ -431,7 +431,6 @@ func TestIndexSynced(t *testing.T) {
 	}
 }
 
-// indexSpace is a space with an index in one state.
 type indexSpace struct {
 	space.Space
 	seeded bool
@@ -451,7 +450,6 @@ func (s indexStatus) Object(id string) space.ObjectSyncStatus {
 	return space.ObjectSyncStatus{ObjectId: id, State: space.SyncStateSyncing, LastSyncAt: s.at}
 }
 
-// TestHasOthers: who counts as somebody else in the space.
 func TestHasOthers(t *testing.T) {
 	for status, want := range map[space.MemberStatus]bool{
 		space.MemberStatusActive: true, space.MemberStatusRemoving: true,

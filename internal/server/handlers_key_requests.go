@@ -20,8 +20,7 @@ import (
 const (
 	// maxKeyRequestText is the length of a name and a title, in characters.
 	maxKeyRequestText = 100
-	// maxWantedSpaces is how many uses one request may name.
-	maxWantedSpaces = 10
+	maxWantedSpaces   = 10
 )
 
 func registerKeyRequestRoutes(g *echo.Group, d *deps) {
@@ -110,8 +109,8 @@ func checkKeyRequest(c echo.Context, body *api.KeyRequestCreate) (error, bool) {
 }
 
 // plainText reports whether the text shows as it is: nothing in it moves the
-// cursor, breaks the line or turns the direction. The two joiners are letters'
-// and emoji's own.
+// cursor, breaks the line or turns the direction. The two joiners are fine:
+// some scripts and emoji are written with them.
 func plainText(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= maxKeyRequestText &&
 		!strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsGraphic(r) && r != '\u200c' && r != '\u200d' })
@@ -240,10 +239,9 @@ func keyRequestError(c echo.Context, err error) error {
 	return sdkOpError(c, err, nil)
 }
 
-// keyAnswer tells a tool about its key, with the state of each use it has
-// asked a space for. A space the owner chose for some use serves what it was
-// chosen for; any other serves the uses whose bundle it carries. A space that
-// the key does not open changes the state and is not named.
+// keyAnswer tells a tool about its key and each use it has asked a space for.
+// A space the owner chose serves what it was chosen for, any other the uses it
+// is marked for. A marked one that the key does not open is never named.
 func (d *deps) keyAnswer(ctx context.Context, rec keyRecord) api.KeyMeResponse {
 	out := api.KeyMeResponse{KeyInfo: rec.KeyInfo}
 	if len(rec.Wanted) == 0 {

@@ -141,7 +141,6 @@ func TestKey_EveryRoute(t *testing.T) {
 	}
 }
 
-// TestKey_Routes covers /v1/keys itself.
 func TestKey_Routes(t *testing.T) {
 	s, app := newKeyServer(t, config.ModeManaged)
 	own, other := s.space(t, "own", app), s.space(t, "other", app)

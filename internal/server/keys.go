@@ -30,8 +30,7 @@ const lastUsedInterval = 5 * time.Minute
 
 var errKeyNotFound = errors.New("no such key")
 
-// keyRecord is a key as it is stored: what the API tells about it, the hash
-// of its text, and when it ends, which no route sets.
+// keyRecord is a key as it is stored. No route sets ExpiresAt.
 type keyRecord struct {
 	api.KeyInfo
 	Hash      string     `json:"hash"`
@@ -75,7 +74,6 @@ type apiKey struct {
 	end context.CancelFunc
 }
 
-// record returns the key with its last use.
 func (k *apiKey) record() keyRecord {
 	rec := k.keyRecord
 	rec.LastUsedAt = k.lastUsed.Load()
@@ -131,7 +129,6 @@ type keyStore struct {
 	requests []*keyRequest
 }
 
-// openKeys loads the keys kept in the account's database.
 func openKeys(ctx context.Context, db anystore.DB, session context.Context, techSpaceId string) (*keyStore, error) {
 	coll, err := db.Collection(ctx, keysCollection)
 	if err != nil {
@@ -173,7 +170,6 @@ func (s *keyStore) admit(rec keyRecord, old *apiToken) {
 	s.byHash.Store(rec.Hash, tok)
 }
 
-// save writes a key's row and then admits it.
 func (s *keyStore) save(ctx context.Context, rec keyRecord, old *apiToken) error {
 	raw, err := json.Marshal(rec)
 	if err != nil {
@@ -190,8 +186,8 @@ func (s *keyStore) save(ctx context.Context, rec keyRecord, old *apiToken) error
 	return nil
 }
 
-// open reports whether the account of the keys is open. When it begins to
-// close, all its keys end at once, before the store goes.
+// open reports whether the account of the keys is open; false from the moment
+// it begins to close.
 func (s *keyStore) open() bool { return s != nil && s.session.Err() == nil }
 
 // find returns the live key with this text and notes the use; nil when there
@@ -225,7 +221,6 @@ func (s *keyStore) list() []*apiToken {
 	return out
 }
 
-// byId returns the key with this id, nil when there is none.
 func (s *keyStore) byId(id string) *apiToken {
 	for _, tok := range s.list() {
 		if tok.key.Id == id {
@@ -235,7 +230,6 @@ func (s *keyStore) byId(id string) *apiToken {
 	return nil
 }
 
-// create makes a key and returns its text, which is not kept.
 func (s *keyStore) create(ctx context.Context, name, app string, access api.KeyAccess) (api.KeyCreateResponse, error) {
 	text, rec := newKey(name, app)
 	rec.KeyAccess = access

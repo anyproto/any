@@ -103,8 +103,8 @@ func newKeyApproveCmd() *cobra.Command {
 	return cmd
 }
 
-// findKeyRequest looks a waiting request up by its code, in either case. The
-// list it is from has the spaces to choose from.
+// findKeyRequest finds a waiting request by its code, in upper or lower case.
+// The list it is from has the spaces to choose from.
 func findKeyRequest(ctx context.Context, c *client.Client, code string) (req api.KeyRequest, list *api.KeyRequestListResponse, err error) {
 	list, err = c.KeyRequests(ctx)
 	if err != nil {
@@ -292,7 +292,6 @@ func preselected(bundle string, spaces []api.SpaceMarks) string {
 	return strings.Join(out, " ")
 }
 
-// noSpaces is the answer that gives none.
 const noSpaces = "none"
 
 // pickSpaces reads an answer such as "1 3=read".

@@ -2722,7 +2722,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "wanted": {
-                        "description": "Wanted is what the tool needs a space for, at most 10. A tool that\nneeds none leaves it out.",
+                        "description": "Wanted is what the tool needs a space for, at most 10 entries.",
                         "items": {
                             "$ref": "#/components/schemas/api.WantedSpace"
                         },
@@ -4723,7 +4723,7 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "shared": {
-                        "description": "Shared reports whether somebody else is in the space. It is absent while\nthe server does not know, as for a space that has not arrived on this\ndevice; Bundles is empty then. A one-to-one space is always shared.",
+                        "description": "Shared reports whether somebody else is in the space. It is absent while\nthe server does not know. A one-to-one space is always shared.",
                         "type": "boolean"
                     },
                     "spaceId": {
@@ -5296,11 +5296,11 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "bundle": {
-                        "description": "Bundle is the id of the bundle that marks a space for this use:\napp:\u003capp\u003e/\u003cuse\u003e, such as app:any-agents/team. The use is written by the\nrule of an app.",
+                        "description": "Bundle is the id of the bundle that marks a space for this use:\napp:\u003capp\u003e/\u003cuse\u003e, such as app:any-agents/team. The use is a slug too.",
                         "type": "string"
                     },
                     "title": {
-                        "description": "Title tells the user what the space is for, by the rule of Name.",
+                        "description": "Title tells the user what the space is for, within the limits of Name.",
                         "type": "string"
                     }
                 },

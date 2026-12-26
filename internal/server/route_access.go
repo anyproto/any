@@ -1,6 +1,5 @@
 package server
 
-// accessRule is what a caller must hold to call a route.
 type accessRule uint8
 
 const (
@@ -23,7 +22,6 @@ const (
 	accessControl
 )
 
-// routeAccess is the access rule of one route.
 type routeAccess struct {
 	rule accessRule
 	// fileLink: a signature in the URL opens the route like a token, for an

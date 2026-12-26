@@ -87,7 +87,7 @@ func newKeyChangeCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 	}
 	access := keyAccessFlags(cmd)
-	// Without one the key would lose every space, which is what revoke is for.
+	// Without one the key would lose every space.
 	cmd.MarkFlagsOneRequired("space", "all-spaces", "full-access")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		opens, err := access()

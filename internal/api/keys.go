@@ -56,8 +56,7 @@ type KeyInfo struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
-// KeyCreateResponse carries a new key. The server keeps only its hash, so
-// no other reply ever has the text.
+// KeyCreateResponse carries a new key. No other reply has its text.
 type KeyCreateResponse struct {
 	Key string `json:"key"`
 	KeyInfo

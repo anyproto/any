@@ -249,7 +249,7 @@ func TestToken_EndsWithTheAccount(t *testing.T) {
 
 		tied = s.mint(t, `{"name":"bao","tiedToAccount":true}`)
 		require.Equal(t, http.StatusOK, account(tied))
-		// A login elsewhere, in a new data dir, leaves a second phrase.
+		// The other account is made on another server.
 		other := newTokenServer(t, config.ModeManaged, false).login(t, `{}`)
 		otherPhrase, err := json.Marshal(other.Mnemonic)
 		require.NoError(t, err)

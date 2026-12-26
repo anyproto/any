@@ -236,7 +236,7 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		_ = os.Remove(tokenFile)
 		return fmt.Errorf("listen: %w", err)
 	}
-	// While the address in its name is still this server's.
+	// Before the address is free: its next server writes a file of this name.
 	_ = os.Remove(tokenFile)
 
 	// Tear the engine down first so streaming handlers write their

@@ -168,7 +168,6 @@ func invalidField(c echo.Context, field, message string) (error, bool) {
 	return writeError(c, http.StatusBadRequest, "request.invalid_field", message, map[string]any{"field": field}), true
 }
 
-// checkApp refuses what is no slug, and the slugs of Any's own apps.
 func checkApp(c echo.Context, app string) (error, bool) {
 	if !appSlugRe.MatchString(app) {
 		return invalidField(c, "app", "app must be lowercase letters, digits and \"-\", at most 64 characters")
@@ -179,8 +178,6 @@ func checkApp(c echo.Context, app string) (error, bool) {
 	return nil, false
 }
 
-// checkKeyBody refuses a key without a name, and access that checkKeyAccess
-// refuses.
 func (d *deps) checkKeyBody(c echo.Context, name string, access api.KeyAccess) (error, bool) {
 	if strings.TrimSpace(name) == "" {
 		return writeError(c, http.StatusBadRequest, "request.missing_field", "name required", nil), true
@@ -188,11 +185,10 @@ func (d *deps) checkKeyBody(c echo.Context, name string, access api.KeyAccess) (
 	return d.checkKeyAccess(c, access)
 }
 
-// keyLevels are the values of an access.
 var keyLevels = []string{api.KeyAccessRead, api.KeyAccessWrite}
 
-// checkKeyAccess refuses access that is unclear or names what is no active
-// space of the account. The tech space is not in its list.
+// checkKeyAccess takes the active spaces of the account only. The SDK's list
+// leaves the tech space out.
 func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (error, bool) {
 	if access.FullAccess && (access.AllSpaces != "" || len(access.Spaces) > 0) {
 		return invalidField(c, "fullAccess", "fullAccess stands alone, without allSpaces and spaces")
@@ -200,8 +196,8 @@ func (d *deps) checkKeyAccess(c echo.Context, access api.KeyAccess) (error, bool
 	if access.AllSpaces != "" && !slices.Contains(keyLevels, access.AllSpaces) {
 		return invalidField(c, "allSpaces", `allSpaces must be "read" or "write"`)
 	}
-	// The list waits for each space that is loading. One it no longer waits
-	// for is still in it, with its status.
+	// The list waits for each space that is loading. After the timeout it still
+	// has them, with their status.
 	ctx, cancel := context.WithTimeout(c.Request().Context(), marksTimeout)
 	defer cancel()
 	infos, err := d.sdk.Spaces().List(ctx)

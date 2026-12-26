@@ -7,9 +7,7 @@ import (
 	"github.com/anyproto/any/internal/api"
 )
 
-// mintToken returns a fresh random token (32 bytes, hex): the control token
-// of a managed server that was not handed one by its host, a standalone
-// server's own token, an app token.
+// mintToken returns 32 fresh random bytes, in hex.
 func mintToken() string {
 	var buf [32]byte
 	rand.Read(buf[:]) // never returns an error
