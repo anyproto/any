@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"net"
 	"net/http"
 	"net/netip"
@@ -51,7 +52,7 @@ func (t *apiToken) limits() *apiKey {
 // calls the store nor waits for it.
 type tokenStore struct {
 	mu     sync.RWMutex
-	byHash map[[sha256.Size]byte]*apiToken
+	byHash map[string]*apiToken
 }
 
 // issue mints a token that stands for t. Its text is returned and not kept.
@@ -60,16 +61,16 @@ func (s *tokenStore) issue(t *apiToken) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.byHash == nil {
-		s.byHash = map[[sha256.Size]byte]*apiToken{}
+		s.byHash = map[string]*apiToken{}
 	}
-	s.byHash[sha256.Sum256([]byte(text))] = t
+	s.byHash[hashToken(text)] = t
 	return text
 }
 
-func (s *tokenStore) find(text string) *apiToken {
+func (s *tokenStore) find(hash string) *apiToken {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	t := s.byHash[sha256.Sum256([]byte(text))]
+	t := s.byHash[hash]
 	if t == nil || t.session != nil && t.session.Err() != nil {
 		return nil
 	}
@@ -87,10 +88,18 @@ func (d *deps) bearerToken(req *http.Request, keys *keyStore) (tok *apiToken, se
 	if !strings.EqualFold(scheme, "Bearer") {
 		return nil, true
 	}
-	if tok = d.tokens.find(text); tok != nil {
+	hash := hashToken(text)
+	if tok = d.tokens.find(hash); tok != nil {
 		return tok, true
 	}
-	return keys.find(text), true
+	return keys.find(hash), true
+}
+
+// hashToken is what the server keeps of a token, a key or the secret of a
+// request.
+func hashToken(text string) string {
+	hash := sha256.Sum256([]byte(text))
+	return base64.StdEncoding.EncodeToString(hash[:])
 }
 
 // tokenKey is where checkToken leaves the request's token for the handler;

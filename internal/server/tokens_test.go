@@ -210,7 +210,7 @@ func TestToken_Create(t *testing.T) {
 		assert.Equal(t, http.StatusOK, s.call(t, http.MethodGet, "/v1/auth", "", app).Code)
 	}
 	for hash := range s.d.tokens.byHash {
-		assert.NotContains(t, one[echo.HeaderAuthorization]+two[echo.HeaderAuthorization], fmt.Sprintf("%x", hash))
+		assert.NotContains(t, one[echo.HeaderAuthorization]+two[echo.HeaderAuthorization], hash)
 	}
 }
 

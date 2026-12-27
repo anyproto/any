@@ -3,8 +3,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -57,7 +55,7 @@ func newKey(name, app string) (text string, rec keyRecord) {
 	text = mintToken()
 	return text, keyRecord{
 		KeyInfo: api.KeyInfo{Id: newKeyId(), Name: name, App: app, CreatedAt: keyTime()},
-		Hash:    hashKey(text),
+		Hash:    hashToken(text),
 	}
 }
 
@@ -119,8 +117,10 @@ type keyStore struct {
 	coll        anystore.Collection
 	session     context.Context // the engine's
 	techSpaceId string
-	// byHash is the copy: keyRecord.Hash → *apiToken.
-	byHash sync.Map
+	// byHash is the copy, by keyRecord.Hash. It has its own lock: a call that
+	// looks up its key does not wait for the row of another.
+	byHashMu sync.RWMutex
+	byHash   map[string]*apiToken
 	// mu lets one change at a time write its row and then the copy. It
 	// guards requests too.
 	mu sync.Mutex
@@ -134,7 +134,7 @@ func openKeys(ctx context.Context, db anystore.DB, session context.Context, tech
 	if err != nil {
 		return nil, err
 	}
-	s := &keyStore{coll: coll, session: session, techSpaceId: techSpaceId}
+	s := &keyStore{coll: coll, session: session, techSpaceId: techSpaceId, byHash: map[string]*apiToken{}}
 	rows, err := coll.Find(nil).Iter(ctx)
 	if err != nil {
 		return nil, err
@@ -167,7 +167,9 @@ func (s *keyStore) admit(rec keyRecord, old *apiToken) {
 	} else {
 		tok.session, tok.key.end = context.WithCancel(s.session)
 	}
-	s.byHash.Store(rec.Hash, tok)
+	s.byHashMu.Lock()
+	defer s.byHashMu.Unlock()
+	s.byHash[rec.Hash] = tok
 }
 
 func (s *keyStore) save(ctx context.Context, rec keyRecord, old *apiToken) error {
@@ -190,17 +192,19 @@ func (s *keyStore) save(ctx context.Context, rec keyRecord, old *apiToken) error
 // it begins to close.
 func (s *keyStore) open() bool { return s != nil && s.session.Err() == nil }
 
-// find returns the live key with this text and notes the use; nil when there
+// find returns the live key with this hash and notes the use; nil when there
 // is none, as in the nil store of a server without an open account.
-func (s *keyStore) find(text string) *apiToken {
+func (s *keyStore) find(hash string) *apiToken {
 	if s == nil {
 		return nil
 	}
-	v, ok := s.byHash.Load(hashKey(text))
-	if !ok {
+	s.byHashMu.RLock()
+	tok := s.byHash[hash]
+	s.byHashMu.RUnlock()
+	if tok == nil {
 		return nil
 	}
-	tok, now := v.(*apiToken), keyTime()
+	now := keyTime()
 	if end := tok.key.ExpiresAt; tok.session.Err() != nil || end != nil && !now.Before(*end) {
 		return nil
 	}
@@ -210,15 +214,11 @@ func (s *keyStore) find(text string) *apiToken {
 
 // list returns the keys, oldest first.
 func (s *keyStore) list() []*apiToken {
-	var out []*apiToken
-	s.byHash.Range(func(_, tok any) bool {
-		out = append(out, tok.(*apiToken))
-		return true
-	})
-	slices.SortFunc(out, func(a, b *apiToken) int {
+	s.byHashMu.RLock()
+	defer s.byHashMu.RUnlock()
+	return slices.SortedFunc(maps.Values(s.byHash), func(a, b *apiToken) int {
 		return cmp.Or(a.key.CreatedAt.Compare(b.key.CreatedAt), cmp.Compare(a.key.Id, b.key.Id))
 	})
-	return out
 }
 
 func (s *keyStore) byId(id string) *apiToken {
@@ -289,7 +289,9 @@ func (s *keyStore) revoke(ctx context.Context, id string) error {
 	if err := s.coll.DeleteId(ctx, id); err != nil {
 		return err
 	}
-	s.byHash.Delete(old.key.Hash)
+	s.byHashMu.Lock()
+	delete(s.byHash, old.key.Hash)
+	s.byHashMu.Unlock()
 	old.key.end()
 	s.requests = slices.DeleteFunc(s.requests, func(r *keyRequest) bool { return r.KeyId == id })
 	return nil
@@ -324,11 +326,6 @@ func (s *keyStore) keepLastUsed(ctx context.Context) {
 			return
 		}
 	}
-}
-
-func hashKey(text string) string {
-	hash := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(hash[:])
 }
 
 func keyTime() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }

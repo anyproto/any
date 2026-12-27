@@ -68,7 +68,7 @@ func (s *keyStore) request(req api.KeyRequest) (api.KeyRequestCreated, error) {
 	secret := mintToken()
 	req.Id, req.Code, req.CreatedAt = newKeyId(), rand.Text()[:6], keyTime()
 	req.ExpiresAt = req.CreatedAt.Add(keyRequestTTL)
-	s.requests = append(s.requests, &keyRequest{KeyRequest: req, secretHash: hashKey(secret)})
+	s.requests = append(s.requests, &keyRequest{KeyRequest: req, secretHash: hashToken(secret)})
 	return api.KeyRequestCreated{Id: req.Id, Secret: secret, Code: req.Code, ExpiresAt: req.ExpiresAt}, nil
 }
 
@@ -91,7 +91,7 @@ func (s *keyStore) answerRequest(id string, answer *api.KeyRequestAnswer) error 
 func (s *keyStore) collectRequest(ctx context.Context, id, secret string) (text string, rec *keyRecord, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	hash := hashKey(secret)
+	hash := hashToken(secret)
 	i := slices.IndexFunc(s.liveRequestsLocked(), func(r *keyRequest) bool { return r.Id == id && r.secretHash == hash })
 	if i < 0 {
 		return "", nil, errKeyRequestNotFound
