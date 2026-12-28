@@ -173,7 +173,7 @@ Panics are converted to `500 internal` with a generic message.
 | `dataset.module_unknown` | 400 | the dataset names a module the server does not compile in |
 | `dataset.module_owned` | 409 | fields or an index declared on a module-served dataset |
 | `dataset.module_reserved` | 400 | a part, dataset or bundle draft names a module reserved to the server's own installs (no shipped module is) |
-| `dataset.decl_invalid` | 400 | malformed part, dataset or index declaration — including `shared` on a module dataset, a ninth index, and removing a field a declared index names |
+| `dataset.decl_invalid` | 400 | malformed part, dataset or index declaration — including a non-dynamic `records` dataset without fields, `shared` on a module dataset, a ninth index, and removing the last field of a non-dynamic dataset or a field a declared index names |
 | `dataset.immutable` | 400 | PATCH of a pinned part, definition or field path (`details.path`) |
 | `upsert.requires_user_ids` | 400 | dataset not declared `idRule: user` |
 | `upsert.immutable_field` / `upsert.not_author` / `upsert.record_deleted` / `upsert.rejected` | 200 | per-record codes inside `rejections[]` — never HTTP errors |
