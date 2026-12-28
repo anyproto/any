@@ -57,6 +57,7 @@ func (s *Store) SetPassedOver(ctx context.Context, spaceId string, add, drop []s
 	defer tx.Rollback() //nolint:errcheck — no-op after Commit
 	a := &anyenc.Arena{}
 	for _, objectId := range add {
+		a.Reset()
 		doc := a.NewObject()
 		doc.Set("id", a.NewString(spaceId+":"+objectId))
 		if err := coll.UpsertOne(tx.Context(), doc); err != nil {
