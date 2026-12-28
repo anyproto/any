@@ -36,6 +36,61 @@ func waitListedStatus(t *testing.T, p *peer, spaceId, status string) {
 	}), "%s: space %s never listed as %s", p.name, spaceId, status)
 }
 
+// TestE2E_MultipeerKeylessMember: a member whose permission the owner
+// takes away keeps the space. A type written after the next change of
+// the read key reaches the member's server and answers 409
+// object.no_read_key there; once the owner gives the permission back it
+// is read.
+func TestE2E_MultipeerKeylessMember(t *testing.T) {
+	if _, err := os.Stat(stagingFixture); err != nil {
+		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
+	}
+	if testing.Short() {
+		t.Skip("multipeer test takes ~1min; rerun without -short")
+	}
+	bin := buildBinary(t)
+	owner := startPeer(t, bin, "owner")
+	defer owner.stop(t)
+	member := startPeer(t, bin, "member")
+	defer member.stop(t)
+
+	var sp api.SpaceInfo
+	mustJSON(t, http.MethodPost, owner.base+"/v1/spaces", `{"name":"keyless"}`, http.StatusCreated, &sp)
+	before := createType(t, owner.base, sp.Id, "Before")
+	addToSpace(t, owner, sp.Id, api.SpacePermissionWriter, member)
+	acceptAdd(t, member, sp.Id)
+	waitNote(t, member, sp.Id, before, "Before")
+
+	// Revoking a guest key changes the read key; an account without a
+	// permission gets no copy of the new one.
+	demote, err := json.Marshal(api.ACLChangePermissionsRequest{Changes: []api.ACLPermissionChange{
+		{Identity: accountId(t, member.base), Permission: api.SpacePermissionNone},
+	}})
+	require.NoError(t, err)
+	acl := owner.base + "/v1/spaces/" + sp.Id
+	mustStatus(t, http.MethodPost, acl+"/acl/permissions", string(demote), http.StatusNoContent)
+	mustStatus(t, http.MethodPost, acl+"/guest-key", "", http.StatusCreated)
+	mustStatus(t, http.MethodDelete, acl+"/guest-key", "", http.StatusNoContent)
+	hidden := createType(t, owner.base, sp.Id, "Quokka")
+
+	history := "/v1/spaces/" + sp.Id + "/objects/" + hidden + "/history"
+	require.True(t, pollUntil(2*time.Minute, func() bool {
+		resp, raw := doRequest(t, http.MethodGet, member.base+history, "")
+		var env api.ErrorEnvelope
+		return resp.StatusCode == http.StatusConflict && json.Unmarshal(raw, &env) == nil &&
+			env.Error.Code == "object.no_read_key"
+	}), "the member's server never met the type without its key")
+	assert.False(t, readsNote(t, member, sp.Id, hidden, "Quokka"))
+	assert.True(t, readsNote(t, member, sp.Id, before, "Before"), "what was read before stays readable")
+	si, ok := listedSpace(t, member, sp.Id)
+	require.True(t, ok)
+	assert.Equal(t, api.SpaceStatusActive, si.Status, "the member keeps the space")
+
+	addToSpace(t, owner, sp.Id, api.SpacePermissionWriter, member)
+	waitNote(t, member, sp.Id, hidden, "Quokka")
+	assert.Zero(t, strings.Count(member.srv.output(), "advance failed, retrying"), "the indexer retries nothing")
+}
+
 // TestE2E_MultipeerRemovedMember: an account removed before it accepts
 // its invite gets no space, and its server does not keep trying to read
 // one. A member that is removed loses the space, and added again reads

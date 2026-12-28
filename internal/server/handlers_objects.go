@@ -236,6 +236,9 @@ func (d *deps) objectDelete(c echo.Context) error {
 		if errors.Is(err, space.ErrObjectDeleted) {
 			return writeError(c, http.StatusGone, codeObjectDeleted, "object is deleted", details)
 		}
+		if errors.Is(err, space.ErrNoReadKey) {
+			return writeError(c, http.StatusConflict, codeObjectNoReadKey, noReadKeyMessage, details)
+		}
 		// Last, not through sdkOpError: an unknown id is a head-storage
 		// lookup miss with no SDK sentinel — sdkOpError would answer
 		// 500 for the most common caller mistake.

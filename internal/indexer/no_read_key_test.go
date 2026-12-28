@@ -3,6 +3,8 @@ package indexer
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/anyproto/any-store/v2/anyenc"
@@ -36,10 +38,12 @@ func (s keyedSpace) Id() string                    { return "sp1" }
 func (s keyedSpace) Changes() space.ChangeIndexAPI { return s.ch }
 func (s keyedSpace) QueryObjects() space.Query     { return rowlessQuery{} }
 
-// keyedChunker yields one note per object and fails with a missing read
-// key for the objects in locked.
+// keyedChunker yields one note per object, stamped with the apply seq
+// in stamps, and fails with a missing read key for the objects in
+// locked.
 type keyedChunker struct {
 	locked map[string]bool
+	stamps map[string]uint64
 	reads  map[string]int
 }
 
@@ -51,16 +55,24 @@ func (c *keyedChunker) ChunksSince(_ context.Context, _ space.Space, objectId st
 	if c.locked[objectId] {
 		return fmt.Errorf("load %s: %w", objectId, space.ErrNoReadKey)
 	}
-	return yield(entry("basic", objectId, "notes", "r1", "note of "+objectId, since+1))
+	if c.stamps[objectId] <= since {
+		return nil
+	}
+	return yield(entry("basic", objectId, "notes", "r1", "note of "+objectId, c.stamps[objectId]))
 }
 
 // An object whose read key is missing does not hold the advance back:
-// the rest of its page is indexed, the cursor passes it, and it is
-// indexed once the feed names it again and it can be read.
+// the rest of its page is indexed and the cursor passes it. Once the
+// feed names it again and it can be read, the records the cursor passed
+// are indexed too, also after a restart.
 func TestAdvance_PassesOverAnObjectWithoutItsReadKey(t *testing.T) {
 	ctx := context.Background()
 	st := mustStore(t, 0)
-	chunker := &keyedChunker{locked: map[string]bool{"locked": true}, reads: map[string]int{}}
+	chunker := &keyedChunker{
+		locked: map[string]bool{"locked": true},
+		stamps: map[string]uint64{"a": 1, "locked": 2, "b": 3},
+		reads:  map[string]int{},
+	}
 	feed := &fakeChanges{changes: []space.ObjectChange{
 		{ObjectId: "a", ApplySeq: 1},
 		{ObjectId: "locked", ApplySeq: 2},
@@ -73,11 +85,7 @@ func TestAdvance_PassesOverAnObjectWithoutItsReadKey(t *testing.T) {
 			docId("a", "notes", "r1"), docId("locked", "notes", "r1"), docId("b", "notes", "r1"),
 		})
 		require.NoError(t, err)
-		ids := make([]string, 0, len(docs))
-		for id := range docs {
-			ids = append(ids, id)
-		}
-		return ids
+		return slices.Collect(maps.Keys(docs))
 	}
 
 	require.NoError(t, w.advance(ctx))
@@ -89,9 +97,13 @@ func TestAdvance_PassesOverAnObjectWithoutItsReadKey(t *testing.T) {
 	require.NoError(t, w.advance(ctx))
 	assert.Equal(t, 1, chunker.reads["locked"], "nothing reads the object again before the feed names it")
 
+	// The feed names the object with a seq none of its records carries.
+	w = &spaceWorker{ix: ix, sp: keyedSpace{ch: feed}}
 	chunker.locked["locked"] = false
 	feed.changes = append(feed.changes, space.ObjectChange{ObjectId: "locked", ApplySeq: 4})
 	require.NoError(t, w.advance(ctx))
 	assert.Len(t, indexed(), 3)
-	assert.Empty(t, w.noKey)
+	passed, err := st.PassedOver(ctx, "sp1")
+	require.NoError(t, err)
+	assert.Empty(t, passed)
 }
