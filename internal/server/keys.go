@@ -28,11 +28,10 @@ const lastUsedInterval = 5 * time.Minute
 
 var errKeyNotFound = errors.New("no such key")
 
-// keyRecord is a key as it is stored. No route sets ExpiresAt.
+// keyRecord is a key as it is stored.
 type keyRecord struct {
 	api.KeyInfo
-	Hash      string     `json:"hash"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Hash string `json:"hash"`
 	// Wanted has each bundle the tool asked a space for, and the ids of the
 	// spaces the owner chose for it (key_requests.go).
 	Wanted map[string][]string `json:"wanted,omitempty"`
@@ -201,14 +200,10 @@ func (s *keyStore) find(hash string) *apiToken {
 	s.byHashMu.RLock()
 	tok := s.byHash[hash]
 	s.byHashMu.RUnlock()
-	if tok == nil {
+	if tok == nil || tok.session.Err() != nil {
 		return nil
 	}
-	now := keyTime()
-	if end := tok.key.ExpiresAt; tok.session.Err() != nil || end != nil && !now.Before(*end) {
-		return nil
-	}
-	tok.key.lastUsed.Store(&now)
+	tok.key.lastUsed.Store(new(keyTime()))
 	return tok
 }
 

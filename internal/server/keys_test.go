@@ -237,30 +237,27 @@ func TestKey_Restart(t *testing.T) {
 	require.NotNil(t, me["lastUsedAt"])
 	before := s.ok(t, http.MethodGet, "/v1/keys", "", s.owner)
 
-	restart := func() {
-		notOpen := func(when string) {
-			for _, headers := range []map[string]string{key, revoked} {
-				assert.Equal(t, unchecked, refusal(s.call(t, http.MethodGet, "/v1/keys/me", "", headers)), when)
-			}
+	notOpen := func(when string) {
+		for _, headers := range []map[string]string{key, revoked} {
+			assert.Equal(t, unchecked, refusal(s.call(t, http.MethodGet, "/v1/keys/me", "", headers)), when)
 		}
-		// A request that still runs holds the closing up.
-		session, leave, closed := s.d.keys.Load().session, enterStraggler(t, s.d), make(chan struct{})
-		go func() {
-			s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
-			close(closed)
-		}()
-		<-session.Done()
-		notOpen("the account closes")
-		leave()
-		<-closed
-		notOpen("no account is open")
-		assert.Nil(t, s.d.keys.Load())
-		identity, err := ResolveIdentity(s.d.cfg, s.d.root)
-		require.NoError(t, err)
-		_, err = s.d.bootAccount(identity, fileCredential(s.d.cfg, identity.WalletPath, walletSeed{}))
-		require.NoError(t, err)
 	}
-	restart()
+	// A request that still runs holds the closing up.
+	session, leave, closed := s.d.keys.Load().session, enterStraggler(t, s.d), make(chan struct{})
+	go func() {
+		s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		close(closed)
+	}()
+	<-session.Done()
+	notOpen("the account closes")
+	leave()
+	<-closed
+	notOpen("no account is open")
+	assert.Nil(t, s.d.keys.Load())
+	identity, err := ResolveIdentity(s.d.cfg, s.d.root)
+	require.NoError(t, err)
+	_, err = s.d.bootAccount(identity, fileCredential(s.d.cfg, identity.WalletPath, walletSeed{}))
+	require.NoError(t, err)
 	after := s.ok(t, http.MethodGet, "/v1/keys", "", s.owner)
 	assert.Equal(t, before, after)
 	assert.Len(t, after["keys"], 3)
@@ -271,19 +268,6 @@ func TestKey_Restart(t *testing.T) {
 	}
 	assert.Equal(t, invalid, refusal(s.call(t, http.MethodGet, "/v1/spaces/"+own, "", revoked)))
 	assert.Equal(t, http.StatusOK, s.call(t, http.MethodGet, "/v1/devices", "", unused).Code)
-
-	// The end of a key is checked, though no route sets one.
-	tok := s.d.keys.Load().byId(id)
-	endIn := func(d time.Duration) string {
-		rec, at := tok.key.record(), time.Now().Add(d)
-		rec.ExpiresAt = &at
-		require.NoError(t, s.d.keys.Load().save(t.Context(), rec, tok))
-		return refusal(s.call(t, http.MethodGet, "/v1/keys/me", "", key))
-	}
-	assert.Empty(t, endIn(time.Hour))
-	assert.Equal(t, invalid, endIn(-time.Second))
-	restart()
-	assert.Equal(t, invalid, refusal(s.call(t, http.MethodGet, "/v1/keys/me", "", key)), "the end is kept")
 
 	// The text of a key is nowhere on disk. Windows locks the files of an open database.
 	s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
