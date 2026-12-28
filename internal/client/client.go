@@ -18,6 +18,8 @@ type Client struct {
 	// controlToken, when set, rides every request as the managed-mode
 	// control header. A standalone server ignores it.
 	controlToken string
+	// token, when set, rides every request as its Bearer token.
+	token string
 }
 
 func New(addr string, timeout time.Duration) *Client {
@@ -40,9 +42,16 @@ func (c *Client) WithControlToken(token string) *Client {
 	return c
 }
 
+// WithToken attaches a Bearer token to every request the client makes.
+// Returns the client for chaining.
+func (c *Client) WithToken(token string) *Client {
+	c.token = token
+	return c
+}
+
 // newRequest builds a request against the server, stamping the
-// control token when one is configured. Every request path goes
-// through here so the header can never be forgotten on a new one.
+// tokens that are configured. Every request path goes
+// through here so the headers can never be forgotten on a new one.
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
@@ -50,6 +59,9 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 	}
 	if c.controlToken != "" {
 		req.Header.Set(api.ControlTokenHeader, c.controlToken)
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	return req, nil
 }

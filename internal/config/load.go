@@ -114,6 +114,15 @@ func applyEnv(cfg *Config) error {
 	if v := os.Getenv("ANY_WALLET_PATH"); v != "" {
 		cfg.Auth.WalletPath = v
 	}
+	// Reports a value it cannot parse: a typo must not leave the server
+	// open to a caller without a token.
+	if v := os.Getenv("ANY_AUTH_REQUIRE_TOKENS"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("ANY_AUTH_REQUIRE_TOKENS=%q is not a boolean", v)
+		}
+		cfg.Auth.RequireTokens = b
+	}
 	if v := os.Getenv("ANY_NETWORK_NODECONF_PATH"); v != "" {
 		cfg.Network.NodeconfPath = v
 	}

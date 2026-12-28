@@ -130,16 +130,22 @@ delete) handlers — returns the same shape, `api.ModifyResult`:
 
 - `versionId` is the **change's** VersionId. Clients running the
   subscribe-then-query-then-apply recipe stamp `_ver.<op.path> =
-  versionId` on the touched paths to pre-seed dedup against the matching
-  live event, and use it to order their own writes against remote ones.
-  (Distinct from `_ver.id`, the per-record creation marker — a stable
-  id, not a per-edit version.)
+  versionId` on the accepted paths to pre-seed dedup against the
+  matching live event, and use it to order their own writes against
+  remote ones. (Distinct from `_ver.id`, the per-record creation
+  marker — a stable id, not a per-edit version.)
+- `changeId` is the change's CID; empty on local-scope writes and when
+  no change was written.
 - `recordIds` mirrors the input record order. On creates it carries the
   server-derived id (`recordIds[0]`); on edit / delete / react it echoes
   the target id.
-- `rejections` is omitted unless a handler dropped an op (partial
-  success). The bespoke chat/editor handlers answer a rejected op with
-  an error response instead, so it never appears there.
+- `rejections` is omitted unless a handler dropped an op or record. A
+  record refused because it does not exist here (a strict modify of an
+  absent id, or an author-gated delete of one) is left out of the
+  change, and when no record of the batch remains, no change is written
+  (`versionId` and `changeId` are `""`; never stamp `_ver` with an empty
+  `versionId`). The bespoke chat/editor handlers answer a rejected op
+  with an error response instead, so it never appears there.
 
 Writes never return the record body — read it back through `/query` (or
 live via `/query/subscribe`). One write shape across the whole API.
@@ -191,6 +197,16 @@ operands. Responses always carry full ids.
 |--------|--------------------|----------------------------------------------------------------|
 | GET    | `/v1/health`       | server health, version, account id                             |
 | POST   | `/v1/shutdown`     | graceful shutdown — managed servers only, control-token gated  |
+| POST   | `/v1/tokens`       | create a full-access app token — the server's owner only       |
+| GET    | `/v1/keys`         | list the account's keys — the owner only                       |
+| POST   | `/v1/keys`         | create a key for an outside tool — the owner only              |
+| PUT    | `/v1/keys/:id`     | replace a key's name and access — the owner only               |
+| DELETE | `/v1/keys/:id`     | revoke a key — the owner only                                  |
+| GET    | `/v1/keys/me`      | what the token of this call opens                              |
+| POST   | `/v1/key-requests` | an outside tool asks for a key — needs no token                |
+| POST   | `/v1/key-requests/:id/collect` | the tool collects the answer, and its key — needs the request's secret |
+| GET    | `/v1/key-requests` | list the requests that wait for an answer — the owner only     |
+| PUT    | `/v1/key-requests/:id` | allow or deny a request — the owner only                   |
 | GET    | `/v1/openapi.json` | the API's OpenAPI 3.1 spec                                     |
 
 `POST /v1/shutdown` belongs to the server's owner (`02-server.md`
@@ -199,6 +215,10 @@ header (`403 control.forbidden` without), a standalone server answers
 `403 shutdown.not_managed` — it is the user's, stopped with `any stop`
 or a signal. Outside the auth guard, so an unauthorized managed server
 is still stoppable.
+
+The bodies, replies and errors of `/v1/tokens`, `/v1/keys` and
+`/v1/key-requests`: `32-local-auth.md` § App tokens, § Keys and § Asking for a
+key.
 
 `/v1/openapi.json` serves the **OpenAPI 3.1** document generated from
 the handler annotations and the `internal/api` request structs — the
@@ -211,11 +231,13 @@ which endpoints are strict, declared at discovery time. Not available
 in the mobile build (404).
 
 `GET /v1/health` → `{status, version, startedAt, account, login?,
-bootstrapping, crdtVersion?}`. It works on an unauthorized server too —
-`account` is then `""`. `login` is present while a login waits for the
+bootstrapping, crdtVersion?, tokensRequired}`. It works on an
+unauthorized server too — `account` is then `""`. With tokens required, a
+call without a token gets `{status, version, tokensRequired}` only
+(`32-local-auth.md`). `login` is present while a login waits for the
 account's first sync (§ Auth); `account` stays `""` until it ends.
 
-`networkId` (string, always present): the any-sync network this server
+`networkId` (string, in every full reply): the any-sync network this server
 joins — the `networkId` of the nodeconf it resolved at startup, the
 same before and after `POST /v1/auth`. The server returns only the id;
 clients map well-known ids to names and show any other id shortened.
@@ -253,8 +275,8 @@ and a client shows "upgrade required" off this field. See
 A server started without a resolvable account (fresh data dir, several
 accounts and no selector, or **any managed server** — see `02-server.md`
 § Startup) is **unauthorized**: every `/v1` route except `/v1/health`,
-`/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` returns
-`401 auth.required`. `POST /v1/auth` boots the account in place; no
+`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and
+`/v1/local-discovery` returns `401 auth.required`. `POST /v1/auth` boots the account in place; no
 restart.
 
 **Creating an account and logging in to one are different paths.**
@@ -297,8 +319,9 @@ syncs it, an access code is redeemed via `POST /v1/account/access-code`
 § Modes) every `POST` and `DELETE /v1/auth` requires the
 `X-Any-Control-Token` header — `403 control.forbidden` without it —
 so no other local process can log the server into an account or sign
-it out. A standalone server needs no token and refuses the operations
-a managed one allows.
+it out. A standalone server takes its own token for them, or none while
+tokens are optional (`32-local-auth.md`), and refuses `DELETE /v1/auth`
+and an account switch to everyone.
 
 ```json
 // GET /v1/auth
@@ -510,7 +533,8 @@ full).
 | POST   | `/v1/account/deletion`       | `Account.RequestDeletion` — delete the account from the network |
 | DELETE | `/v1/account/deletion`       | `Account.RevertDeletion` — cancel a pending deletion |
 
-`GET /v1/account` → `{id, techSpaceId, metadata?, deletion?}`. `metadata`
+`GET /v1/account` → `{id, techSpaceId, metadata?, deletion?}`, for a key
+without full access `{id, metadata?}`. `metadata`
 (`{name?, description?, iconCid?}`) is the locally stored profile,
 omitted when none was written. `techSpaceId` is the account's tech
 space, the `:spaceId` for account-level bundles (§ Bundles → Tech-space
@@ -576,7 +600,8 @@ Avatar responses — own and a contact's — carry the type the bytes
 themselves declare (a non-image serves as `application/octet-stream`),
 `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that
 forbids every load: the bytes were chosen by another account and must
-never run as a document on the API origin.
+never run as a document on the API origin. Both `GET` routes take a file
+link, `?sig=`, instead of a token (`docs/32-local-auth.md` § File links).
 
 **Access codes.** `POST /v1/account/access-code {"code": "K7QX-4MDP-…"}`
 signs `{purpose, ownerAnyId, code, ts}` with the account key and posts it to
@@ -2078,6 +2103,11 @@ catalog (§ Catalog, `docs/28-well-known-bundles.md`), so a client
 ensure with such an id is `409 bundle.reserved`, before any wait.
 Reads, resolve and children on a `system:` id work like on any other.
 
+**Ids under `app:` mark a space for an app**, as `app:<slug>/<use>`. A
+limited key installs, resolves, uninstalls and makes children of those of its
+own app only, else `403 token.forbidden`. How a tool uses its marks:
+`32-local-auth.md` § Asking for a key.
+
 ```
 POST   /v1/spaces/:spaceId/bundles                        → 200 {bundle, installed}
 GET    /v1/spaces/:spaceId/bundles                        → 200 {bundles: [Bundle], synced}
@@ -3394,10 +3424,10 @@ the dataset's rules refuse (an id outside the pattern or over the
 length, a required field missing from a create, a write-once field, a
 value below the declared shape) fails the call with
 `400 dataset.validation`, and nothing is written. `rejections` in a
-`200` carries what only apply decides per record: a tombstoned id, a
+`200` carries per-record and per-op refusals: a tombstoned id, a
 strict update of an absent id, an author-only field written by another
-author. Screening a batch record by record is `/upsert`'s job
-(§ Upsert records).
+author (§ Write responses). Screening a batch record by record is
+`/upsert`'s job (§ Upsert records).
 
 The body takes an optional **`scope`** selecting the write route:
 `"synced"` (default — the object's own DAG change, synced to every
@@ -3550,7 +3580,9 @@ data: {"reason": "overflow"}
   - `server_shutdown` — server got a signal or `POST /v1/shutdown`.
   - `deauthorized` — the account was torn down in place
     (`DELETE /v1/auth`, or a `replace` switch) while the server stays
-    up; re-read `GET /v1/auth` before resubscribing.
+    up; re-read `GET /v1/auth` before resubscribing. Also the end of a
+    stream whose key was revoked or changed: `GET /v1/keys/me` tells
+    which (`32-local-auth.md` § Keys).
   - `sdk_closed` — the SDK released the subscription channel (space
     or SDK closed).
   - `overflow` — the per-subscriber mailbox filled before the consumer
@@ -4181,7 +4213,8 @@ collection}` (or inline in the part's `datasets` on `POST …/parts`):
   dataset's entries land under — absent = `basic`. Scopes are the open
   slug set `/search` filters on; `props` inherits that scope's
   FTS-only rule (never embedded).
-- `dynamic` (free-form keys next to the declared fields) /
+- `dynamic` (free-form keys next to the declared fields; a `records`
+  dataset declares at least one field or sets `dynamic: true`) /
   `skipHistory` (out of version history; applies from the next time
   the object's history index opens) / per-field `scope` (`synced`
   default or `local`) and `shape` (`{kind, items?, properties?}`).
@@ -4212,9 +4245,10 @@ move is checked against the field's kind). The behavioral declaration —
 pinned → `400 dataset.immutable`. `404 sdk.not_found` when the field is
 not on this dataset. Returns `204`.
 
-A malformed declaration (unknown enum labels, `mutableBy: author`
-without a creator stamp, duplicate stamp kinds, …) → `400
-request.invalid_field` or `400 dataset.decl_invalid`.
+A malformed declaration (unknown enum labels, a non-dynamic `records`
+dataset with no `fields`, `mutableBy: author` without a creator stamp,
+duplicate stamp kinds, …) → `400 request.invalid_field` or `400
+dataset.decl_invalid`.
 
 **Semantics of the pinning model:** behavioral parts — `key` (and with
 it the storage collection name), `module`, `dynamic`,
@@ -4244,8 +4278,9 @@ would silently no-op).
 (values stay stored; subsequent writes to the field are rejected as
 undeclared on non-dynamic datasets; a removal that would invalidate
 the remaining declaration — e.g. the creator stamp of an author-gated
-dataset — is refused, and so is the removal of a field a declared
-index names: `400 dataset.decl_invalid`, remove the index first). The SDK keys field definitions by (typeId,
+dataset, or the last field of a non-dynamic dataset — is refused, and
+so is the removal of a field a declared index names: `400
+dataset.decl_invalid`, remove the index first). The SDK keys field definitions by (typeId,
 fieldId) — `:defId` rides the URI for hierarchy only.
 
 `GET …/types/:typeId/datasets` returns the compiled view:
@@ -4871,7 +4906,9 @@ already-read message) the ancestry holds nothing unread, so only the
 reaction clears; when unread messages coexist, mark the visible ones
 read first so the only extra thing this clears is messages the user has
 already seen. It is a no-op (still `204`, never `404`) on a message with
-no unread reactions. All three return `204`, are idempotent and
+no unread reactions. `read-all` and `reactions-read` answer `404
+object.not_found` for a chat that is not in this space. All three return
+`204`, are idempotent and
 forward-only (no mark-unread), work offline, and sync across the
 account's devices.
 Read state is private — no read receipts. The SDK materializes
@@ -5295,6 +5332,9 @@ reader is seekable). Browser tags work directly:
 ```html
 <img src="http://127.0.0.1:2046/v1/spaces/SP/files/FILE/content">
 ```
+
+A tag sends no token. On a managed server that requires one the URL gets a
+signature, `?sig=`, beside `variant` (`docs/32-local-auth.md` § File links).
 
 Content not yet local streams in on demand — from a peer holding the
 file (local-network or global p2p), otherwise (or when the peer fails)
@@ -6197,28 +6237,33 @@ keeps the QUIC listener down.
   and the local-store import.
 - **JSON body check**: on every other `/v1` route, a `POST`, `PUT`,
   `PATCH` or `DELETE` body that is not `application/json` answers `415
-  request.unsupported_media_type`, ahead of the unauthorized guard and
-  the control-token check. A web page can send the other types without a
-  preflight, so this also keeps them away from the handlers. An empty
-  POST and the raw routes stay reachable that way.
+  request.unsupported_media_type`, ahead of the unauthorized guard. A web
+  page can send the other types without a preflight, so this also keeps
+  them away from the handlers. An empty POST and the raw routes stay
+  reachable that way.
+- **Token check** (`32-local-auth.md`): every request, `/v1` or not, by
+  the route's rule, after CORS and ahead of the JSON body check and the
+  engine gate. `401 token.invalid`, or `401 auth.required` for a token it
+  does not know while no account is open; `403 token.forbidden`, `403
+  control.forbidden`. Three `GET` routes take a file link, `?sig=`, in place
+  of a token. With tokens required, a `Host` check runs before
+  CORS (`403 request.foreign_host`); while they are optional, only the routes
+  of `32-local-auth.md` § Requiring tokens have it.
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
-  on every route except `/v1/health`, `/v1/shutdown`,
-  `/v1/openapi.json` and `/v1/auth` until an account is booted — it
-  gates server state, not the caller.
+  on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,
+  `/v1/openapi.json`, `/v1/local-discovery` and `/v1/auth` until an
+  account is booted — it gates server state, not the caller.
 - **Tech-space guard**: a per-space route naming the tech space that is
   not on its allowlist answers `405 space.unsupported` (§ Bundles →
   Tech-space bundles).
 
-No rate limiting and no caller authentication (loopback is the trust
-boundary); the only ownership gate is the `X-Any-Control-Token` header
-on a managed server's auth and shutdown verbs (`02-server.md` § Modes).
-CORS: a fixed allowlist for the desktop-shell webview origins
-(`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
+No rate limiting. CORS: a fixed allowlist for the desktop-shell webview
+origins (`tauri://localhost`, `http://tauri.localhost`, and the Vite dev
 origins `http://localhost:5173` / `http://127.0.0.1:5173`), with
-`Content-Type`, `Accept`, `Range` and `X-Any-Control-Token` as allowed
-headers, and `Retry-After` exposed to them on a reply; requests without
-an Origin header are untouched, and the loopback-only listen stays the
-trust boundary.
+`Content-Type`, `Accept`, `Range`, `Authorization` and
+`X-Any-Control-Token` as allowed headers, and `Retry-After` exposed to
+them on a reply; requests without an Origin header are untouched. A
+preflight carries no token and is answered before the token check.
 
 ## Pagination
 

@@ -51,7 +51,9 @@ user-space. The CLI (`any query-subscribe`) and Go client
      place (`DELETE /v1/auth`, or a `POST /v1/auth` switch to another
      account) while the server stays up. Re-read `GET /v1/auth`
      before resubscribing: the server is unauthorized or serving a
-     different account (`03-api.md` § Auth).
+     different account (`03-api.md` § Auth). A stream opened with a key
+     also ends so when the key is revoked or changed
+     (`32-local-auth.md` § Keys).
    - `sdk_closed` — SDK released the underlying subscription (space
      or SDK closed).
    - `overflow` — per-sub mailbox filled before the consumer could
@@ -179,7 +181,9 @@ Each `added` or `updated` record carries `doc` (the full post-apply
 JSON) plus `ops` (the per-field `$set` / `$unset` ops from the
 triggering change). Most consumers take `doc` and overwrite their
 local entry. Consumers that merge fields into a richer local model
-apply the ops, and take `doc` whole when a record carries none:
+apply the ops, take `modifiedAt` and `modifiedBy` from `doc` when
+present (`ops` can omit them), and take `doc` whole when a record
+carries no `ops`:
 
 - `$set` with `path: ["a","b"]`, `payload: V` — assign `V` to `a.b`.
 - `$set` with `path: []` and an object payload — multi-field set: each

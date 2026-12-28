@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/page"
@@ -233,10 +234,8 @@ func TestTypeDatasets_Lifecycle(t *testing.T) {
 			t.Fatalf("non-slug key: %d %s", rec.Code, rec.Body.String())
 		}
 		assertErrorCode(t, rec, "dataset.decl_invalid")
-		rec = doJSON(t, e, http.MethodPost, partsBase+"/"+partId+"/datasets", `{"key":"chat_messages"}`)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("records key named like a canonical collection: %d %s", rec.Code, rec.Body.String())
-		}
+		rec = doJSON(t, e, http.MethodPost, partsBase+"/"+partId+"/datasets", `{"key":"chat_messages","dynamic":true}`)
+		require.Equal(t, http.StatusCreated, rec.Code, "records key named like a canonical collection: %s", rec.Body.String())
 		var out api.AddDatasetResponse
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Collection != typeId+"_chat_messages" {
 			t.Fatalf("namespaced collection: %v %s", err, rec.Body.String())
@@ -254,6 +253,10 @@ func TestTypeDatasets_Lifecycle(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("bad decl: %d %s", rec.Code, rec.Body.String())
 		}
+		assertErrorCode(t, rec, "dataset.decl_invalid")
+		// A records dataset without fields must be dynamic.
+		rec = doJSON(t, e, http.MethodPost, partsBase+"/"+partId+"/datasets", `{"key":"empty"}`)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "empty records dataset: %s", rec.Body.String())
 		assertErrorCode(t, rec, "dataset.decl_invalid")
 		// Unknown enum label caught at the boundary.
 		rec = doJSON(t, e, http.MethodPost, partsBase+"/"+partId+"/datasets", `{"key":"broken2","idRule":"random"}`)

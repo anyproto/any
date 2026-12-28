@@ -116,7 +116,7 @@ func (d *deps) streamStatusSSE(c echo.Context, dropped *atomic.Uint64, pump func
 	}
 	w.Flush()
 
-	waitCtx, cancelWait := mergeCtx(c.Request().Context(), d.shutdownCtx)
+	waitCtx, cancelWait := mergeCtx(c.Request().Context(), d.streamSession(c))
 	defer cancelWait()
 
 	// writeMu serializes frame writes: emit runs on the pump goroutine
@@ -188,11 +188,12 @@ func (d *deps) streamStatusSSE(c echo.Context, dropped *atomic.Uint64, pump func
 
 	// Terminal frame mirrors /subscribe — share the same reason set
 	// so clients can switch on it identically (server_shutdown on
-	// process exit, deauthorized on logout / account switch).
+	// process exit, deauthorized on logout / account switch and when the
+	// caller's key ends).
 	// Client-disconnect case writes nothing (peer is gone).
-	if d.shutdownCtx != nil && d.shutdownCtx.Err() != nil {
+	if reason := d.sessionCloseReason(c); reason != "" {
 		writeMu.Lock()
-		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: d.engineCloseReason()})
+		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
 		flush(w)
 		writeMu.Unlock()
 	}

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/anyproto/any-store/v2/anyenc"
@@ -253,10 +254,23 @@ func readTracking() *handler.ReadTracking {
 	}
 }
 
+// inSpace refuses a chat of another space. The read state of all spaces is one
+// collection keyed by object id, so it would take such an id.
+func inSpace(ctx context.Context, sp space.Space, objectId string) error {
+	_, err := sp.Objects().Get(ctx, objectId)
+	if errors.Is(err, space.ErrNotFound) {
+		return space.ErrObjectNotFound
+	}
+	return err
+}
+
 // ReadAll marks every unread change in the chat read (messages,
 // mentions, reactions) and publishes the account's read position to
 // its other devices.
 func ReadAll(ctx context.Context, sp space.Space, objectId string) error {
+	if err := inSpace(ctx, sp, objectId); err != nil {
+		return err
+	}
 	return sp.ReadState().MarkReadUpTo(ctx, objectId, "")
 }
 
@@ -295,6 +309,9 @@ func Read(ctx context.Context, sp space.Space, objectId, msgId string) error {
 // (MarkRead is ancestry-covering, MarkReadUpTo is range-covering).
 // Idempotent: a message with no unread reactions is a no-op (204, not 404).
 func ReadReactions(ctx context.Context, sp space.Space, objectId, msgId string) error {
+	if err := inSpace(ctx, sp, objectId); err != nil {
+		return err
+	}
 	snapshot, _, err := sp.ReadState().UnreadSnapshot(ctx, objectId)
 	if err != nil {
 		return err

@@ -167,7 +167,10 @@ type Options struct {
 	// Android, the app container on iOS). Required.
 	DataDir string
 	// ListenAddr is the loopback listen address; "127.0.0.1:0" lets the
-	// OS pick a free port (read it back with Address()).
+	// OS pick a free port (read it back with Address()). After a restart
+	// ask for that address again, with the same ControlToken, and file
+	// links go on working. Start fails with CodeAddressInUse when another
+	// program has the port.
 	ListenAddr string
 	// NodeconfYAML is the any-sync network config contents (staging/prod
 	// yml). Empty selects the embedded production nodeconf.
@@ -210,12 +213,17 @@ type Options struct {
 	// listener is up, so a PUT /v1/local-discovery could not precede it.
 	LocalDiscovery *bool
 	// ControlToken gates the managed control operations (POST/DELETE
-	// /v1/auth, POST /v1/shutdown, PUT /v1/local-discovery). Required
-	// when Mode is "managed":
-	// an in-process host has no stdout handshake to receive a minted
-	// one, and without a token any other process on the device could
-	// switch the account. Ignored in standalone.
+	// /v1/auth, POST /v1/shutdown, POST /v1/tokens, …). Required when
+	// Mode is "managed": an in-process host has no stdout handshake to
+	// receive a minted one, and without a token any other process on the
+	// device could switch the account. Take 32 random bytes, in hex, and
+	// keep them while the app runs: file links are signed with them.
+	// Ignored in standalone.
 	ControlToken string
+	// RequireTokens is auth.requireTokens: only the few public routes answer a
+	// call without a token. A managed host gets one from POST /v1/tokens, a
+	// standalone one reads the server's own from DataDir (docs/32-local-auth.md).
+	RequireTokens bool
 }
 
 // validateOptions checks the host-controlled fields that have no
@@ -257,6 +265,7 @@ func assembleConfig(opts Options) config.Config {
 	// Every in-process boot is headless — no /ui debug harness, no
 	// advertising log.
 	cfg.WebUI.Enabled = false
+	cfg.Auth.RequireTokens = opts.RequireTokens
 	// Push node: plain field fill — the config.Push tristate does
 	// the enablement on its own (nil Enabled + non-empty PeerId + addrs ⇒
 	// Active). Empty inputs leave the defaults for ApplyPushDefaults.

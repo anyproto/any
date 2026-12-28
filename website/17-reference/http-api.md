@@ -15,7 +15,8 @@ The `any` server listens on `127.0.0.1:2046` and exposes one JSON API under `/v1
 - **Object ids**: wherever a request names an object (the `:objectId` path param, the top-level body `objectId`, `?objectId=` on the file list) the value is the full id (59 characters, used as is) or a short id, the head of the id: an optional `bafyrei`, then 5 to 52 of the characters that follow it (`[a-z2-7]`). Anything else is `400 request.invalid_field`; a serialized nil is `400 object.id_required`. A short id no object carries is `404 object.not_found` on every route; one that several share is `409 object.ambiguous_id`. Every other id is a full id. See [Short ids](../database/objects.html#short-ids).
 - **Body limit** 1 MB on every route except file attach, the avatar upload and local-store import, whose raw bodies stream past it.
 - **Strict bodies**: endpoints whose OpenAPI schema carries `additionalProperties: false` answer `400 request.unknown_field` for any unknown top-level key. `GET /v1/openapi.json` is the authoritative list.
-- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json` and `/v1/auth` answers `401 auth.required`.
+- **Unauthorized server**: until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` answers `401 auth.required`.
+- **Tokens**: send `Authorization: Bearer <token>`. It is optional unless the server requires tokens, and a wrong one is always refused: `401 token.invalid`, or `401 auth.required` while no account is open ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)). Three `GET` routes take `?sig=` instead, for an `<img>` or a `<video>` ([file links](../operations/security-model.html#file-links)).
 - **Tech space**: `GET /v1/account` returns its id as `techSpaceId`. It is a valid `:spaceId` for bundles, for types, collections and records on bundle roots, and for the space read, sync-status, debug and sync routes; every other space-scoped route there answers `405 space.unsupported`.
 
 ### Write result
@@ -27,14 +28,24 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
   "recordIds": ["<id>"], "rejections": [] }
 ```
 
-`recordIds` mirrors the input order (`recordIds[0]` is the server-derived id on a create; on a shared dataset each is `<objectId>/<recordId>`); `rejections` appears only when a handler dropped an op. Writes never return the record body — read it back through `/query` or live through `/query/subscribe` (see [Reading data](../database/reading-data.html)).
+`recordIds` mirrors the input order (`recordIds[0]` is the server-derived id on a create; on a shared dataset each is `<objectId>/<recordId>`); `rejections` appears only when a handler dropped an op or record (`versionId` and `changeId` are `""` when every record was refused because it does not exist here and no change was written; `changeId` is also `""` on local-scope writes). Writes never return the record body — read it back through `/query` or live through `/query/subscribe` (see [Reading data](../database/reading-data.html)).
 
 ## Meta
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `/v1/health` | — | `{status, version, networkId, account, bootstrapping, crdtVersion?}` | works unauthorized (`account: ""`); `networkId` is the joined any-sync network, set from startup; `bootstrapping` is true while the background catch-up pass runs; `crdtVersion {supported, stored, newer}` — `newer` means the account was written by a newer release and this server is read-only |
+| GET | `/v1/health` | — | `{status, version, networkId, account, bootstrapping, crdtVersion?, tokensRequired}` | works unauthorized (`account: ""`); with tokens required, a call without a token gets `{status, version, tokensRequired}` only; `networkId` is the joined any-sync network, set from startup; `bootstrapping` is true while the background catch-up pass runs; `crdtVersion {supported, stored, newer}` — `newer` means the account was written by a newer release and this server is read-only |
 | POST | `/v1/shutdown` | header `X-Any-Control-Token` | 204 | managed servers only (`403 shutdown.not_managed` on standalone; `403 control.forbidden` without the token); drains in-flight streams for up to 10 s |
+| POST | `/v1/tokens` | `{name, tiedToAccount?}` (+ header `X-Any-Control-Token` on managed) | 201 `{token}` | the server's owner only (`403 token.forbidden` for an app token); a full-access token, shown once, gone when the server stops; `tiedToAccount` ends it on logout and account switch too, and needs an open account ([Security model](../operations/security-model.html#the-socket-loopback-and-tokens)) |
+| GET | `/v1/keys` | — (+ header `X-Any-Control-Token` on managed, as on the three below) | `{keys: [{id, name, app?, spaces?, allSpaces?, fullAccess?, createdAt, lastUsedAt?}]}` | the server's owner only |
+| POST | `/v1/keys` | `{name, app?, spaces?: [{spaceId, access}], allSpaces?, fullAccess?}`; `access` and `allSpaces` are `read` or `write` | 201 `{key, id, …}` | a lasting key for an outside tool; `key` is shown once; `404 space.not_found` for what is no active space of the account ([Keys](../operations/security-model.html#keys-for-outside-tools)) |
+| PUT | `/v1/keys/:id` | as on POST, without `app` | the key's record | replaces the name and all the access, and ends the key's open streams; `404 key.not_found` |
+| DELETE | `/v1/keys/:id` | — | 204 | revokes the key at once; `404 key.not_found` |
+| GET | `/v1/keys/me` | — | the caller's record, with `wanted` when its tool has asked for spaces, or `{fullAccess: true}` for an app token | any token |
+| POST | `/v1/key-requests` | `{app, name, wanted?: [{bundle, title, access}]}` | 201 `{id, secret, code, expiresAt}` | an outside tool [asks for a key](../operations/security-model.html#a-tool-asks-for-its-key), without a token; with its key, for more spaces; `403 request.from_web_page`, `429 key_request.too_many` |
+| POST | `/v1/key-requests/:id/collect` | `{secret}` | `{status: waiting}` or `{status: allowed, key?, id, …, wanted: [{bundle, state, spaces: [{spaceId, access, installed, shared?}]}]}` | without a token; the key comes once; `403 key_request.denied`, `404 key_request.not_found` |
+| GET | `/v1/key-requests` | — (+ header `X-Any-Control-Token` on managed, as on PUT) | `{requests: [{id, code, app, name, keyId?, wanted, createdAt, expiresAt}], spaces: [{spaceId, name, shared?, bundles}], syncing}` | the server's owner only; a request's `wanted` is what the tool asks for; `spaces` has the spaces to choose from, with the marks of apps in `bundles`; `shared` is absent while the server does not know |
+| PUT | `/v1/key-requests/:id` | `{decision, spaces?: [{spaceId, access, bundles?}], allSpaces?}`; `decision` is `allow` or `deny` | 204 | the server's owner only; what it names counts, not what was asked; `404 key_request.not_found` |
 | GET | `/v1/openapi.json` | — | OpenAPI 3.1 document | 404 on the mobile build |
 
 ```bash
@@ -60,10 +71,10 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| GET | `/v1/account` | — | `{id, metadata?, techSpaceId, deletion?}` | `deletion` is the deletion state below, as the network last gave it; never waits for the network |
+| GET | `/v1/account` | — | `{id, metadata?, techSpaceId, deletion?}` | `deletion` is the deletion state below, as the network last gave it; never waits for the network. A key without full access gets neither it nor `techSpaceId` |
 | PUT | `/v1/account/metadata` | `{name?, description?}` | 204 | at least one field (`400 request.missing_field`), both replaced; `iconCid` is refused (`400 request.invalid_field`); the profile is encrypted — contacts see it only after a shared-space or 1-1 key exchange |
 | PUT | `/v1/account/icon` | raw raster-image body; `?name=` | `{name?, description?, iconCid}` | the avatar; type read from the bytes (`415 account.icon_not_image`), 1 MiB cap (`413 account.icon_too_large`), empty body `400 request.missing_field` |
-| GET | `/v1/account/icon` | — | image bytes (Range) | `404 account.icon_not_found`, `409 file.not_available` |
+| GET | `/v1/account/icon` | `?sig` | image bytes (Range) | `404 account.icon_not_found`, `409 file.not_available` |
 | DELETE | `/v1/account/icon` | — | 204 | no-op without an avatar |
 | POST | `/v1/account/access-code` | `{code}` | `{status: accepted\|already_redeemed, redemptionId?}` | signs the code with the account key and relays it to the invite service at `access.redeemUrl` (also answers while a login waits for its first sync); `409 access.disabled` without one; refusals are `access.*` with the service's code in `details.code` |
 | GET | `/v1/account/limits` | — | `{storage?: {limitBytes, usageBytes, fetchedAt}, sharedSpaces?: {limit, fetchedAt}, childSpaces?: {limit, fetchedAt}}` | what the network grants the account; waits for the network at most 5 s, and not at all while it is failing or slow; each part is the network's last answer (`fetchedAt`), omitted when it never answered on this device; never fails on an unreachable network |
@@ -71,7 +82,7 @@ curl -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -
 | DELETE | `/v1/account/deletion` | — | `{state, deleteAt?, fetchedAt}` | reverts a pending deletion; also answers while a login waits for its first sync; managed: control token; `409 account.deletion_not_pending`, `409 account.deleted`, `409 account.not_on_network`, `503 account.network_unavailable` |
 | GET | `/v1/identities` | — | `{identities: [IdentityInfo]}` | account-global directory of every identity encountered; carries no rights |
 | GET | `/v1/identities/:identity` | — | `IdentityInfo` | `404 identity.not_found` |
-| GET | `/v1/identities/:identity/icon` | — | image bytes (Range) | the avatar the row's `iconCid` names, fetched by content address; `404 identity.icon_not_found`, `409 file.not_available` |
+| GET | `/v1/identities/:identity/icon` | `?sig` | image bytes (Range) | the avatar the row's `iconCid` names, fetched by content address; `404 identity.icon_not_found`, `409 file.not_available` |
 | GET | `/v1/identities/subscribe` | — | SSE `identities` frames | see [Events](events.html) |
 
 `IdentityInfo` = `{identity, name?, description?, iconCid?, spaceIds}`. Details: [Identities](../auth/identities.html).
@@ -124,7 +135,7 @@ Pending rows are discovered through `GET /v1/spaces?status=one_to_one_pending` /
 
 | Method | Path | Body/params | Returns | Notes |
 |---|---|---|---|---|
-| POST | `/v1/spaces/:spaceId/bundles` | `{id, name?, rootType?, rootCollections?, rootProperties?, derived?, parts?, properties?, xKey?, collection?, layout?, hidden?}` | `{bundle, installed}` | adopt-or-install; a bundle may declare a definition on its root — a type (`parts`, `properties`, `xKey`, `layout`, `hidden`) or, with `collection: true`, a collection (`properties`, `xKey`, `hidden`; `parts` / `layout` refused). A declaring root hosts its own values and records; `rootType` is required when the body declares nothing and refused next to a declaration. `409 bundle.not_ready`, `400 request.missing_field`, `400 type.not_found`, `400 collection.not_found`, `410 object.deleted`, `400 property.format_violation`, `409 type.xkey_conflict`, `400 dataset.module_reserved`, `409 bundle.reserved` for a `system:` id |
+| POST | `/v1/spaces/:spaceId/bundles` | `{id, name?, rootType?, rootCollections?, rootProperties?, derived?, parts?, properties?, xKey?, collection?, layout?, hidden?}` | `{bundle, installed}` | adopt-or-install; a bundle may declare a definition on its root — a type (`parts`, `properties`, `xKey`, `layout`, `hidden`) or, with `collection: true`, a collection (`properties`, `xKey`, `hidden`; `parts` / `layout` refused). A declaring root hosts its own values and records; `rootType` is required when the body declares nothing and refused next to a declaration. `409 bundle.not_ready`, `400 request.missing_field`, `400 type.not_found`, `400 collection.not_found`, `410 object.deleted`, `400 property.format_violation`, `409 type.xkey_conflict`, `400 dataset.module_reserved`, `409 bundle.reserved` for a `system:` id, `403 token.forbidden` for a [key](../operations/security-model.html#keys-for-outside-tools) with an `app:` id that is not its app's |
 | GET | `/v1/spaces/:spaceId/bundles` | — | `{bundles: [Bundle], synced}` | answers only from a registry that has reached this device, else `409 bundle.not_ready`; a reply is definitive: an absent bundle is not installed |
 | GET | `/v1/spaces/:spaceId/bundles/:bundleId` | — | `{bundle, synced}` | `404 bundle.not_found` |
 | POST | `/v1/spaces/:spaceId/bundles/:bundleId/resolve` | `{loserRootId}` | 204 | `409 bundle.loser_not_ready`, `409 bundle.not_loser` |
@@ -257,13 +268,13 @@ A version is a `changeId`. Errors: `404 history.version_not_found`, `404 history
 | POST | `…/types/:typeId/parts` | `{key, name?, icon?, pos?, hidden?, ui?, uses?, datasets?: [dataset draft]}` | 201 `{partId}` | one change; `409 dataset.key_conflict`, `400 dataset.decl_invalid`, `400 dataset.module_unknown`, `400 dataset.module_reserved`, `409 dataset.module_owned` |
 | PATCH | `…/types/:typeId/parts/:partId` | `{set, unset}` | 204 | `name`, `icon`, `pos`, `hidden`, `ui`, `uses`; `400 dataset.immutable` |
 | DELETE | `…/types/:typeId/parts/:partId` | — | 204 | removes the part and its datasets |
-| POST | `…/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset without a key is `400 request.missing_field`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
+| POST | `…/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset requires a key (`400 request.missing_field`) and at least one field or `dynamic: true`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
 | GET | `…/types/:typeId/datasets` | — | `{datasets: [DatasetDef]}` | flat compiled view; each carries its storage `collection`, `module`, `partId`, and `shared?`, `indexes?: [{id, key, fields, sparse?, invalid?, invalidReason?}]` |
 | PATCH | `…/types/:typeId/datasets/:defId` | `{set, unset}` | 204 | display leaves only; `400 dataset.immutable` |
 | DELETE | `…/types/:typeId/datasets/:defId` | — | 204 | |
 | POST | `…/types/:typeId/datasets/:defId/fields` | field def | 201 `{fieldDefId}` | never `required` |
 | PATCH | `…/types/:typeId/datasets/:defId/fields/:fieldId` | `{set, unset}` | 204 | `name`, `description`, `xFormat.*`; `400 dataset.immutable` |
-| DELETE | `…/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | a field a declared index names is `400 dataset.decl_invalid` |
+| DELETE | `…/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | removing the last field of a non-dynamic dataset, a required creator stamp, or a field a declared index names is `400 dataset.decl_invalid` |
 | POST | `…/types/:typeId/datasets/:defId/indexes` | `{key, fields, sparse?}` | 201 `{indexDefId}` | one to four fields; at most eight indexes per dataset; pinned; `400 dataset.decl_invalid`, `409 dataset.module_owned`, `404 sdk.not_found` |
 | DELETE | `…/types/:typeId/datasets/:defId/indexes/:indexId` | — | 204 | `404 sdk.not_found` |
 | GET | `/v1/spaces/:spaceId/collections` | `includeHidden?` | `{collections}` | the meta row `collection` first, then the registered hidden `template`, `miniapp` and `bin`, then user collections |
@@ -321,7 +332,7 @@ A change is `{objectId, dataset, recordIds, tags, changeId}`. The cursor is opaq
 | GET | `/v1/spaces/:spaceId/files/stats` | — | `{total, durable, inflight, limited, planRequired}` | |
 | GET | `/v1/spaces/:spaceId/files/subscribe` | — | SSE `status` frames | local transitions only |
 | GET | `/v1/spaces/:spaceId/files/:fileId` | — | `FileInfo` | `404 file.not_found` |
-| GET | `/v1/spaces/:spaceId/files/:fileId/content` | `?variant` | bytes, Range/206 | `409 file.not_available` |
+| GET | `/v1/spaces/:spaceId/files/:fileId/content` | `?variant`, `?sig` | bytes, Range/206 | `409 file.not_available` |
 | GET | `/v1/spaces/:spaceId/files/:fileId/status` | — | status (`durable\|inflight\|limited\|plan_required`) | |
 | POST | `/v1/spaces/:spaceId/files/:fileId/pin` | — | 204 | |
 | POST | `/v1/spaces/:spaceId/files/:fileId/retry` | — | 204 | |

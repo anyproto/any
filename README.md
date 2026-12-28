@@ -213,8 +213,9 @@ and agents.
 End-to-end encryption protects data exchanged between devices and sync
 nodes. Local access and model providers are configured separately:
 
-- **Local API:** the server binds to loopback and does not authenticate
-  callers. Local processes can access the API as the active account.
+- **Local API:** the server binds to loopback. By default local processes
+  can access the API as the active account; set `auth.requireTokens` to
+  refuse callers without a token.
 - **Account storage:** standalone mode stores the recovery phrase and device
   key in `wallet.key`. To encrypt the wallet, set `ANY_WALLET_PASSKEY` before
   initializing the account and supply the same passkey when starting the

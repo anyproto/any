@@ -55,9 +55,6 @@ func (d *deps) localDiscoveryGet(c echo.Context) error {
 //	@Failure	403		{object}	api.ErrorEnvelope
 //	@Router		/local-discovery [put]
 func (d *deps) localDiscoverySet(c echo.Context) error {
-	if !d.requireControl(c) {
-		return nil
-	}
 	req, ok := bindBodyStrict[api.LocalDiscoveryRequest](c, "")
 	if !ok {
 		return nil

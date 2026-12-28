@@ -68,8 +68,10 @@ func (d *deps) accountIconPut(c echo.Context) error {
 //	@Summary	Download the account avatar (raw bytes, Range supported)
 //	@Tags		account
 //	@Produce	octet-stream
+//	@Param		sig	query	string	false	"Signature of a file link, in place of a token (docs/32-local-auth.md § File links)"
 //	@Success	200
 //	@Success	206
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
@@ -108,9 +110,11 @@ func (d *deps) accountIconDelete(c echo.Context) error {
 //	@Tags		identities
 //	@Produce	octet-stream
 //	@Param		identity	path	string	true	"Account identity"
+//	@Param		sig			query	string	false	"Signature of a file link, in place of a token (docs/32-local-auth.md § File links)"
 //	@Success	200
 //	@Success	206
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope

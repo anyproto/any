@@ -58,7 +58,7 @@ func StartWithPush(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs stri
 // only with controlToken (X-Any-Control-Token). A managed start without
 // a token is an error (embedded.ErrBadOptions).
 func StartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) error {
-	_, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
+	_, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, false)
 	return err
 }
 
@@ -83,7 +83,14 @@ type StartResult struct {
 // StartWithResult is StartWithMode with a typed outcome: it never throws,
 // and a failed start carries its code in the result.
 func StartWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) *StartResult {
-	res, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)
+	return StartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, false)
+}
+
+// StartWithTokens is StartWithResult plus the token requirement: with
+// requireTokens only the few public routes answer a call without a token. A
+// managed host gets one from POST /v1/tokens, which takes controlToken.
+func StartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) *StartResult {
+	res, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, requireTokens)
 	if err != nil {
 		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
 	}
@@ -113,15 +120,16 @@ func SetDeviceState(state int32) *StartResult {
 
 // startResult is the one call into the core. The index policy (FTS on, no
 // embedder) is not a bind parameter.
-func startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) (embedded.Result, error) {
+func startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) (embedded.Result, error) {
 	return embedded.StartWithResult(embedded.Options{
-		DataDir:      dataDir,
-		ListenAddr:   listenAddr,
-		NodeconfYAML: nodeconfYAML,
-		PushPeerId:   pushPeerId,
-		PushAddrs:    pushAddrs,
-		Mode:         mode,
-		ControlToken: controlToken,
+		DataDir:       dataDir,
+		ListenAddr:    listenAddr,
+		NodeconfYAML:  nodeconfYAML,
+		PushPeerId:    pushPeerId,
+		PushAddrs:     pushAddrs,
+		Mode:          mode,
+		ControlToken:  controlToken,
+		RequireTokens: requireTokens,
 	})
 }
 

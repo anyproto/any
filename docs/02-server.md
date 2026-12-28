@@ -20,8 +20,8 @@ spaces.GET("/:spaceId", ...)
 
 Every API route lives under `/v1`, health and shutdown included; the
 next iteration bumps the prefix instead of breaking paths. The `/ui`
-debug harness (`webUI.enabled`, `05-config.md`) is the one route
-outside it.
+debug harness (`webUI.enabled`, `05-config.md`) and `/debug/pprof` are
+the routes outside it.
 
 ## Command
 
@@ -58,18 +58,24 @@ load. Clients never branch on the mode
 string: `GET /v1/auth` reports the operations the server accepts as
 `capabilities` bits (`03-api.md` § Auth).
 
-**Control token.** A managed server accepts `POST`/`DELETE /v1/auth`,
-`DELETE /v1/auth/login`, `POST /v1/shutdown`, `PUT /v1/local-discovery`
-and `POST`/`DELETE /v1/account/deletion` only with the
-`X-Any-Control-Token` header — otherwise any same-user process on the
-loopback could log it into a different account, stop it, or delete
+**Control token.** A managed server accepts the owner's operations
+(`32-local-auth.md` § Owner's operations), sign-in and shutdown among them,
+only with the `X-Any-Control-Token` header — otherwise any same-user process
+on the loopback could log it into a different account, stop it, or delete
 the account from the network. A CLI-spawned managed server mints the
 token and prints it as the second line of the stdout handshake
 (`CONTROL_TOKEN <hex>`, right after `LISTENING`); only the spawning
 parent owns that pipe. An in-process host passes its own through
 `embedded.Options.ControlToken` (required in managed). The token is
-never logged. It expresses ownership, not authentication: loopback is
-still the trust boundary.
+never logged. It opens these operations and nothing else; the tokens of
+the callers are in `32-local-auth.md`. The host also signs its links to files
+and avatars with a key made from it (`32-local-auth.md` § File links), so one
+that runs the server in-process keeps the same token over a restart.
+
+**Server token.** A standalone server has nobody to hand a credential to,
+so it leaves its own token in `<root>/server-<ip>-<port>.token`, which
+is protected like `wallet.key` and which the CLI sends (`32-local-auth.md`
+§ The server token).
 
 **Device identity is server-cached.** A managed login carries the
 account key only; the device key — what the peerId derives from — is
@@ -177,12 +183,13 @@ account is standalone-only — a managed login with its phrase lands in
    signal: the SDK creates it on every first open, so a login cut off
    before its first sync holds storage with nothing synced in it.
 4. Without an account: start **unauthorized**. Every `/v1` route except
-   `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth` and
-   `/v1/local-discovery`
+   `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`,
+   `/v1/tokens` and `/v1/local-discovery`
    returns `401 auth.required` until `POST /v1/auth` creates / restores
    / selects an account and boots the engine in place (no restart).
    See `03-api.md` § Auth.
-5. Bind HTTP listener on `127.0.0.1:<port>` (default `2046`). Print
+5. Bind HTTP listener on `127.0.0.1:<port>` (default `2046`). A
+   standalone server writes its token file for that address. Print
    `LISTENING <addr>` (and, managed with a minted token,
    `CONTROL_TOKEN <hex>`) on stdout; record the address in the
    account dir's `server.addr` once an engine is up.
@@ -214,7 +221,8 @@ out-of-band `POST /v1/spaces/one-to-one/register-incoming` path. See
 
 ## Listen address
 
-- **Default**: `127.0.0.1:2046`. Plain HTTP, no TLS, no auth.
+- **Default**: `127.0.0.1:2046`. Plain HTTP, no TLS; who may call is
+  `32-local-auth.md`.
 - **Ephemeral port**: `--addr 127.0.0.1:0` asks the kernel for a free port.
   The server prints `LISTENING <resolved-addr>` as a plain stdout line
   before serving — a machine-parseable contract the any-ui desktop shell
@@ -250,7 +258,7 @@ failed):
   A healthy listener stays untouched. A dead listener is closed first,
   rebound on the same port with short retries, and falls back to an
   ephemeral loopback port if the port is taken. The HTTP server,
-  engine, account, control token, and streams on live connections stay
+  engine, account, every token, and streams on live connections stay
   intact. `listenerGeneration` starts at `1` on `Start` and increments
   on each replacement; `Address()` and `<account-dir>/server.addr`
   follow the replacement. If binding fails, `SetDeviceState` returns
@@ -272,9 +280,10 @@ failed):
 
 Session and lifetime are separate axes: `POST`/`DELETE /v1/auth` change
 which account the server serves, the entries below end the process.
-One teardown core — tear the engine down (streams get their terminal
-frame, in-flight requests drain, 10s bound), close the listener, exit
-0 — and three entry points, gated by ownership (§ Modes):
+One teardown core — remove the server token file, tear the engine down
+(streams get their terminal frame, in-flight requests drain, 10s bound),
+close the listener, exit 0 — and three entry points, gated by ownership
+(§ Modes):
 
 | Entry                        | standalone                       | managed                          |
 |------------------------------|----------------------------------|----------------------------------|
@@ -335,6 +344,7 @@ instance) takes no lock.
 <root>/                          # dataDir, default ~/.any
 ├── config.yaml                  # optional, if not passed via --config
 ├── models/                      # shared embedder model cache (all accounts)
+├── server-<ip>-<port>.token     # standalone: a running server's own token (0600)
 ├── wallet.key                   # LEGACY flat layout = the DEFAULT account;
 ├── server.lock  server.pid      #   its files and data sit directly at the
 ├── server.addr                  #   root, same names as in an account dir
@@ -355,7 +365,8 @@ instance) takes no lock.
     ├── server.addr              # holder's bound address — CLI convenience only
     ├── push-token.json          # this device's push token (when push is active)
     ├── sdk/                     # any-store DB(s) — owned by the SDK; sdk.db ALSO
-    │                            #   holds the local store's l_* collections
+    │                            #   holds the local store's l_* collections and
+    │                            #   the keys of outside tools (auth_keys)
     ├── files/                   # file content (one CARv2 per rootCid) — owned
     │                            #   by the SDK (files v2, docs/17-files.md)
     └── index/                   # local search index (index.db, dirty sentinel index.db.lock) — owned by the indexer
@@ -384,7 +395,8 @@ store** (`docs/26-local-store.md`): the `l_*` collections there are
 device-local data with no DAG behind them and no backup. The SDK's
 own re-index paths rebuild only CRDT collections and leave them alone,
 but removing `sdk/` by hand loses them, with the local-scope values and
-the files bookkeeping that live only there (durable files download
+the files bookkeeping that live only there, and with the keys of outside
+tools (`docs/32-local-auth.md`), stored as hashes (durable files download
 again, files not yet durable are gone).
 The search index (`docs/13-index.md`) is derived state: removing
 `<account-dir>/index/` is safe — its cursors go with it, so the next
@@ -423,9 +435,13 @@ panic logs at `error` with its stack.
   "networkId":     "N83gJpVd9MuNRZAuJLZ7LiMntTThhPc6DtzWWVjb1M3PouVU",
   "account":       "A3...accountId...",
   "bootstrapping": false,
-  "crdtVersion": { "supported": 2, "stored": 2, "newer": false }
+  "crdtVersion": { "supported": 2, "stored": 2, "newer": false },
+  "tokensRequired": false
 }
 ```
+
+With tokens required, a call without one gets `status`, `version` and
+`tokensRequired` only (`32-local-auth.md` § Requiring tokens).
 
 Does not require SDK state — on an unauthorized server `account` is
 `""` and everything else is live. `any status` prints it. While a login

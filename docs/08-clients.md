@@ -694,6 +694,11 @@ media elements straight at it and let the browser stream/seek:
 <video src="http://127.0.0.1:2046/v1/spaces/SP/files/F2/content" controls>
 ```
 
+A media element cannot send a header. On a server that requires tokens the
+host of a managed server signs the URL, avatars included
+(`32-local-auth.md` § File links); a client of a standalone one requests the
+content itself with its token.
+
 Reference a file from a record as its `fileId` (plus whatever denorm
 you want for instant rendering — size, mime, name are stable). For
 thumbnails, attach the rendered image as a variant
@@ -1022,9 +1027,22 @@ auth UI may offer. These rules are normative for every client:
     `:0` server gets a different port on respawn, and an embedded
     server's `SetDeviceState` may rebind to a new port when the old one
     was taken (§ 19).
-11. **Never treat loopback as authenticated.** Any same-user process can
-    reach the API; the mode gates express ownership, not
-    authentication. A managed host keeps its control token to itself.
+11. **Send a token when the server requires one**: `GET /v1/health` then
+    says `tokensRequired: true` (`32-local-auth.md`). A managed host sends
+    its control token on the owner's operations, sign-in included, and on
+    every other call an app token, which it creates with
+    `POST /v1/tokens`. A standalone client sends the server's own token,
+    from its file, on both. Neither the control token nor the server's own
+    token goes to a page or to another program: those get an app token,
+    and a tool that is not yours gets a key, limited to the spaces the
+    user chose (`POST /v1/keys`). Such a tool can ask for its key, and the
+    client that holds the owner's credential shows the request to the user
+    (`32-local-auth.md` § Asking for a key).
+    `401 token.invalid` is no sign-out: the host creates a new app token,
+    without sending the old one along, a standalone client reads the file
+    again, and a program that was given its token tells its host. While no
+    account is open an unknown token answers `401 auth.required` instead,
+    the sign-in call too: drop an old token before you sign in.
 12. **A second engine for the same account on one device needs its own
     root.** Device identity is cached per `(root, account)`; sharing a
     root means sharing a datastore.
@@ -1037,7 +1055,8 @@ auth UI may offer. These rules are normative for every client:
 Managed hosts, per launch: spawn `run --mode managed --addr
 127.0.0.1:0`, read `LISTENING` and `CONTROL_TOKEN` from stdout (or pass
 `embedded.Options.Mode` + `ControlToken` in-process), `POST /v1/auth
-{mnemonic}` with the token, and stop with `POST /v1/shutdown` + token.
+{mnemonic}` with the control token (`POST /v1/tokens` too when tokens are
+required), and stop with `POST /v1/shutdown` + the control token.
 
 ## 15. Links panel: backlinks, forward links, refresh on the bus event
 
@@ -1443,13 +1462,15 @@ engine.
   to foreground (or on a silent push wake), hold outgoing HTTP requests
   until `SetDeviceState` returns. That guarantees requests hit the live
   loopback address after any listener replacement and run on a flushed
-  SDK connection pool.
+  SDK connection pool. A request sent before can reach another program
+  that has taken the port, and gives it your token.
 - **Reopen streams when `listenerGeneration` or `address` changes.**
   Record `address` and `listenerGeneration` from `Start` (`1`
   initially) and compare them against each `SetDeviceState` result.
   When either value changes, update the base URL, cancel open SSE
   streams, reset idle HTTP connections, and resubscribe; when neither
-  changes, keep existing streams open.
+  changes, keep existing streams open. File links need a new `address`
+  too, and keep their signature (`32-local-auth.md` § File links).
 - **Restart only on failure.** Code `8` (not running) means the server
   must be started. Code `9` (listen failed) leaves the engine running
   without a listener: retry `SetDeviceState`, then stop and start if

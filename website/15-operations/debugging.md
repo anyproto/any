@@ -156,4 +156,4 @@ Streams end with `closed{reason}` — `server_shutdown`, `deauthorized`, `sdk_cl
 
 ## The embedded UI
 
-A standalone `any run` serves a small debug harness at `http://127.0.0.1:2046/ui` (space picker, object tree, members, chat) — handy for a visual check of what the API holds. `webUI.enabled: false` turns it off; app-embedded boots run headless.
+A standalone `any run` serves a small debug harness at `http://127.0.0.1:2046/ui` (space picker, object tree, members, chat) — handy for a visual check of what the API holds. `webUI.enabled: false` turns it off, and so does `auth.requireTokens`; app-embedded boots run headless.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
@@ -100,9 +101,7 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	if cfg.Managed() {
 		controlToken = opts.ControlToken
 		if controlToken == "" {
-			if controlToken, err = mintControlToken(); err != nil {
-				return fmt.Errorf("mint control token: %w", err)
-			}
+			controlToken = mintToken()
 			mintedToken = true
 		}
 	}
@@ -190,6 +189,13 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	defer func() { _ = ln.Close() }()
 	e.Listener = ln
 	boundAddr := ln.Addr().String()
+	tokenFile := config.ServerTokenPath(root, ln.Addr().(*net.TCPAddr).AddrPort())
+	if cfg.Managed() {
+		// The CLI would send what a killed standalone server left here.
+		_ = os.Remove(tokenFile)
+	} else if err := deps.writeServerToken(tokenFile); err != nil {
+		return fmt.Errorf("server token file: %w", err)
+	}
 	// Record the address for the CLI: now for an engine booted before
 	// the bind, and in publishEngine for every later boot.
 	deps.setBoundAddr(boundAddr)
@@ -217,7 +223,7 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	// Gated by the same flag as the /ui route mount (routes.go), so the
 	// advertised URL never outlives the handler. Silent on headless
 	// (app-embedded) boots — IOS-116.
-	if deps.cfg.WebUI.Enabled {
+	if deps.cfg.WebUIEnabled() {
 		lg.Info("web ui", zap.String("url", "http://"+boundAddr+"/ui"))
 	}
 
@@ -227,8 +233,11 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	case <-shutdown:
 		lg.Info("shutdown: POST /v1/shutdown")
 	case err := <-serveErr:
+		_ = os.Remove(tokenFile)
 		return fmt.Errorf("listen: %w", err)
 	}
+	// Before the address is free: its next server writes a file of this name.
+	_ = os.Remove(tokenFile)
 
 	// Tear the engine down first so streaming handlers write their
 	// final `closed` frame and every in-flight request drains before

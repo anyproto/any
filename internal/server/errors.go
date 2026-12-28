@@ -49,8 +49,6 @@ func codeForStatus(s int) string {
 		return "request.bad"
 	case http.StatusNotFound:
 		return "request.not_found"
-	case http.StatusMethodNotAllowed:
-		return "request.method_not_allowed"
 	case http.StatusRequestEntityTooLarge:
 		return "request.too_large"
 	case http.StatusNotImplemented:

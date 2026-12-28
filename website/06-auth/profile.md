@@ -23,7 +23,7 @@ curl -s http://127.0.0.1:2046/v1/account
 | Field | Meaning |
 |-------|---------|
 | `id` | the account identity — what other people put into ACL grants, mentions and one-to-one derivations |
-| `techSpaceId` | the account's private tech space — the `:spaceId` for account-level [bundles](../collaboration/bundles.html); it never appears in `GET /v1/spaces` |
+| `techSpaceId` | the account's private tech space — the `:spaceId` for account-level [bundles](../collaboration/bundles.html); it never appears in `GET /v1/spaces`; a key without full access does not get it, nor `deletion` |
 | `metadata` | the profile as stored locally; omitted when never set on this device |
 | `deletion` | the account's [deletion state](accounts.html#deleting-the-account-from-the-network) on the network; omitted while the network has never answered on this device |
 

@@ -19,7 +19,7 @@ any run                      foreground, 127.0.0.1:2046
 
 - One server serves **one account** at a time. Two accounts are two processes on two ports; they may share a data-dir root.
 - `--mode` says who owns the process: `standalone` (the user — keys on disk) or `managed` (a host app that supplies the account on every launch and holds a control token for sign-out, switching and shutdown).
-- The server binds **loopback only** and refuses anything else. There is no auth on the socket; the encrypted data and the account keys are the real boundary — see [Security model](security-model.html).
+- The server binds **loopback only** and refuses anything else. Callers send a token, optional unless `auth.requireTokens` is on — see [Security model](security-model.html).
 - Everything is under `/v1/`. `GET /v1/health` answers even before an account is booted.
 
 ## Day-one commands

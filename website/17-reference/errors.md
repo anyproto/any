@@ -30,15 +30,15 @@ Every error response from the any server — whatever the status code — has th
 | Status | When |
 |---|---|
 | 400 | validation error on body, path params or query string |
-| 401 | `auth.required` — the server has no account booted yet; `access.signature_rejected` — the invite service refused this account's signature |
-| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
+| 401 | `auth.required` — the server has no account booted yet; `token.invalid` — the token is missing, wrong or ended; `access.signature_rejected` — the invite service refused this account's signature |
+| 403 | ownership gates (`auth.not_managed`, `shutdown.not_managed`, `control.forbidden`), a token that does not allow the call (`token.forbidden`), a foreign `Host` (`request.foreign_host`), a denied request for a key (`key_request.denied`) and one from a web page (`request.from_web_page`), author-only data rules (`chat.not_author`), guest, reader and removed-member writes (`space.read_only`), ACL roles (`acl.forbidden`), the role in the parent of a child space (`space.parent_permission_denied`), foreign topic namespaces |
 | 404 | target not found (space, object, type, collection, record, version, route) |
 | 405 | the surface is not available on the tech space (`space.unsupported`) |
 | 409 | conflict — duplicate, precondition failed, not converged yet, feature disabled |
 | 410 | the target is gone for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413 | history view too large; request body over the 1 MB limit; avatar upload over the 1 MiB cap (`account.icon_too_large`) |
 | 415 | a body that is not `application/json` (`request.unsupported_media_type`); the avatar upload is not an accepted raster image (`account.icon_not_image`) |
-| 429 | the invite service is throttling this client (`access.rate_limited`) |
+| 429 | the invite service is throttling this client (`access.rate_limited`); too many tools wait for the user's answer (`key_request.too_many`) |
 | 500 | unexpected engine or server failure (`internal`); the stack goes to the server log only — plus the typed `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501 | route registered for an SDK surface that is not implemented yet |
 | 502 | the invite service is unreachable or answered unexpectedly (`access.unavailable`) |
@@ -64,10 +64,17 @@ Panics are converted to `500 internal` with a generic message.
 | `request.invalid_field` | 400 | a field value the endpoint refuses (bad identity, dataset outside an allowlist, …; `details.field`) |
 | `request.bad` | 400 | a malformed request the framework or a query parameter check rejected |
 | `request.not_found` | 404 | no route matches the path |
-| `request.method_not_allowed` | 405 | the path exists, the method does not |
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
-| `auth.required` | 401 | server unauthorized — `POST /v1/auth` first |
+| `request.foreign_host` | 403 | the `Host` header names something else than `localhost` or a loopback IP, and the server requires tokens or the call is `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id` or `PUT /v1/key-requests/:id` |
+| `token.invalid` | 401 | the token is malformed, unknown or ended while an account is open, the signature of a [file link](../operations/security-model.html#file-links) is wrong, or no token was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
+| `token.forbidden` | 403 | the token is valid and does not allow this operation; for a [key](../operations/security-model.html#keys-for-outside-tools) also another space, a write where it reads, or a bundle under `app:` that belongs to another app |
+| `key.not_found` | 404 | no key of the open account has this id |
+| `request.from_web_page` | 403 | a [request for a key](../operations/security-model.html#a-tool-asks-for-its-key) with an `Origin` header |
+| `key_request.denied` | 403 | the user denied the tool's request for a key |
+| `key_request.not_found` | 404 | the request for a key has ended, was answered or collected, or the secret is wrong |
+| `key_request.too_many` | 429 | five requests for a key wait for the user's answer |
+| `auth.required` | 401 | server unauthorized — `POST /v1/auth` first; also any call with a token the server does not know while no account is open, so a tool keeps its [key](../operations/security-model.html#keys-for-outside-tools) and tries again |
 | `auth.login_pending` | 503 | a login waits for the account's first sync — follow `GET /v1/auth?wait=<revision>` |
 | `auth.already_authorized` | 409 | `{}` while an account runs (a fresh account is never minted in place), or `DELETE /v1/auth/login` on an open account |
 | `auth.login_not_discardable` | 409 | `DELETE /v1/auth/login`: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; `login.json` unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed |
@@ -173,7 +180,7 @@ Panics are converted to `500 internal` with a generic message.
 | `dataset.module_unknown` | 400 | the dataset names a module the server does not compile in |
 | `dataset.module_owned` | 409 | fields or an index declared on a module-served dataset |
 | `dataset.module_reserved` | 400 | a part, dataset or bundle draft names a module reserved to the server's own installs (no shipped module is) |
-| `dataset.decl_invalid` | 400 | malformed part, dataset or index declaration — including `shared` on a module dataset, a ninth index, and removing a field a declared index names |
+| `dataset.decl_invalid` | 400 | malformed part, dataset or index declaration — including a non-dynamic `records` dataset without fields, `shared` on a module dataset, a ninth index, and removing the last field of a non-dynamic dataset or a field a declared index names |
 | `dataset.immutable` | 400 | PATCH of a pinned part, definition or field path (`details.path`) |
 | `upsert.requires_user_ids` | 400 | dataset not declared `idRule: user` |
 | `upsert.immutable_field` / `upsert.not_author` / `upsert.record_deleted` / `upsert.rejected` | 200 | per-record codes inside `rejections[]` — never HTTP errors |

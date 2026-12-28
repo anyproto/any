@@ -175,8 +175,10 @@ func (d *deps) fileGet(c echo.Context) error {
 //	@Param		spaceId	path	string	true	"Space ID"
 //	@Param		fileId	path	string	true	"File ID"
 //	@Param		variant	query	string	false	"Variant tag (default: original)"
+//	@Param		sig		query	string	false	"Signature of a file link, in place of a token (docs/32-local-auth.md § File links)"
 //	@Success	200
 //	@Success	206
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope

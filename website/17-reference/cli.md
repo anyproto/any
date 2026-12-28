@@ -13,6 +13,8 @@ order: 20
 --addr <host:port>     # bind address for `run`; connect address otherwise — default: the address
                        # the running server recorded (<account-dir>/server.addr), else 127.0.0.1:2046
 --control-token <hex>  # managed server's control token; prefer ANY_CONTROL_TOKEN (a flag is visible in ps)
+--api-token <token>    # the token to call with; prefer ANY_TOKEN. Default: the standalone server's own,
+                       # read from the data dir
 --timeout <duration>   # request timeout, default 30s (does not apply to streams)
 --verbose              # log the HTTP request/response to stderr
 ```
@@ -41,11 +43,20 @@ any auth logout                                                   # DELETE /v1/a
 any auth discard                                                  # DELETE /v1/auth/login: cancel a waiting login
 any auth status                                                   # GET /v1/auth
 any status                                                        # GET /v1/health
+any token create <name> [--tied-to-account]                       # POST /v1/tokens: a full-access token for an app
+any key create <name> [--app SLUG] [ACCESS]                       # POST /v1/keys: a lasting key for an outside tool
+any key list                                                      # GET /v1/keys
+any key change <id> <name> ACCESS                                 # PUT /v1/keys/:id: replaces the name and all the access
+any key revoke <id>                                               # DELETE /v1/keys/:id
+any key requests                                                  # GET /v1/key-requests: the tools that wait for your answer
+any key approve <code> [--space ID=read|write[:BUNDLE]]... [--all-spaces read|write] [--yes]   # PUT /v1/key-requests/:id: asks which spaces, then to confirm
+any key deny <code>                                               # PUT /v1/key-requests/:id
+#   ACCESS: [--space ID=read|write]... [--all-spaces read|write] [--full-access]
 any stop [--config PATH] [--data-dir PATH] [--account ID]         # signal the server holding the account lock
 any version                                                       # binary version, plus the server's when one runs
 ```
 
-`--mode managed` starts a host-owned server: it never resolves an account from disk, the phrase arrives over `POST /v1/auth` on every launch, and it prints its control token as the second stdout line (`CONTROL_TOKEN <hex>`). `auth login --replace` (switch in place) and `auth logout` are managed-only and need that token (`ANY_CONTROL_TOKEN`); `account delete` and `account revert-deletion` need it on a managed server. `any stop` sends no HTTP and takes no `--addr`: it finds the server by its held account lock and signals it — so it works against a wedged server and one on an ephemeral port; a standalone server refuses `POST /v1/shutdown`. Not available on Windows (no signal to send — stop the server with Ctrl-C).
+`--mode managed` starts a host-owned server: it never resolves an account from disk, the phrase arrives over `POST /v1/auth` on every launch, and it prints its control token as the second stdout line (`CONTROL_TOKEN <hex>`). `auth login --replace` (switch in place) and `auth logout` are managed-only and need that token (`ANY_CONTROL_TOKEN`); `account delete`, `account revert-deletion`, `token create` and `key` need it on a managed server. `any stop` sends no HTTP and takes no `--addr`: it finds the server by its held account lock and signals it — so it works against a wedged server and one on an ephemeral port; a standalone server refuses `POST /v1/shutdown`. Not available on Windows (no signal to send — stop the server with Ctrl-C).
 
 `any init` creates the data dir and an account wallet, printing the BIP-39 mnemonic to stderr once; a mnemonic that cannot be written fails it (exit 1) with the wallet already created. With `--mnemonic` / `--mnemonic-stdin` it restores an existing account (same phrase, same account id, a fresh device key) — prefer stdin so the phrase stays out of shell history. `--index` defaults to 1 (the any derivation index; 0 restores an anytype-derived account); `--new` forces an additional account. `any run` never creates wallets: with no resolvable account it starts unauthorized and waits for `any auth login`. See [Accounts](../auth/accounts.html).
 

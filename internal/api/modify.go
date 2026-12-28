@@ -1,14 +1,19 @@
 package api
 
 // ModifyResult is the response shape for Space.Modify, Space.Delete,
-// and PropertiesAPI.Set. Always includes versionId/changeId/recordIds
-// — clients use RecordIds[0] to read auto-derived ids when they
-// submitted a record with empty Id.
+// and PropertiesAPI.Set. RecordIds mirrors the input order — clients
+// use RecordIds[0] to read auto-derived ids when they submitted a
+// record with empty Id. ChangeId is empty on local-scope writes, and
+// both VersionId and ChangeId are empty when every record of a synced
+// write was refused because it does not exist on this device (nothing
+// is written).
 //
-// Rejections is the partial-success list: ops the handler refused at
-// apply time (kind mismatch, unknown property, immutable field…). The
-// change still committed with this versionId/changeId, but those ops
-// did not land. Empty / omitted means everything took.
+// Rejections lists the ops or records a handler refused (kind
+// mismatch, unknown property, immutable field, tombstoned or absent
+// record…). A record refused because it does not exist here is left
+// out of the change; other rejections come from a change that still
+// committed with this versionId/changeId while those ops did not
+// land. Empty / omitted means everything took.
 type ModifyResult struct {
 	VersionId  string        `json:"versionId"`
 	ChangeId   string        `json:"changeId"`

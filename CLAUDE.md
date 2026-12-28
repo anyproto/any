@@ -121,12 +121,16 @@ CI and release artifacts: `docs/18-ci.md`.
   map 1:1 onto endpoints.** No convenience endpoints that aggregate SDK
   calls. The consumer-side exceptions are search and backlinks (the
   local index), the event bus and processes, the local store, the editor
-  markdown bridge and catalog setup.
+  markdown bridge, catalog setup, and tokens, keys and key requests.
 - **Localhost-only.** The listener refuses non-loopback addresses. There
-  is no caller authentication and no rate limiting. `/v1` answers
-  `401 auth.required` until an account is booted, and a managed server's
-  control token expresses ownership, not identity. CORS admits only the
-  fixed desktop-shell allowlist in `routes.go`.
+  is no rate limiting. `/v1` answers `401 auth.required` until an account
+  is booted. CORS admits only the fixed desktop-shell allowlist in
+  `routes.go`.
+- **One token check, one table** (`docs/32-local-auth.md`). A new route
+  needs its rule in `routeAccessRules`; without one a test fails and the
+  route answers 404. `checkToken` is the only place that decides who may
+  call: no handler checks a token itself. A handler that a key gets a part
+  of asks `limitedKey`. Never log a token.
 - **Pretty-printed JSON** on the wire and on CLI stdout. No tables, no
   `--output`.
 - **One error shape** for every non-2xx:
@@ -226,7 +230,7 @@ server unreachable. When the server is down, print "start it with
 
 ## Out of scope (v1)
 
-- Remote access, TCP auth, TLS.
+- Remote access, TLS.
 - Install scripts and service files.
 - More than one account per process.
 - GUI beyond the `/ui` debug harness; gRPC or any transport other than
@@ -264,5 +268,6 @@ server unreachable. When the server is down, print "start it with
 | `docs/29-client-model.md` | the object model: types, collections, properties |
 | `docs/30-global-p2p.md` | global p2p: packaged relays, config block, debug and sync-status surfaces |
 | `docs/31-templates.md` | templates: the `template` collection, copy with `from`, the `any.template` stamp |
+| `docs/32-local-auth.md` | who may call the server: tokens, keys for outside tools, the owner's credential, `auth.requireTokens`, `Host` check |
 | `docs/search/` | search evaluation and tuning decisions |
 | `website/` | public docs site (`website/README.md` has its rules) |

@@ -68,7 +68,7 @@ data: {"reason":"overflow"}
 
 1. **`ready`** — sent once the subscription is registered. Wait for it before treating the stream as live.
 2. **`snapshot`** — sent once, right after `ready`. `records` is the materialized window; `total` / `hasNext` appear only with `includeTotal`. The snapshot and the first event sit at adjacent versions with nothing missed in between, so integrate the snapshot first, then apply changes in order.
-3. **`changes`** — a JSON array of one or more events, each `{versionId, added?, updated?, removed?}` (an empty list is omitted). `added` and `updated` carry the full post-apply `doc` plus the `$set` / `$unset` `ops` of the triggering change. Most clients overwrite their local entry with `doc`; clients that want atomic field merges apply `ops` (`path: []` with an object payload is a multi-field set at the record root). `$inc`, `$addToSet` and `$pull` are never emitted — the engine collapses them to the merged `$set` before delivery, so non-Go clients never reimplement CRDT merge rules.
+3. **`changes`** — a JSON array of one or more events, each `{versionId, added?, updated?, removed?}` (an empty list is omitted). `added` and `updated` carry the full post-apply `doc` plus the `$set` / `$unset` `ops` of the triggering change. Most clients overwrite their local entry with `doc`; clients that want atomic field merges apply `ops` (`path: []` with an object payload is a multi-field set at the record root) and read `modifiedAt` / `modifiedBy` from `doc` when present (`ops` can omit them). `$inc`, `$addToSet` and `$pull` are never emitted — the engine collapses them to the merged `$set` before delivery, so non-Go clients never reimplement CRDT merge rules.
 4. **`: keepalive`** — a comment every ~25 s while idle, defeating idle proxy timeouts.
 5. **`closed`** — terminal.
 
@@ -93,13 +93,13 @@ An object deletion also arrives as a removal with an empty `versionId`. Apply ev
 | Reason | Cause |
 |---|---|
 | `server_shutdown` | the server received a signal (or, on a managed server, `POST /v1/shutdown`); in-flight streams emit this frame before the listener goes down; a stream still writing a second later is cut |
-| `deauthorized` | the account behind the stream was torn down in place (`DELETE /v1/auth`, or a switch to another account) while the server stays up — re-read `GET /v1/auth` before resubscribing |
+| `deauthorized` | the account behind the stream was torn down in place (`DELETE /v1/auth`, or a switch to another account) while the server stays up — re-read `GET /v1/auth` before resubscribing; or the [key](../operations/security-model.html#keys-for-outside-tools) of the stream was revoked or changed |
 | `sdk_closed` | the space or the engine was closed |
 | `overflow` | events arrived faster than the client drained them and the mailbox (`mailboxCapacity`) filled; the engine closes the stream rather than drop events |
 | `drifted` | the engine could not keep the window equal to storage: its losses reached `driftBudgetPercent` of `limit`, a row could not be read, or the window could not be re-read after a rebuild of its rows |
 | `object_deleted` | the object behind a per-object stream (one object's dataset, one object's files) was deleted; the view is gone for good and a new POST for it is refused |
 
-Recovery is the same for all of them but `object_deleted`: **open a new POST and take the fresh snapshot**. There is no replay across reconnects and no resume cursor — the new snapshot already reflects current state, which is strictly cheaper than reconstructing it from a backlog. Before every attempt read `GET /v1/auth`: `authorized: false` means clear the view and wait on `GET /v1/auth?wait=<revision>` (a restart, or a managed host between accounts — the example below waits for the original account to come back; a host cancels the watcher on a deliberate sign-out), a different `accountId` means clear the view and stop. Make the same check after a 401, a failed request or a stream that ends without `closed` — an account switch can swallow the terminal frame.
+Recovery is the same for all of them but `object_deleted`: **open a new POST and take the fresh snapshot**. There is no replay across reconnects and no resume cursor — the new snapshot already reflects current state, which is strictly cheaper than reconstructing it from a backlog. Before every attempt read `GET /v1/auth`: `authorized: false` means clear the view and wait on `GET /v1/auth?wait=<revision>` (a restart, or a managed host between accounts — the example below waits for the original account to come back; a host cancels the watcher on a deliberate sign-out), a different `accountId` means clear the view and stop. Make the same check after a `401 auth.required`, a failed request or a stream that ends without `closed` — an account switch can swallow the terminal frame. A tool with a limited key makes it with `GET /v1/keys/me` ([Realtime](index.html)).
 
 `overflow` and `drifted` are split only so you can log and back off sensibly: a burst of `overflow` on a hot storage collection is the hint to raise `mailboxCapacity` (or to look at how slowly the consumer drains), a stream of `drifted` on a churny list paged past an offset is the hint to raise `driftBudgetPercent` or widen `limit`.
 
@@ -107,7 +107,7 @@ Recovery is the same for all of them but `object_deleted`: **open a new POST and
 
 ## Client example: fetch streaming, no EventSource
 
-Windowed subscribes are `POST`, so the browser's `EventSource` cannot open them. Parse the SSE frames from a streaming `fetch` body instead, and wrap the stream in one retry loop: a `closed` frame, a stream that ends without one, and a failed request all mean "open a new POST and replace the window with its snapshot" — except `closed{object_deleted}`, which ends the view: the object is gone and a new POST for it is refused. Node.js 18+ or an allowlisted desktop renderer (an ordinary web page hits the server's CORS policy); `SPACE` is a space id, `CHAT` the [general chat's root](../types/chat.html#finding-the-chat-object), `ACCOUNT` the `accountId` from `GET /v1/auth`. `windowChanged` is where your renderer goes — sort by `_ver.id`, then `id`, both descending, for this query — and `stop.abort()` is what the view calls on close:
+Windowed subscribes are `POST`, so the browser's `EventSource` cannot open them. Parse the SSE frames from a streaming `fetch` body instead, and wrap the stream in one retry loop: a `closed` frame, a stream that ends without one, and a request that failed for a passing reason all mean "open a new POST and replace the window with its snapshot" — except `closed{object_deleted}`, which ends the view: the object is gone and a new POST for it is refused. Node.js 18+ or an allowlisted desktop renderer (an ordinary web page hits the server's CORS policy); `SPACE` is a space id, `CHAT` the [general chat's root](../types/chat.html#finding-the-chat-object), `ACCOUNT` the `accountId` from `GET /v1/auth`. `windowChanged` is where your renderer goes — sort by `_ver.id`, then `id`, both descending, for this query — and `stop.abort()` is what the view calls on close:
 
 ```js
 const API = "http://127.0.0.1:2046/v1";
@@ -124,7 +124,7 @@ async function requireOK(res) {
   if (res.ok) return res;
   const body = await res.json().catch(() => null);
   throw Object.assign(new Error(body?.error?.code ?? `HTTP ${res.status}`),
-    { status: res.status });
+    { status: res.status, code: body?.error?.code });
 }
 
 async function expectedAccount(signal) {
@@ -219,8 +219,8 @@ async function run(signal) {
     } catch (e) {
       if (signal.aborted) return;
       if (e.status === 401) { messages.clear(); windowChanged(); }
-      // Retry transport/server failures, 401 and 429; other client errors need a fix.
-      if (e instanceof SyntaxError ||
+      // Retry transport/server failures, 429 and 401 auth.required; other client errors need a fix.
+      if (e instanceof SyntaxError || e.code === "token.invalid" ||
           (e.status >= 400 && e.status < 500 && ![401, 429].includes(e.status))) throw e;
       console.warn("Subscription interrupted:", e.message);
     }

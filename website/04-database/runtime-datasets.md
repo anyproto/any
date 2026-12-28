@@ -55,7 +55,7 @@ any type part dataset add $SPACE $TYPE $PART --draft @articles.json
 | `idRule` | `auto` (default: ids derived from the change, explicit client ids rejected) or `user` (caller-supplied, matched against `idPattern` / `idMaxLen`, defaults `[A-Za-z0-9._:-]+` / 128). |
 | `deleteBy` | `anyone` (default), `author` (requires a `stamp: creator` field; deletes by anyone else are dropped at apply) or `none` (no record delete at all: `delete-records` answers `409 dataset.undeletable` and writes nothing, a delete from another device is dropped at apply, so an id is never burned; object deletion still purges). |
 | `search` | `{title, text, scope?}` — which fields the search indexer extracts. `text` is one key or a non-empty array of keys joined in order. `scope` picks the index scope (default `basic`). |
-| `dynamic` | Keep undeclared keys permitted. |
+| `dynamic` | Keep undeclared keys permitted. A `records` dataset declares at least one field or sets `dynamic: true`. |
 | `skipHistory` | Exclude the dataset from version history. |
 | `shared` | Keep every object's records in one storage collection per space, readable across objects — [Shared datasets](#shared-datasets). A module dataset refuses it (`400 dataset.decl_invalid`). |
 | `indexes` | Declared secondary indexes, `[{key, fields, sparse?}]` — [Declared indexes](#declared-indexes). |
@@ -71,7 +71,7 @@ Per field:
 | `mutableBy` | Absent = write-once (writable only in the creating change). `author` (needs a creator stamp) or `any` allow later edits. Each allowed edit bumps `modifyTime` when declared. |
 | `stamp` | `creator` / `createTime` / `modifyTime` — derived at apply, client writes rejected. |
 
-A malformed declaration — unknown enum labels, `mutableBy: author` without a creator stamp, duplicate stamp kinds — fails with `400 request.invalid_field` or `400 dataset.decl_invalid`.
+A malformed declaration — unknown enum labels, a non-dynamic `records` dataset with no `fields`, `mutableBy: author` without a creator stamp, duplicate stamp kinds — fails with `400 request.invalid_field` or `400 dataset.decl_invalid`.
 
 ## What's pinned and what patches
 
@@ -97,7 +97,7 @@ A pinned path → `400 dataset.immutable`; an unknown `defId` → `404 sdk.not_f
 ## Evolution is additive
 
 - `POST …/datasets/:defId/fields` → `201 {fieldDefId}` appends a field. An added field is never `required` — it would reject the dataset's own history on fresh devices.
-- `DELETE …/datasets/:defId/fields/:fieldId` drops a field definition. Stored values stay; later writes to the field are rejected as undeclared on non-dynamic datasets. A removal that would invalidate the rest of the declaration (the creator stamp of an author-gated dataset) is refused, and so is the removal of a field a declared index names — `400 dataset.decl_invalid`; remove the index first.
+- `DELETE …/datasets/:defId/fields/:fieldId` drops a field definition. Stored values stay; later writes to the field are rejected as undeclared on non-dynamic datasets. A removal that would invalidate the rest of the declaration (the creator stamp of an author-gated dataset, or the last field of a non-dynamic dataset) is refused, and so is the removal of a field a declared index names — `400 dataset.decl_invalid`; remove the index first.
 - `DELETE …/datasets/:defId` tombstones the definition. Existing data is not cleaned up; subsequent writes drop once peers apply the removal; the search index evicts lazily.
 
 ```sh
@@ -148,10 +148,10 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/query \
   -d '{"objectId": "'$OBJ'", "dataset": "'$TYPE'_articles", "sort": ["-createdAt", "-id"], "limit": 50}'
 ```
 
-A `200` does not mean every record landed. The change commits, and whatever the handler refused at apply comes back in `rejections` — the same write without `upsert` on a fresh dataset is one, since strict mode updates only ids that exist:
+A `200` does not mean every record landed. Whatever the handler refused comes back in `rejections` — the same write without `upsert` on a fresh dataset is one, since strict mode updates only ids that exist (and leaves an absent record out of the change, so a batch with nothing left writes no change and returns empty `versionId` and `changeId`):
 
 ```json
-{ "versionId": "…", "changeId": "…", "recordIds": ["a1"],
+{ "versionId": "", "changeId": "", "recordIds": ["a1"],
   "rejections": [ { "recordIndex": 0, "recordId": "a1", "opIndex": -1, "reason": "…" } ] }
 ```
 

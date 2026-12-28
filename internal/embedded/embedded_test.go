@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/config"
+	"github.com/anyproto/any/internal/server"
 )
 
 // nodeconfFixture is the in-repo sanitized placeholder
@@ -522,4 +523,29 @@ func TestSelfShutdownClearsHandle(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, nextAddr)
 	Stop(true)
+}
+
+// TestRequireTokens: the option reaches the running server, and off is the
+// default.
+func TestRequireTokens(t *testing.T) {
+	require.False(t, assembleConfig(Options{}).Auth.RequireTokens)
+	resetState(t)
+	defer resetState(t)
+	root := t.TempDir()
+	addr, err := Start(Options{DataDir: root, ListenAddr: loopbackEphemeral, NodeconfYAML: nodeconfFixture(t), RequireTokens: true})
+	require.NoError(t, err)
+	own := server.ReadServerToken(root, addr)
+	for token, want := range map[string]int{"": http.StatusUnauthorized, own: http.StatusOK} {
+		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/v1/auth", nil)
+		require.NoError(t, err)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		// An unread reply can hold the server's stop for 5 s.
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		assert.Equal(t, want, resp.StatusCode, "with a token: %t", token != "")
+	}
 }

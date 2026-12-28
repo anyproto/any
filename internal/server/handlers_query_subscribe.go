@@ -262,8 +262,8 @@ func (d *deps) streamQuerySubscribe(c echo.Context, res *space.QueryResult, snap
 	}
 	w.Flush()
 
-	// waitCtx fires on client disconnect or server shutdown.
-	waitCtx, cancelWait := mergeCtx(c.Request().Context(), d.shutdownCtx)
+	// waitCtx fires on client disconnect and at the end of the session.
+	waitCtx, cancelWait := mergeCtx(c.Request().Context(), d.streamSession(c))
 	defer cancelWait()
 
 	keepalive := time.NewTicker(keepaliveInterval)
@@ -276,7 +276,7 @@ func (d *deps) streamQuerySubscribe(c echo.Context, res *space.QueryResult, snap
 		select {
 		case bres := <-batchCh:
 			if bres.err != nil {
-				return d.streamQuerySubscribeFinish(w, res.Sub, bres.err)
+				return d.streamQuerySubscribeFinish(c, res.Sub, bres.err)
 			}
 			batchCh = waitQueryBatch(mailbox, waitCtx)
 			if len(bres.events) == 0 {
@@ -301,44 +301,63 @@ func (d *deps) streamQuerySubscribe(c echo.Context, res *space.QueryResult, snap
 //   - mb.ErrClosed + Sub.Err()==ErrSubscriptionOverflow → closed{overflow}
 //   - mb.ErrClosed + Sub.Err()==ErrSubscriptionDrifted  → closed{drifted}
 //   - mb.ErrClosed + Sub.Err()==ErrObjectDeleted        → closed{object_deleted}
-//   - mb.ErrClosed + Sub.Err()==nil + engine teardown   → closed{server_shutdown | deauthorized}
+//   - mb.ErrClosed + Sub.Err()==nil + session ended     → closed{server_shutdown | deauthorized}
 //   - mb.ErrClosed + Sub.Err()==nil + nothing else      → closed{sdk_closed}
-//   - context error + engine teardown                   → closed{server_shutdown | deauthorized}
-//   - context error, no teardown                        → nothing (the client hung up)
+//   - context error + session ended                     → closed{server_shutdown | deauthorized}
+//   - context error, session alive                      → nothing (the client hung up)
 //
+// The session ends with the engine's teardown, or with the caller's key.
 // Sub.Err() returning nil on a closed mailbox covers both deliberate
-// caller close and SDK-driven teardown; we lean on shutdownCtx to
-// disambiguate the latter. The wait itself returns a context error
-// when shutdownCtx fires before the SDK closes the mailbox — the
-// normal teardown ordering — so that path emits the frame too. The
-// request context is no evidence of a hang-up during a teardown: the
+// caller close and SDK-driven teardown, so the session decides. The
+// wait itself returns a context error when the session ends before the
+// SDK closes the mailbox — the normal teardown ordering — so that path
+// emits the frame too. The request context is no evidence of a hang-up during a teardown: the
 // gate cancels it with the engine (routes.go), racing the wait, so a
 // teardown always writes the frame — to a client that did leave, the
 // write fails and nothing is lost.
-func (d *deps) streamQuerySubscribeFinish(w http.ResponseWriter, sub space.QuerySubscription, err error) error {
-	teardown := d.shutdownCtx != nil && d.shutdownCtx.Err() != nil
-	reason := ""
+func (d *deps) streamQuerySubscribeFinish(c echo.Context, sub space.QuerySubscription, err error) error {
+	w := c.Response()
+	reason := d.sessionCloseReason(c)
 	switch {
 	case !errors.Is(err, mb.ErrClosed):
-		if !teardown {
+		if reason == "" {
 			// The client hung up. Nothing to send.
 			return nil
 		}
-		reason = d.engineCloseReason()
 	case errors.Is(sub.Err(), space.ErrSubscriptionOverflow):
 		reason = api.SubscribeClosedOverflow
 	case errors.Is(sub.Err(), space.ErrSubscriptionDrifted):
 		reason = api.SubscribeClosedDrifted
 	case errors.Is(sub.Err(), space.ErrObjectDeleted):
 		reason = api.SubscribeClosedObjectDeleted
-	case teardown:
-		reason = d.engineCloseReason()
-	default:
+	case reason == "":
 		reason = api.SubscribeClosedSDKClosed
 	}
 	_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
 	flush(w)
 	return nil
+}
+
+// streamSession is the context that ends the streams of this call: the token's
+// session when it has one, else the engine's.
+func (d *deps) streamSession(c echo.Context) context.Context {
+	if tok := requestToken(c); tok != nil && tok.session != nil {
+		return tok.session
+	}
+	return d.shutdownCtx
+}
+
+// sessionCloseReason is why streamSession ended; "" while it has not. The
+// engine is asked first: its end can wake the stream before the key's session
+// has ended.
+func (d *deps) sessionCloseReason(c echo.Context) string {
+	if d.shutdownCtx != nil && d.shutdownCtx.Err() != nil {
+		return d.engineCloseReason()
+	}
+	if session := d.streamSession(c); session != nil && session.Err() != nil {
+		return api.SubscribeClosedDeauthorized // the key alone ended
+	}
+	return ""
 }
 
 // engineCloseReason is the terminal reason a stream reports once the

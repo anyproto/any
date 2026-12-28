@@ -42,7 +42,9 @@ type engine struct {
 	// local is the local store over the SDK's own DB (handlers_local.go);
 	// nil when local.enabled is false. No lifecycle of its own — the
 	// SDK opens and closes the file.
-	local   *localstore.Store
+	local *localstore.Store
+	// keys holds the account's keys (keys.go), in the SDK's own DB too.
+	keys    *keyStore
 	account string
 	// signKey is the account key, kept to sign requests the server makes
 	// on the account's behalf (POST /v1/account/access-code).
@@ -125,37 +127,36 @@ func (e *engine) getCloseReason() string {
 // SDK, and finally the instance lock. Nil-tolerant for a partially
 // built engine (boot failure, hand-built test fixtures).
 func (e *engine) closeResources(lg logger.CtxLogger) {
+	steps := newStepLog(lg, "engine close")
 	e.cancel()
+	var waitErr error
 	if !waitWG(&e.wg, gracefulShutdownDeadline) {
-		lg.Warn("engine goroutines did not finish in time")
+		waitErr = errGoroutinesTimeout
 	}
+	steps.step("goroutines", waitErr)
 	e.mu.Lock()
 	release := e.procRelease
 	e.procRelease = nil
 	e.mu.Unlock()
 	if release != nil {
 		release()
+		steps.step("processes", nil)
 	}
 	if e.indexer != nil {
-		if err := e.indexer.Close(); err != nil {
-			lg.Warn("indexer close", zap.Error(err))
-		}
+		steps.step("indexer", e.indexer.Close())
 	}
 	if e.push != nil {
-		if err := e.push.Close(); err != nil {
-			lg.Warn("push close", zap.Error(err))
-		}
+		steps.step("push", e.push.Close())
 	}
 	if e.sdk != nil {
-		if err := e.sdk.Close(); err != nil {
-			lg.Warn("sdk close", zap.Error(err))
-		}
+		steps.step("sdk", e.sdk.Close())
 	}
-	if err := e.lock.Release(); err != nil {
-		lg.Warn("release instance lock", zap.Error(err))
-	}
+	steps.step("instance lock", e.lock.Release())
+	steps.done(nil)
 	e.done.Store(true)
 }
+
+var errGoroutinesTimeout = errors.New("engine goroutines did not finish in time")
 
 // waitWG waits for the group with a deadline; false on timeout.
 func waitWG(wg *sync.WaitGroup, d time.Duration) bool {
@@ -215,6 +216,9 @@ type linksHook func(*engine) func(spaceId string, targets []string)
 type sdkHook func(*anysyncsdk.SDK)
 
 func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identity, open credential, onProcess processHook, onLinks linksHook, onSDK sdkHook) (_ *engine, err error) {
+	steps := newStepLog(engineLog, "engine boot")
+	// Runs last, after a failed boot's cleanup.
+	defer func() { steps.done(err) }()
 	// One read of the nodeconf feeds both the pin and the SDK, so the
 	// pinned network is the one the SDK joins.
 	nodeconf, networkId, err := configuredNetwork(cfg.Network)
@@ -246,6 +250,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		_ = lock.Release()
 		return nil, err
 	}
+	steps.step("lock", nil)
 
 	provider, createdKeys, err := open(ctx)
 	if err != nil {
@@ -285,12 +290,14 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	}
 	eng.account = account
 	eng.signKey = signKey
+	steps.step("keys", nil)
 
 	sdk, err := OpenSDK(ctx, cfg, nodeconf, id.Dir, provider)
 	if err != nil {
 		return nil, fmt.Errorf("open sdk: %w", err)
 	}
 	eng.sdk = sdk
+	steps.step("sdk", nil)
 	if onSDK != nil {
 		onSDK(sdk)
 	}
@@ -304,6 +311,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 			engineLog.Info("account pinned to network", zap.String("networkId", networkId))
 		}
 	}
+	steps.step("sdk setup", nil)
 
 	if cfg.Index.Enabled {
 		var hook func(indexer.ProcessUpdate)
@@ -319,6 +327,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 			return nil, fmt.Errorf("open indexer: %w", err)
 		}
 		eng.indexer = ix
+		steps.step("indexer", nil)
 	}
 
 	// Local store: device-local, non-CRDT collections in the SDK's
@@ -328,11 +337,16 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		eng.local = localstore.New(sdk.Store())
 	}
 
+	if eng.keys, err = openKeys(ctx, sdk.Store(), eng.ctx, sdk.TechSpaceId()); err != nil {
+		return nil, fmt.Errorf("open keys: %w", err)
+	}
+
 	derived, err := resolveDerivedSpaces(ctx, sdk)
 	if err != nil {
 		return nil, fmt.Errorf("resolve derived spaces: %w", err)
 	}
 	eng.derived = derived
+	steps.step("derived spaces", nil)
 
 	eng.startWork = func() {
 		// Refresh this device's registry row: os/version are
@@ -344,6 +358,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registerDevice).
 		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk) })
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
+		eng.spawn(eng.keys.keepLastUsed)
 
 		if eng.indexer != nil {
 			eng.indexer.Start(eng.ctx)
@@ -379,6 +394,40 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 
 // engineLog covers engine lifecycle noise that has no request context.
 var engineLog = logger.NewNamed("engine")
+
+// stepLog logs the steps of an engine boot or close, each with its
+// duration.
+type stepLog struct {
+	start time.Time
+	last  time.Time
+	msg   string
+	lg    logger.CtxLogger
+}
+
+func newStepLog(lg logger.CtxLogger, msg string) *stepLog {
+	now := time.Now()
+	return &stepLog{start: now, last: now, msg: msg, lg: lg}
+}
+
+// step logs the step that ran since the previous one: Info, or Warn
+// with err when it failed.
+func (s *stepLog) step(name string, err error) {
+	now := time.Now()
+	s.log(name, now.Sub(s.last), err)
+	s.last = now
+}
+
+// done logs the total, with err when the phase failed.
+func (s *stepLog) done(err error) { s.log("done", time.Since(s.start), err) }
+
+func (s *stepLog) log(name string, d time.Duration, err error) {
+	fields := []zap.Field{zap.String("step", name), zap.Duration("dur", d)}
+	if err != nil {
+		s.lg.Warn(s.msg, append(fields, zap.Error(err))...)
+		return
+	}
+	s.lg.Info(s.msg, fields...)
+}
 
 // registerDevice upserts THIS device's row in the account's tech-space
 // devices registry (docs/23-devices.md): os and version are stamped
@@ -556,6 +605,7 @@ func (d *deps) openEngine(eng *engine) {
 		eng.startWork = nil
 	}
 	d.push = eng.push
+	d.keys.Store(eng.keys)
 	if eng.sdk != nil {
 		// Before the first event stream: no delete goes unseen.
 		d.eventsNet().followSpaces(eng)
@@ -911,6 +961,7 @@ func (d *deps) clearEngineFields() {
 	d.indexer = nil
 	d.push = nil
 	d.local = nil
+	d.keys.Store(nil)
 	d.account = ""
 	d.accountDir = ""
 	d.signKey = nil

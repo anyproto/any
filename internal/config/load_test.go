@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoad_DefaultsOnly(t *testing.T) {
@@ -421,7 +424,7 @@ func isolateEnv(t *testing.T) {
 		"ANY_DATA_DIR", "ANY_MODE", "ANY_ACCOUNT", "ANY_LISTEN_ADDR", "ANY_WALLET_PATH", "ANY_LOG_LEVEL",
 		"ANY_WALLET_PASSKEY", "XDG_CONFIG_HOME", "ANY_NETWORK_NODECONF_PATH",
 		"ANY_PUSH_ENABLED", "ANY_PUSH_PEER_ID", "ANY_PUSH_ADDRS",
-		"ANY_ACCESS_REDEEM_URL", "ANY_P2P_GLOBAL_ENABLED",
+		"ANY_ACCESS_REDEEM_URL", "ANY_P2P_GLOBAL_ENABLED", "ANY_AUTH_REQUIRE_TOKENS",
 		"ANY_INDEX_ENABLED", "ANY_INDEX_EMBEDDER", "ANY_INDEX_EMBED_START_DELAY",
 		"ANY_INDEX_OLLAMA_URL", "ANY_INDEX_OLLAMA_MODEL",
 		"ANY_INDEX_OPENAI_BASE_URL", "ANY_INDEX_OPENAI_MODEL",
@@ -471,4 +474,33 @@ func TestLoad_GlobalP2PEnvOverride(t *testing.T) {
 			t.Error("a value that cannot be read must fail, not silently keep the layer on")
 		}
 	})
+}
+
+// TestLoad_RequireTokens: off by default, the environment wins over the
+// file, and a value it cannot parse is an error rather than "off".
+func TestLoad_RequireTokens(t *testing.T) {
+	isolateEnv(t)
+	cfg, err := Load(Flags{})
+	require.NoError(t, err)
+	assert.False(t, cfg.Auth.RequireTokens)
+	assert.True(t, cfg.WebUIEnabled())
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("auth:\n  requireTokens: true\n"), 0o644))
+	cfg, err = Load(Flags{ConfigPath: path})
+	require.NoError(t, err)
+	assert.True(t, cfg.Auth.RequireTokens)
+	assert.False(t, cfg.WebUIEnabled())
+
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "false")
+	cfg, err = Load(Flags{ConfigPath: path})
+	require.NoError(t, err)
+	assert.False(t, cfg.Auth.RequireTokens, "the environment wins over the file")
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "1")
+	cfg, err = Load(Flags{})
+	require.NoError(t, err)
+	assert.True(t, cfg.Auth.RequireTokens)
+	t.Setenv("ANY_AUTH_REQUIRE_TOKENS", "yes please")
+	_, err = Load(Flags{})
+	require.Error(t, err)
 }

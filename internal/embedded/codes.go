@@ -2,6 +2,7 @@ package embedded
 
 import (
 	"errors"
+	"syscall"
 
 	"github.com/anyproto/any/internal/indexer"
 	"github.com/anyproto/any/internal/server"
@@ -43,6 +44,9 @@ const (
 	// CodeListenFailed: the server is running without a listening socket
 	// (ErrListen). Call again, or stop and start.
 	CodeListenFailed int32 = 9
+	// CodeAddressInUse: another program has the port Start was given. The
+	// host starts again on another port, and its file links change.
+	CodeAddressInUse int32 = 10
 )
 
 // Code maps a Start or SetDeviceState error to its result code; nil is
@@ -68,6 +72,8 @@ func Code(err error) int32 {
 		return CodeIndexRebuildRequired
 	case server.StoreCorrupt(err):
 		return CodeStoreCorrupt
+	case errors.Is(err, syscall.EADDRINUSE):
+		return CodeAddressInUse
 	default:
 		return CodeBootFailed
 	}

@@ -81,7 +81,7 @@ curl http://127.0.0.1:2046/v1/health
 # { "status": "ok", "version": "any v0.1.2 (commit 1a2b3c4, built 2026-09-09)", "account": "A8tR…", "bootstrapping": false, … }
 ```
 
-The loopback address is the trust boundary: no TLS, no per-client authentication, and a refusal to bind anything else. A server a host app spawns in managed mode additionally gates logout, account switch and shutdown behind a control token ([Security model](../operations/security-model.html)).
+The server refuses to bind anything but loopback and has no TLS. Callers send a token, which is optional unless `auth.requireTokens` is on. A server a host app spawns in managed mode additionally gates sign-in, logout, account switch and shutdown behind a control token ([Security model](../operations/security-model.html)).
 
 ## Clients and anyrt
 
