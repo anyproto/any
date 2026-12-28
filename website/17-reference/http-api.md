@@ -27,7 +27,7 @@ Every dataset write — `/modify`, `/delete-records`, and the chat and editor ha
   "recordIds": ["<id>"], "rejections": [] }
 ```
 
-`recordIds` mirrors the input order (`recordIds[0]` is the server-derived id on a create; on a shared dataset each is `<objectId>/<recordId>`); `rejections` appears only when a handler dropped an op. Writes never return the record body — read it back through `/query` or live through `/query/subscribe` (see [Reading data](../database/reading-data.html)).
+`recordIds` mirrors the input order (`recordIds[0]` is the server-derived id on a create; on a shared dataset each is `<objectId>/<recordId>`); `rejections` appears only when a handler dropped an op or record (`versionId` and `changeId` are `""` when every record was refused because it does not exist here and no change was written; `changeId` is also `""` on local-scope writes). Writes never return the record body — read it back through `/query` or live through `/query/subscribe` (see [Reading data](../database/reading-data.html)).
 
 ## Meta
 
@@ -257,13 +257,13 @@ A version is a `changeId`. Errors: `404 history.version_not_found`, `404 history
 | POST | `…/types/:typeId/parts` | `{key, name?, icon?, pos?, hidden?, ui?, uses?, datasets?: [dataset draft]}` | 201 `{partId}` | one change; `409 dataset.key_conflict`, `400 dataset.decl_invalid`, `400 dataset.module_unknown`, `400 dataset.module_reserved`, `409 dataset.module_owned` |
 | PATCH | `…/types/:typeId/parts/:partId` | `{set, unset}` | 204 | `name`, `icon`, `pos`, `hidden`, `ui`, `uses`; `400 dataset.immutable` |
 | DELETE | `…/types/:typeId/parts/:partId` | — | 204 | removes the part and its datasets |
-| POST | `…/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset without a key is `400 request.missing_field`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
+| POST | `…/types/:typeId/parts/:partId/datasets` | `{key?, module?, displayName?, idRule?, deleteBy?, search?, shared?, fields, indexes?, …}` | 201 `{datasetDefId, collection}` | the storage collection is `<typeId>_<key>`, or the module's canonical one when a module dataset names no key or that canonical name; a records dataset requires a key (`400 request.missing_field`) and at least one field or `dynamic: true`; `shared` and `indexes` are records-only; `409 dataset.key_conflict`, `400 dataset.decl_invalid` |
 | GET | `…/types/:typeId/datasets` | — | `{datasets: [DatasetDef]}` | flat compiled view; each carries its storage `collection`, `module`, `partId`, and `shared?`, `indexes?: [{id, key, fields, sparse?, invalid?, invalidReason?}]` |
 | PATCH | `…/types/:typeId/datasets/:defId` | `{set, unset}` | 204 | display leaves only; `400 dataset.immutable` |
 | DELETE | `…/types/:typeId/datasets/:defId` | — | 204 | |
 | POST | `…/types/:typeId/datasets/:defId/fields` | field def | 201 `{fieldDefId}` | never `required` |
 | PATCH | `…/types/:typeId/datasets/:defId/fields/:fieldId` | `{set, unset}` | 204 | `name`, `description`, `xFormat.*`; `400 dataset.immutable` |
-| DELETE | `…/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | a field a declared index names is `400 dataset.decl_invalid` |
+| DELETE | `…/types/:typeId/datasets/:defId/fields/:fieldId` | — | 204 | removing the last field of a non-dynamic dataset, a required creator stamp, or a field a declared index names is `400 dataset.decl_invalid` |
 | POST | `…/types/:typeId/datasets/:defId/indexes` | `{key, fields, sparse?}` | 201 `{indexDefId}` | one to four fields; at most eight indexes per dataset; pinned; `400 dataset.decl_invalid`, `409 dataset.module_owned`, `404 sdk.not_found` |
 | DELETE | `…/types/:typeId/datasets/:defId/indexes/:indexId` | — | 204 | `404 sdk.not_found` |
 | GET | `/v1/spaces/:spaceId/collections` | `includeHidden?` | `{collections}` | the meta row `collection` first, then the registered hidden `template`, `miniapp` and `bin`, then user collections |

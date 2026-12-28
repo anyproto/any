@@ -128,18 +128,26 @@ delete) handlers — returns the same shape, `api.ModifyResult`:
   "rejections": [] }
 ```
 
-- `versionId` is the **change's** VersionId. Clients running the
-  subscribe-then-query-then-apply recipe stamp `_ver.<op.path> =
-  versionId` on the touched paths to pre-seed dedup against the matching
-  live event, and use it to order their own writes against remote ones.
-  (Distinct from `_ver.id`, the per-record creation marker — a stable
-  id, not a per-edit version.)
+- `versionId` is the **change's** VersionId. When non-empty, clients
+  running the subscribe-then-query-then-apply recipe stamp
+  `_ver.<op.path> = versionId` on the accepted paths to pre-seed dedup
+  against the matching live event, and use it to order their own writes
+  against remote ones. (Distinct from `_ver.id`, the per-record creation
+  marker — a stable id, not a per-edit version.) Empty when every record
+  of a synced write was refused because it does not exist here (no
+  change is written; never stamp `_ver` with an empty `versionId`).
+- `changeId` is the change's CID (`""` on local-scope writes and when no
+  change was written).
 - `recordIds` mirrors the input record order. On creates it carries the
   server-derived id (`recordIds[0]`); on edit / delete / react it echoes
   the target id.
-- `rejections` is omitted unless a handler dropped an op (partial
-  success). The bespoke chat/editor handlers answer a rejected op with
-  an error response instead, so it never appears there.
+- `rejections` is omitted unless a handler dropped an op or record. A
+  record refused because it does not exist here (a strict modify of an
+  absent id, or an author-gated delete of one) is left out of the
+  change, and when no record of the batch remains, no change is written
+  (`versionId` and `changeId` are `""`). The bespoke chat/editor
+  handlers answer a rejected op with an error response instead, so it
+  never appears there.
 
 Writes never return the record body — read it back through `/query` (or
 live via `/query/subscribe`). One write shape across the whole API.
@@ -3394,9 +3402,12 @@ the dataset's rules refuse (an id outside the pattern or over the
 length, a required field missing from a create, a write-once field, a
 value below the declared shape) fails the call with
 `400 dataset.validation`, and nothing is written. `rejections` in a
-`200` carries what only apply decides per record: a tombstoned id, a
+`200` carries per-record and per-op refusals: a tombstoned id, a
 strict update of an absent id, an author-only field written by another
-author. Screening a batch record by record is `/upsert`'s job
+author. A strict update of an absent id (and an author-gated delete of
+one on `/delete-records`) is left out of the change; if no record of
+the batch remains, nothing is written and `versionId` and `changeId`
+are both `""`. Screening a batch record by record is `/upsert`'s job
 (§ Upsert records).
 
 The body takes an optional **`scope`** selecting the write route:
@@ -4181,7 +4192,8 @@ collection}` (or inline in the part's `datasets` on `POST …/parts`):
   dataset's entries land under — absent = `basic`. Scopes are the open
   slug set `/search` filters on; `props` inherits that scope's
   FTS-only rule (never embedded).
-- `dynamic` (free-form keys next to the declared fields) /
+- `dynamic` (free-form keys next to the declared fields; a `records`
+  dataset declares at least one field or sets `dynamic: true`) /
   `skipHistory` (out of version history; applies from the next time
   the object's history index opens) / per-field `scope` (`synced`
   default or `local`) and `shape` (`{kind, items?, properties?}`).
@@ -4212,9 +4224,10 @@ move is checked against the field's kind). The behavioral declaration —
 pinned → `400 dataset.immutable`. `404 sdk.not_found` when the field is
 not on this dataset. Returns `204`.
 
-A malformed declaration (unknown enum labels, `mutableBy: author`
-without a creator stamp, duplicate stamp kinds, …) → `400
-request.invalid_field` or `400 dataset.decl_invalid`.
+A malformed declaration (unknown enum labels, a non-dynamic `records`
+dataset with no `fields`, `mutableBy: author` without a creator stamp,
+duplicate stamp kinds, …) → `400 request.invalid_field` or `400
+dataset.decl_invalid`.
 
 **Semantics of the pinning model:** behavioral parts — `key` (and with
 it the storage collection name), `module`, `dynamic`,
@@ -4244,8 +4257,9 @@ would silently no-op).
 (values stay stored; subsequent writes to the field are rejected as
 undeclared on non-dynamic datasets; a removal that would invalidate
 the remaining declaration — e.g. the creator stamp of an author-gated
-dataset — is refused, and so is the removal of a field a declared
-index names: `400 dataset.decl_invalid`, remove the index first). The SDK keys field definitions by (typeId,
+dataset, or the last field of a non-dynamic dataset — is refused, and
+so is the removal of a field a declared index names: `400
+dataset.decl_invalid`, remove the index first). The SDK keys field definitions by (typeId,
 fieldId) — `:defId` rides the URI for hierarchy only.
 
 `GET …/types/:typeId/datasets` returns the compiled view:

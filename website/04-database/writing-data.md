@@ -18,10 +18,10 @@ Writes are purpose-built endpoints, not a generic document PUT: property values 
 
 | Field | Meaning |
 |-------|---------|
-| `versionId` | The change's position in the object's DAG on this peer — not comparable across peers. Stamp `_ver.<path> = versionId` on the records you just wrote so the matching live event is recognised as your own and not double-applied. |
-| `changeId` | The CID of the change — also the handle for [version history](version-history.html). Empty for local-scope writes. |
+| `versionId` | The change's position in the object's DAG on this peer — not comparable across peers. When non-empty, stamp `_ver.<path> = versionId` on the accepted paths you just wrote so the matching live event is recognised as your own and not double-applied. Empty when every record of a synced write was refused because it does not exist here (no change is written). |
+| `changeId` | The CID of the change — also the handle for [version history](version-history.html). Empty for local-scope writes and when no change was written. |
 | `recordIds` | Mirrors the input record order; `recordIds[0]` is the derived id of a created record. |
-| `rejections` | When present, per-op refusals: `{recordIndex, recordId?, opIndex, reason}`. `opIndex: -1` means the whole record was rejected. The write itself succeeded for everything else. |
+| `rejections` | When present, per-op or per-record refusals: `{recordIndex, recordId?, opIndex, reason}`. `opIndex: -1` means the whole record was rejected. Records refused because they do not exist here (a strict modify of an absent id, or an author-gated delete of one) are left out of the change; if none remain, nothing is written (`versionId` and `changeId` are `""`), otherwise the write succeeded for everything else. |
 
 No write returns the record body. Read it back through [`/query`](reading-data.html).
 
