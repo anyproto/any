@@ -32,9 +32,11 @@ var errKeyNotFound = errors.New("no such key")
 type keyRecord struct {
 	api.KeyInfo
 	Hash string `json:"hash"`
-	// Wanted has each bundle the tool asked a space for, and the ids of the
-	// spaces the owner chose for it (key_requests.go).
-	Wanted map[string][]string `json:"wanted,omitempty"`
+	// Asked has the bundles the tool asked spaces for, sorted. Uses has, by the
+	// id of a space, those the owner chose it for; none when it is not there or
+	// empty (key_requests.go).
+	Asked []string            `json:"asked,omitempty"`
+	Uses  map[string][]string `json:"uses,omitempty"`
 }
 
 // access is what the key may do in one of the account's spaces: read, write,
@@ -248,10 +250,8 @@ func (s *keyStore) replace(ctx context.Context, id, name string, access api.KeyA
 	}
 	rec := old.key.record()
 	rec.Name, rec.KeyAccess = name, access
-	rec.Wanted = maps.Clone(rec.Wanted)
-	for bundle, ids := range rec.Wanted {
-		rec.Wanted[bundle] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return rec.access(id) == "" })
-	}
+	rec.Uses = maps.Clone(rec.Uses)
+	maps.DeleteFunc(rec.Uses, func(spaceId string, _ []string) bool { return rec.access(spaceId) == "" })
 	if err := s.save(ctx, rec, nil); err != nil {
 		return api.KeyInfo{}, err
 	}

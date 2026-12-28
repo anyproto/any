@@ -120,28 +120,28 @@ func (s *keyStore) collectRequest(ctx context.Context, id, secret string) (text 
 }
 
 // allow gives the key what the owner chose for a request, on top of what it
-// has. It writes to clones: a call may be reading the record this one is from.
+// has. A space chosen again keeps the uses the request did not name. It writes
+// to clones: a call may be reading the record this one is from.
 func (rec *keyRecord) allow(r *keyRequest) {
+	var asked []string
+	for _, want := range r.Wanted {
+		asked = append(asked, want.Bundle)
+	}
+	rec.Asked = slices.Concat(rec.Asked, asked)
+	slices.Sort(rec.Asked)
+	rec.Asked = slices.Compact(rec.Asked)
 	rec.AllSpaces = cmp.Or(r.answer.AllSpaces, rec.AllSpaces)
 	rec.Spaces = slices.Clone(rec.Spaces)
+	uses := map[string][]string{}
+	maps.Copy(uses, rec.Uses)
 	for _, chosen := range r.answer.Spaces {
 		if i := slices.IndexFunc(rec.Spaces, func(sp api.KeySpace) bool { return sp.SpaceId == chosen.SpaceId }); i >= 0 {
 			rec.Spaces[i] = chosen.KeySpace
 		} else {
 			rec.Spaces = append(rec.Spaces, chosen.KeySpace)
 		}
+		kept := slices.DeleteFunc(slices.Clone(uses[chosen.SpaceId]), func(bundle string) bool { return slices.Contains(asked, bundle) })
+		uses[chosen.SpaceId] = append(kept, chosen.Bundles...)
 	}
-	wanted := map[string][]string{}
-	maps.Copy(wanted, rec.Wanted)
-	for _, want := range r.Wanted {
-		ids := slices.Clone(wanted[want.Bundle])
-		for _, chosen := range r.answer.Spaces {
-			ids = slices.DeleteFunc(ids, func(id string) bool { return id == chosen.SpaceId })
-			if slices.Contains(chosen.Bundles, want.Bundle) {
-				ids = append(ids, chosen.SpaceId)
-			}
-		}
-		wanted[want.Bundle] = ids
-	}
-	rec.Wanted = wanted
+	rec.Uses = uses
 }
