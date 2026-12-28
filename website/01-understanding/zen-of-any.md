@@ -15,7 +15,7 @@ Every caller of the server's data — the CLI, the web UI, a language binding, a
 0  success      1  user error / 4xx      2  server error / 5xx      3  can't reach server
 ```
 
-The server refuses to bind anything but a loopback address and does not authenticate callers — the loopback interface is the trust boundary. What a server gates is ownership: a host-managed server accepts login, sign-out, account switches and shutdown only with its control token ([Security model](../operations/security-model.html)).
+The server refuses to bind anything but a loopback address. It checks the token a caller sends, and with `auth.requireTokens` refuses a call without one. Ownership is gated apart: a host-managed server accepts login, sign-out, account switches and shutdown only with its control token ([Security model](../operations/security-model.html)).
 
 ## 2. Reads go through `/query` and `/query/subscribe`
 

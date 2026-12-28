@@ -48,13 +48,17 @@ listen:
 webUI:
   enabled: true
 
-# Auth — wallet location, passkey env var name.
+# Auth — wallet location, passkey env var name, tokens of the callers.
 auth:
   walletPath: ""                      # explicit wallet file = manual mode
                                       # (no per-account nesting; generated
                                       # when missing); default: resolved
                                       # per account
   passkeyEnv: ANY_WALLET_PASSKEY      # env var name to read the passkey from
+  requireTokens: false                # refuse every call without a token but
+                                      # GET /v1/health and a tool's request
+                                      # for a key, and a foreign Host; /ui is
+                                      # not served (32-local-auth.md)
 
 # any-sync network. Precedence: inline nodeconf → nodeconfPath → the
 # EMBEDDED default (internal/config/nodeconf-prod.yml), which is the
@@ -317,6 +321,10 @@ ANY_ACCOUNT=A8tR...                   # account selector (config: account; stand
 ANY_CONTROL_TOKEN=...                 # CLI only — the managed server's control
                                       # token, sent as X-Any-Control-Token on every
                                       # request (same as --control-token)
+ANY_TOKEN=...                         # CLI only — an app token, sent as
+                                      # Authorization: Bearer (same as --api-token)
+ANY_AUTH_REQUIRE_TOKENS=true          # auth.requireTokens; a value that is no
+                                      # boolean fails the start
 ANY_LISTEN_ADDR=127.0.0.1:7002
 ANY_WALLET_PATH=/var/lib/any/wallet.key  # overrides auth.walletPath
 ANY_WALLET_PASSKEY=...                # the passkey (default name of auth.passkeyEnv)
@@ -479,6 +487,8 @@ and `--account` (`01-cli.md` § Meta).
 --addr <host:port>           # default: the address the one running server
                              # under the data dir recorded, else 127.0.0.1:2046
 --control-token <hex>        # managed server's control token (or ANY_CONTROL_TOKEN)
+--api-token <token>          # the token to call with (or ANY_TOKEN); default: the
+                             # standalone server's own, from its file in the data dir
 --timeout <duration>         # request timeout, default 30s
 --verbose                    # log HTTP exchange to stderr
 ```

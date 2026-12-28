@@ -113,6 +113,10 @@ type deps struct {
 	// local.disabled; existing collections stay untouched on disk.
 	local *localstore.Store
 
+	// keys holds the open account's keys (keys.go); nil without an account.
+	// Atomic because checkToken reads it outside the gate.
+	keys atomic.Pointer[keyStore]
+
 	// shutdownCtx is the LIVE ENGINE's context: it cancels when that
 	// engine's teardown begins (process exit, logout, account switch).
 	// Streaming handlers select on Done to write their final `closed`
@@ -167,10 +171,12 @@ type deps struct {
 	cfg    config.Config
 	runCtx context.Context
 
-	// controlToken gates the managed-mode control operations (auth
-	// verbs + shutdown); empty on a standalone server, where those
-	// operations are refused by mode instead. See control.go.
+	// controlToken opens the accessControl routes of a managed server;
+	// empty on a standalone one, whose owner has a Bearer token instead
+	// (servertoken.go).
 	controlToken string
+	// tokens are the Bearer tokens the server accepts (tokens.go).
+	tokens tokenStore
 	// engineClosed is RunOptions.EngineClosed.
 	engineClosed func()
 	// boundAddr is the listener's resolved address and addrDir is the live
@@ -263,16 +269,20 @@ func (d *deps) bootstrapping() bool {
 	}
 }
 
-// @Summary	Health check
-// @Tags		system
-// @Produce	json
-// @Success	200	{object}	api.HealthResponse
-// @Router		/health [get]
+// @Summary		Health check
+// @Description	On a server that requires tokens, a call without one gets `status`, `version` and `tokensRequired` only.
+// @Tags			system
+// @Produce		json
+// @Success		200	{object}	api.HealthResponse
+// @Router			/health [get]
 func (d *deps) health(c echo.Context) error {
+	public := api.HealthPublic{Status: "ok", Version: version.String(), TokensRequired: d.cfg.Auth.RequireTokens}
+	if d.cfg.Auth.RequireTokens && requestToken(c) == nil {
+		return c.JSON(http.StatusOK, public)
+	}
 	account, login := d.authState()
 	return c.JSON(http.StatusOK, api.HealthResponse{
-		Status:        "ok",
-		Version:       version.String(),
+		HealthPublic:  public,
 		StartedAt:     d.startedAt,
 		NetworkId:     d.networkId,
 		Account:       account,
@@ -313,9 +323,6 @@ func (d *deps) shutdownHandler(c echo.Context) error {
 	if !d.cfg.Managed() {
 		return writeError(c, http.StatusForbidden, "shutdown.not_managed",
 			"standalone server: stop it with `any stop` or a signal", nil)
-	}
-	if !d.requireControl(c) {
-		return nil
 	}
 	select {
 	case d.shutdown <- struct{}{}:

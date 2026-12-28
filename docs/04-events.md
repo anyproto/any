@@ -51,7 +51,9 @@ user-space. The CLI (`any query-subscribe`) and Go client
      place (`DELETE /v1/auth`, or a `POST /v1/auth` switch to another
      account) while the server stays up. Re-read `GET /v1/auth`
      before resubscribing: the server is unauthorized or serving a
-     different account (`03-api.md` § Auth).
+     different account (`03-api.md` § Auth). A stream opened with a key
+     also ends so when the key is revoked or changed
+     (`32-local-auth.md` § Keys).
    - `sdk_closed` — SDK released the underlying subscription (space
      or SDK closed).
    - `overflow` — per-sub mailbox filled before the consumer could

@@ -1,0 +1,128 @@
+package server
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/anyproto/any-sync-sdk/space"
+	"github.com/labstack/echo/v4"
+	"go.uber.org/zap"
+
+	"github.com/anyproto/any/internal/api"
+)
+
+// marksTimeout bounds the list of the spaces, and then again the look into
+// them: a space that is still loading would use up the time of both.
+const marksTimeout = time.Second
+
+// appBundlePrefix starts the ids of the bundles by which apps mark their
+// spaces, app:<slug>/<use>.
+const appBundlePrefix = "app:"
+
+func appBundles(app string) string { return appBundlePrefix + app + "/" }
+
+// ownsBundle reports whether the key may install, change and remove the
+// bundle: of those under "app:", its own app's. A nil key limits nothing.
+func (k *apiKey) ownsBundle(id string) bool {
+	return k == nil || !strings.HasPrefix(id, appBundlePrefix) || k.App != "" && strings.HasPrefix(id, appBundles(k.App))
+}
+
+func appBundleForbidden(c echo.Context) error {
+	return tokenForbidden(c, `the bundle belongs to another app: under "app:" a key has only its own app's`)
+}
+
+// isMark reports whether the id is app:<slug>/<use>. Others under "app:" are
+// no marks: any member who writes the space can install one, with any text in
+// its id.
+func isMark(id string) bool {
+	rest, under := strings.CutPrefix(id, appBundlePrefix)
+	app, use, _ := strings.Cut(rest, "/")
+	return under && appSlugRe.MatchString(app) && appSlugRe.MatchString(use)
+}
+
+// findMarks lists the active spaces of the account with their marks. While
+// complete is false, a missing mark proves nothing. One-to-one spaces and those
+// of Any's own apps are read too, but complete does not wait for them.
+func (d *deps) findMarks(ctx context.Context) (spaces []api.SpaceMarks, complete bool) {
+	listCtx, cancel := context.WithTimeout(ctx, marksTimeout)
+	defer cancel()
+	devices, err := d.sdk.Spaces().ListDevices(listCtx)
+	onlyDevice := err == nil && !slices.ContainsFunc(devices, func(dev space.Device) bool { return dev.PeerId != d.sdk.PeerId() })
+	// Before the list is read: a later sync says nothing about an earlier list.
+	tech, err := d.sdk.Spaces().Get(listCtx, d.sdk.TechSpaceId())
+	complete = err == nil && indexSynced(listCtx, tech, onlyDevice)
+	infos, err := d.sdk.Spaces().List(listCtx)
+	if err != nil {
+		authLog.Warn("spaces not listed", zap.Error(err))
+		return []api.SpaceMarks{}, false
+	}
+	infos = slices.DeleteFunc(infos, func(info space.SpaceInfo) bool { return info.Status != space.StatusActive })
+
+	ctx, cancel = context.WithTimeout(ctx, marksTimeout)
+	defer cancel()
+	spaces = make([]api.SpaceMarks, len(infos))
+	var unseen atomic.Bool
+	var wg sync.WaitGroup
+	for i, info := range infos {
+		pair := info.Type == space.SpaceTypeOneToOne
+		_, ours := d.derivedSpaceForUse(info.AnySpaceType)
+		spaces[i] = api.SpaceMarks{SpaceId: info.Id, Name: info.Name, Bundles: []string{}}
+		if pair {
+			spaces[i].Shared = &pair
+		}
+		wg.Go(func() {
+			if !d.readMarks(ctx, &spaces[i], onlyDevice) && !pair && !ours {
+				unseen.Store(true)
+			}
+		})
+	}
+	wg.Wait()
+	return spaces, complete && !unseen.Load()
+}
+
+// readMarks fills in what the space has on this device and reports whether
+// that is all.
+func (d *deps) readMarks(ctx context.Context, out *api.SpaceMarks, onlyDevice bool) bool {
+	sp, err := d.sdk.Spaces().Get(ctx, out.SpaceId)
+	if err != nil {
+		return false
+	}
+	synced := indexSynced(ctx, sp, onlyDevice)
+	// A space can come from a direct peer with its creator as the only member.
+	// The others come in the first sync, ahead of the index.
+	arrived := sp.IndexSeeded(ctx)
+	members, err := sp.Members().List(ctx)
+	if err != nil {
+		return false
+	}
+	if shared := hasOthers(members, d.account); shared || arrived {
+		out.Shared = &shared
+	}
+	rows, err := d.bundleResolver().List(ctx, sp)
+	if err != nil {
+		return false
+	}
+	for _, row := range rows {
+		if isMark(row.Id) {
+			out.Bundles = append(out.Bundles, row.Id)
+		}
+	}
+	return synced
+}
+
+// indexSynced reports whether the index of a space is whole: its bundles, or in
+// the tech space the list of spaces. Seeded is enough on the only device; another
+// one may have written since, so then a peer must have confirmed it in this run.
+func indexSynced(ctx context.Context, sp space.Space, onlyDevice bool) bool {
+	return sp.IndexSeeded(ctx) && (onlyDevice || !sp.SyncStatus().Object(sp.SpaceIndexObjectId()).LastSyncAt.IsZero())
+}
+
+func hasOthers(members []space.Member, account string) bool {
+	return slices.ContainsFunc(members, func(m space.Member) bool {
+		return m.Identity != account && (m.Status == space.MemberStatusActive || m.Status == space.MemberStatusRemoving)
+	})
+}

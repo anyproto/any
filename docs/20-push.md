@@ -368,13 +368,15 @@ network and push node explicitly at start:
 - **Android (gomobile)**: `mobile.StartWithResult(dataDir, listenAddr,
   nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken)` —
   `pushAddrs` comma-separated, same format `ANY_PUSH_ADDRS` parses;
-  `mode` is the ownership mode (`02-server.md` § Modes). `Start`,
+  `mode` is the ownership mode (`02-server.md` § Modes).
+  `StartWithTokens` adds `requireTokens` (`32-local-auth.md`). `Start`,
   `StartWithPush` and `StartWithMode` take a prefix of those arguments
   and return only an error.
 - **iOS (c-archive)**: `AnyLibStart(dataDir, listenAddr,
   nodeconfYAML, pushPeerId, pushAddrs)` — same semantics; there is no
   separate `…WithPush` variant. `AnyLibStartWithMode(…, mode,
-  controlToken)` adds the ownership mode.
+  controlToken)` adds the ownership mode, `AnyLibStartWithTokens(…,
+  requireTokens)` the token requirement.
 - **Go hosts**: `embedded.Start(embedded.Options{…, PushPeerId,
   PushAddrs})`.
 

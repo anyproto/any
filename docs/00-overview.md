@@ -46,11 +46,13 @@ lifecycle for the mobile bindings (`mobile/ios`, `mobile/android`).
 
 ## Security model (v1)
 
-**Localhost-only, no caller authentication.** The server binds a
-loopback address and refuses anything else; anyone with shell access on
-the machine can call it. CORS admits only a fixed allowlist of
-desktop-shell webview origins (`03-api.md` § Middleware). A managed server's control
-token expresses ownership, not authentication (`02-server.md` § Modes).
+**Localhost-only.** The server binds a loopback address and refuses
+anything else. Callers send a token (`32-local-auth.md`); it is optional
+by default, and then any program on the machine can call the server, and
+required with `auth.requireTokens`. The operations of the server's owner
+need the owner's credential (`02-server.md` § Modes). CORS admits only a
+fixed allowlist of desktop-shell webview origins (`03-api.md`
+§ Middleware).
 
 ## What's in scope (v1)
 

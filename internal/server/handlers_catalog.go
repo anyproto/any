@@ -130,6 +130,9 @@ func (d *deps) catalogSetup(c echo.Context) error {
 	if req.SpaceId == "" {
 		return writeError(c, http.StatusBadRequest, "request.missing_field", "spaceId required", nil)
 	}
+	if !limitedKey(c).allows(req.SpaceId, accessSpaceWrite) {
+		return tokenForbidden(c, "the key does not allow writing to this space")
+	}
 	if d.isTechSpace(req.SpaceId) {
 		return unsupportedOnTechSpace(c, req.SpaceId)
 	}

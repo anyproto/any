@@ -24,30 +24,33 @@ Every error response — regardless of status code — has the same body:
 | Status | When                                                           |
 |--------|----------------------------------------------------------------|
 | 400    | Validation error on request body / path params / query string  |
-| 401    | `auth.required` — no account booted; `access.signature_rejected` from the invite service |
-| 403    | Ownership gates and permission rules (below)                   |
+| 401    | `auth.required` — no account booted; `token.invalid` — no valid token where one is needed; `access.signature_rejected` from the invite service |
+| 403    | Token rules, ownership gates and permission rules (below)      |
 | 404    | Target not found (space, object, type, record, route)          |
-| 405    | Route not available on the tech space (`space.unsupported`), or wrong method for the route |
+| 405    | Route not available on the tech space (`space.unsupported`)    |
 | 409    | Conflict (duplicate, precondition failed, state not ready)     |
 | 410    | Deleted for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413    | Body over the 1 MB cap (`request.too_large`; file attach, the avatar upload and the local store import are exempt), `account.icon_too_large`, or `history.view_too_large` |
 | 415    | `request.unsupported_media_type` — a body that is not `application/json`; `account.icon_not_image` — the avatar upload is not one of the accepted image formats (by signature; SVG refused) |
-| 429    | `access.rate_limited`                                          |
+| 429    | `access.rate_limited`, `key_request.too_many`                  |
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
 | 503    | Request cancelled or the engine tearing down (`server.unavailable`); embedder unreachable (`index.embedder_unavailable`); the any-sync network out of reach for a call that needs its answer (`network.unreachable`, `account.network_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
-No caller authentication in v1 (loopback is the trust boundary). The
-single 401 the server raises itself is `auth.required` — no account is
-booted yet (see `03-api.md` § Auth). 403 covers permission rules
+Two 401s of the server itself, and a client must tell them apart:
+`auth.required` — no account is booted yet (`03-api.md` § Auth), so a
+token the server does not know cannot be checked either, and
+`token.invalid` — the call has no valid token, which is no reason for a
+sign-in screen (`32-local-auth.md`). 403 covers what a valid caller may not
+do: the token rules (`token.forbidden`, `request.foreign_host`),
+permission rules
 (`chat.not_author`, `acl.forbidden`, `space.read_only`,
 `space.parent_permission_denied`, `events.topic_not_owned`) and the **ownership gates** of `02-server.md`
 § Modes: an operation the server's mode refuses (`auth.not_managed`,
 `shutdown.not_managed`) or a managed control operation without the
-host's token (`control.forbidden`). Those express ownership, not
-authentication.
+host's token (`control.forbidden`).
 
 Handler errors and recovered panics log at `error` on the server
 (panics with their stack). Clients receive the sanitized body only.
@@ -68,11 +71,20 @@ request.invalid_field            # 400 — a field is present but out of range /
 request.unknown_field            # 400 — a body key outside the endpoint's accepted set, at the top level or inside a nested draft (details.fields; details.accepted lists the top-level set); message enumerates the accepted fields and, where one exists, the right home for the value (e.g. object properties → initialProperties, type properties → POST …/types/:typeId/properties). The strict endpoints are the ones whose request schemas carry additionalProperties: false in /v1/openapi.json.
 request.bad                      # 400 — rejected by the HTTP layer before a handler ran
 request.not_found                # 404 — no such route
-request.method_not_allowed       # 405 — the route exists, not with this method
 request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
-auth.required                    # 401 — server unauthorized; POST /v1/auth first
+request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id or PUT /v1/key-requests/:id
+
+token.invalid                    # 401 — the token is malformed, unknown or ended, or the signature of a file link is wrong (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
+token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a bundle under "app:" of another app, a route it never opens; a route without an access rule is a 404, not this
+key.not_found                    # 404 — no key of the open account has this id
+request.from_web_page            # 403 — POST /v1/key-requests with an Origin header: a web page cannot ask for a key
+key_request.denied               # 403 — collect: the user denied the request for a key
+key_request.not_found            # 404 — the request has ended, was answered (PUT) or collected, or the secret is wrong; one answer for all of them
+key_request.too_many             # 429 — POST /v1/key-requests while 5 requests wait for the user's answer
+
+auth.required                    # 401 — server unauthorized; POST /v1/auth first. Also any call with a token the server does not know while no account is open: it may be a key, so a tool keeps it and tries again (`32-local-auth.md` § Keys)
 auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait=<revision>
 auth.already_authorized          # 409 — `{}` while an account runs (a fresh account is never minted in place), or DELETE /v1/auth/login on an open account
 auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; login.json unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed

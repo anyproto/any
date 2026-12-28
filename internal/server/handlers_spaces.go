@@ -277,6 +277,10 @@ func (d *deps) spaceCreate(c echo.Context) error {
 			"anySpaceType must be a lowercase slug of at most 64 characters",
 			map[string]any{"field": "anySpaceType"})
 	}
+	key := limitedKey(c)
+	if key != nil && (req.ParentSpaceId != "" || req.AnySpaceType != "" || req.SpaceType != "" && req.SpaceType != space.SpaceTypeAny) {
+		return tokenForbidden(c, "this key creates ordinary spaces only: no parentSpaceId, no anySpaceType, and no spaceType but any.space")
+	}
 	// A child has one type, so spaceType beside parentSpaceId names that
 	// type or nothing.
 	if req.ParentSpaceId != "" && req.SpaceType != "" && req.SpaceType != space.SpaceTypeOrganizationSpace {
@@ -318,7 +322,13 @@ func (d *deps) spaceCreate(c echo.Context) error {
 		}
 		return spaceError(c, err, "")
 	}
-	return c.JSON(http.StatusCreated, d.spaceToAPI(c.Request().Context(), sp))
+	if key != nil {
+		// The space exists, so the key gets it also when the caller has left.
+		if err := d.keys.Load().addSpace(context.WithoutCancel(c.Request().Context()), key.Id, sp.Id()); err != nil {
+			return sdkOpError(c, err, map[string]any{"spaceId": sp.Id()})
+		}
+	}
+	return c.JSON(http.StatusCreated, key.spaceInfo(d.spaceToAPI(c.Request().Context(), sp)))
 }
 
 // spaceCreateChild serves POST /v1/spaces with a parentSpaceId —
@@ -360,8 +370,12 @@ func (d *deps) spaceList(c echo.Context) error {
 	if statusFilter == "" {
 		statusFilter = api.SpaceStatusActive
 	}
+	key := limitedKey(c)
 	out := make([]api.SpaceInfo, 0, len(infos))
 	for _, info := range infos {
+		if !key.allows(info.Id, accessSpaceRead) {
+			continue
+		}
 		if statusFilter != "all" && spaceStatusString(info.Status) != statusFilter {
 			continue
 		}
@@ -376,7 +390,7 @@ func (d *deps) spaceList(c echo.Context) error {
 				row.SpaceIndexObjectId = sp.SpaceIndexObjectId()
 			}
 		}
-		out = append(out, row)
+		out = append(out, key.spaceInfo(row))
 	}
 	return c.JSON(http.StatusOK, api.SpaceListResponse{Spaces: out})
 }
@@ -403,7 +417,7 @@ func (d *deps) spaceGet(c echo.Context) error {
 	if lErr == nil {
 		for _, info := range infos {
 			if info.Id == id && info.Status != space.StatusActive && info.Status != space.StatusUnknown {
-				return c.JSON(http.StatusOK, spaceInfoToAPI(info))
+				return c.JSON(http.StatusOK, limitedKey(c).spaceInfo(spaceInfoToAPI(info)))
 			}
 		}
 	}
@@ -411,7 +425,7 @@ func (d *deps) spaceGet(c echo.Context) error {
 	if err != nil {
 		return spaceError(c, err, id)
 	}
-	return c.JSON(http.StatusOK, d.spaceToAPI(ctx, sp))
+	return c.JSON(http.StatusOK, limitedKey(c).spaceInfo(d.spaceToAPI(ctx, sp)))
 }
 
 // spaceUpdate handles PATCH /v1/spaces/:spaceId.

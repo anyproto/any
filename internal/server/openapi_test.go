@@ -70,10 +70,10 @@ func TestServeOpenAPI(t *testing.T) {
 	}
 }
 
-// TestOpenAPI_ChildBodies: the bodies of the child removal and ownership
-// routes are one schema each, with their required fields, so a JSON
-// Schema validator accepts a valid body and refuses an incomplete one.
-func TestOpenAPI_ChildBodies(t *testing.T) {
+// TestOpenAPI_RequiredBodies: each body below is one schema with its required
+// fields, so a JSON Schema validator accepts a valid body and refuses an
+// incomplete one.
+func TestOpenAPI_RequiredBodies(t *testing.T) {
 	c, rec := newTestContext("")
 	require.NoError(t, serveOpenAPI(c))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -92,6 +92,10 @@ func TestOpenAPI_ChildBodies(t *testing.T) {
 	}{
 		"/children/{childId}/acl/remove":    {"api.ACLRemoveRequest", []string{"identities"}},
 		"/children/{childId}/acl/ownership": {"api.ACLOwnershipRequest", []string{"newOwner", "oldOwnerPerm"}},
+		"/tokens":                           {"api.TokenRequest", []string{"name"}},
+		"/keys":                             {"api.KeyCreateRequest", []string{"name"}},
+		"/key-requests":                     {"api.KeyRequestCreate", []string{"app", "name"}},
+		"/key-requests/{id}/collect":        {"api.KeyCollectRequest", []string{"secret"}},
 	} {
 		var op struct {
 			RequestBody struct {

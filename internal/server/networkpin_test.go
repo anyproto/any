@@ -122,10 +122,10 @@ func TestAuth_NetworkPin(t *testing.T) {
 	}
 	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
 
-	// The lock rewrites server.pid on every acquire; a refusal must not
-	// get that far.
+	// The lock rewrites server.pid on every acquire (never on the mobile
+	// build); a refusal must not get that far.
 	pidPath := filepath.Join(dir, "server.pid")
-	if err := os.Remove(pidPath); err != nil {
+	if err := os.Remove(pidPath); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	selectAccount := `{"accountId":"` + resp.AccountId + `"}`

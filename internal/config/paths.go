@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ExpandTilde resolves a leading "~" to the user's home directory, up to
@@ -70,6 +72,14 @@ func LockPath(dataDir string) string {
 // an ephemeral port, it never proves one is running.
 func AddrPath(dataDir string) string {
 	return filepath.Join(dataDir, "server.addr")
+}
+
+// ServerTokenPath returns <root>/server-<ip>-<port>.token, the file with the
+// token of the standalone server that listens on addr. The address is in the
+// name because servers of several accounts share one root.
+func ServerTokenPath(root string, addr netip.AddrPort) string {
+	ip := strings.ReplaceAll(addr.Addr().Unmap().String(), ":", "_")
+	return filepath.Join(root, fmt.Sprintf("server-%s-%d.token", ip, addr.Port()))
 }
 
 // AccountDir returns the per-account data dir <root>/<accountId>.

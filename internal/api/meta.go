@@ -2,14 +2,24 @@ package api
 
 import "time"
 
+// HealthPublic is the part of GET /v1/health every caller gets.
+type HealthPublic struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	// TokensRequired says that a call needs a token, but for this one and for
+	// a tool that asks for a key and collects it.
+	TokensRequired bool `json:"tokensRequired"`
+}
+
+// HealthResponse is GET /v1/health. A server that requires tokens answers
+// a caller without one with the HealthPublic fields alone.
 type HealthResponse struct {
-	Status    string    `json:"status"`
-	Version   string    `json:"version"`
+	HealthPublic
 	StartedAt time.Time `json:"startedAt"`
 	// NetworkId is the any-sync network this server joins: the networkId
-	// of the nodeconf it started with. Set whether or not an account is
-	// authorized. The server names no networks; clients map well-known
-	// ids to names themselves.
+	// of the nodeconf it started with. In every full reply, whether or not
+	// an account is authorized. The server names no networks; clients map
+	// well-known ids to names themselves.
 	NetworkId string `json:"networkId"`
 	Account   string `json:"account"`
 	// Login is set while a login waits for the account's first sync;

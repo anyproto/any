@@ -11,8 +11,9 @@ type AccountResponse struct {
 	Id       string           `json:"id"`
 	Metadata *AccountMetadata `json:"metadata,omitempty"`
 	// TechSpaceId is the account's tech space — the :spaceId for
-	// account-level bundles (see docs/03-api.md § Bundles).
-	TechSpaceId string `json:"techSpaceId"`
+	// account-level bundles (see docs/03-api.md § Bundles). Absent for a
+	// key without full access, as Deletion is.
+	TechSpaceId string `json:"techSpaceId,omitempty"`
 	// Deletion is the account's deletion state on the network, as the
 	// network last gave it; omitted while it has never answered on
 	// this device.

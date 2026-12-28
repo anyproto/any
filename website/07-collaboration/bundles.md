@@ -178,6 +178,7 @@ The server never merges; it enforces timing. A losing root arrives change by cha
 | 404 | `bundle.not_found` | unknown bundle id on GET / resolve / children / uninstall |
 | 409 | `object.derived_undeletable` | uninstall of a derived install — nothing is deleted |
 | 409 | `bundle.reserved` | a client ensure with a `system:` id |
+| 403 | `token.forbidden` | a [key](../operations/security-model.html#keys-for-outside-tools) that installs, changes or removes a bundle under `app:` that is not its own app's |
 | 409 | `type.xkey_conflict` | an install whose `xKey` another type or collection in the space already holds (`details.existingTypeId` / `details.existingCollectionId`), or a client install or adopt taking a handle the usecase catalog declares (`details.catalogBundleId`, `details.usecase`) |
 | 400 | `dataset.module_reserved` | a part naming a module reserved to the server |
 | 400 | `request.missing_field` | a bundle that declares nothing and has no `rootType` |

@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/client"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
@@ -24,6 +26,9 @@ type globalFlags struct {
 	// / ANY_CONTROL_TOKEN), sent on every request; a standalone server
 	// ignores it.
 	ControlToken string
+	// APIToken is the Bearer token (--api-token / ANY_TOKEN), sent on every
+	// request; without one the CLI reads a standalone server's own token.
+	APIToken string
 
 	// Server (used by `run` and `init`)
 	ConfigPath   string
@@ -64,11 +69,26 @@ func discoverAddr() string {
 }
 
 // newClient builds the HTTP client for a CLI call from the global
-// flags. Every command goes through here so the control token rides
+// flags. Every command goes through here so the tokens ride
 // each request; timeout 0 disables the request deadline (streams,
 // uploads, downloads).
 func newClient(timeout time.Duration) *client.Client {
-	return client.New(flags.Addr, timeout).WithControlToken(controlToken())
+	addr := cmp.Or(flags.Addr, api.DefaultListenAddr)
+	return client.New(addr, timeout).WithControlToken(controlToken()).WithToken(bearerToken(addr))
+}
+
+// bearerToken resolves the token for the server at addr: the flag, the
+// environment, else the file the server left in the data dir. Like
+// controlToken it is no flag default, so `--help` never shows it.
+func bearerToken(addr string) string {
+	if token := cmp.Or(flags.APIToken, os.Getenv("ANY_TOKEN")); token != "" {
+		return token
+	}
+	cfg, err := config.LoadClient(config.Flags{})
+	if err != nil {
+		return ""
+	}
+	return server.ReadServerToken(config.ExpandTilde(cfg.DataDir), addr)
 }
 
 // controlToken resolves the managed-mode control token: the flag, else
@@ -116,12 +136,17 @@ then every 'any <cmd>' that works on its data makes HTTP calls to it.
 	root.PersistentFlags().StringVar(&flags.Addr, "addr", "", "server address (bind addr for `run`, connect addr otherwise)")
 	root.PersistentFlags().DurationVar(&flags.Timeout, "timeout", 30*time.Second, "request timeout for CLI calls")
 	root.PersistentFlags().BoolVar(&flags.Verbose, "verbose", false, "log HTTP request/response to stderr")
-	root.PersistentFlags().StringVar(&flags.ControlToken, "control-token", "", "managed-mode control token; prefer ANY_CONTROL_TOKEN (a flag value is visible in the process list). Gates auth, shutdown, local-discovery and account deletion on a managed server")
+	root.PersistentFlags().StringVar(&flags.ControlToken, "control-token", "", "managed-mode control token; prefer ANY_CONTROL_TOKEN (a flag value is visible in the process list). Gates auth, shutdown, local-discovery, account deletion, token creation, keys and requests for them on a managed server")
+
+	// Not --token: `join` and `push token set` have a flag of that name.
+	root.PersistentFlags().StringVar(&flags.APIToken, "api-token", "", "token for the server; prefer ANY_TOKEN (a flag value is visible in the process list). Without one, a standalone server's own token is read from the data dir")
 
 	root.AddCommand(
 		newRunCmd(),
 		newInitCmd(),
 		newAuthCmd(),
+		newTokenCmd(),
+		newKeyCmd(),
 		newStatusCmd(),
 		newStopCmd(),
 		newQuerySubscribeCmd(),

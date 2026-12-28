@@ -13,6 +13,7 @@ order: 30
 <root>/                          # dataDir, default ~/.any (mode 0700)
 ├── config.yaml                  # optional, if not passed via --config
 ├── models/                      # shared embedder model cache (all accounts)
+├── server-<ip>-<port>.token     # standalone: a running server's own token (mode 0600)
 ├── wallet.key                   # LEGACY flat layout = the DEFAULT account;
 ├── network.json  server.*       #   its data stays directly at the root
 ├── sdk/  index/  files/         #   exactly as below
@@ -42,6 +43,7 @@ A `wallet.key` directly at the root is the legacy flat layout: it acts as the de
 | `server.lock` | server | the single-instance lock itself — an OS file lock, empty, released by the kernel when the process exits | yes |
 | `server.pid` | server | the lock holder's pid, written after acquiring; names it in `409 auth.account_in_use` and nothing more | yes |
 | `server.addr` | server | the lock holder's bound address; the CLI reads it when `--addr` is not given | yes |
+| `server-<ip>-<port>.token` | server | standalone: the token the CLI calls this server with ([Security model](security-model.html#the-socket-loopback-and-tokens)); new on every start, removed on a clean shutdown | yes |
 | `sdk/` | SDK | the CRDT storage — every space's change DAGs, materialized records, the tech space — plus the device-local store's `l_*` collections | CRDT content re-syncs from peers; local collections need a manual export for backup |
 | `files/` | SDK | file bytes; a durable file's bytes are a cache, a non-durable file's bytes are the only copy | partly — see [Status and durability](../files/status-and-durability.html) |
 | `index/` | indexer | `index.db` — BM25 + vector index and link edges per space, cursors, schema version; `index.db.lock` is present only while writes await a checkpoint and disappears after the idle flush or a clean stop | yes — rebuilt from the synced data |

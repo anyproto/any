@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 
 	anystore "github.com/anyproto/any-store/v2"
 	"github.com/anyproto/go-sqlite"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
@@ -47,12 +50,13 @@ func TestCode(t *testing.T) {
 		"not running, wrapped":                 {fmt.Errorf("state: %w", ErrNotRunning), CodeNotRunning, false},
 		"listen failed":                        {ErrListen, CodeListenFailed, false},
 		"listen failed, wrapped":               {fmt.Errorf("%w: %w", ErrListen, errors.New("emfile")), CodeListenFailed, false},
+		"listen failed, port taken":            {fmt.Errorf("%w: %w", ErrListen, syscall.EADDRINUSE), CodeListenFailed, false},
 		"listen failed, disk full":             {fmt.Errorf("%w: %w", ErrListen, enospc("listen")), CodeStorageFull, true},
 		"bad data dir":                         {ErrBadDataDir, CodeBadDataDir, false},
 		"bad data dir, wrapped":                {fmt.Errorf("ensure: %w", ErrBadDataDir), CodeBadDataDir, false},
 		"bad data dir, not creatable":          {fmt.Errorf("%w: %w", ErrBadDataDir, &os.PathError{Op: "mkdir", Path: "/x", Err: syscall.ENOTDIR}), CodeBadDataDir, false},
 		"bad options":                          {fmt.Errorf("%w: managed mode needs a control token", ErrBadOptions), CodeBadOptions, false},
-		"boot error":                           {&BootError{Err: errors.New("listen: address in use")}, CodeBootFailed, false},
+		"boot error":                           {&BootError{Err: errors.New("listen: permission denied")}, CodeBootFailed, false},
 		"unknown error":                        {errors.New("some other error"), CodeBootFailed, false},
 		"index rebuild required, bare":         {indexer.ErrIndexRebuildRequired, CodeIndexRebuildRequired, false},
 		"index rebuild failed":                 {rebuildFailed(errors.New("remove index db: permission denied")), CodeIndexRebuildRequired, false},
@@ -79,6 +83,26 @@ func TestCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A start on a port that another program has reports it, and the host can
+// start on another one.
+func TestStartCodeAddressInUse(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("EADDRINUSE is a POSIX errno")
+	}
+	resetState(t)
+	defer resetState(t)
+	taken, err := net.Listen("tcp", loopbackEphemeral)
+	require.NoError(t, err)
+	defer taken.Close()
+
+	opts := Options{DataDir: t.TempDir(), ListenAddr: taken.Addr().String(), NodeconfYAML: nodeconfFixture(t)}
+	_, err = Start(opts)
+	require.Equal(t, CodeAddressInUse, Code(err), "%v", err)
+	opts.ListenAddr = loopbackEphemeral
+	_, err = Start(opts)
+	require.NoError(t, err)
 }
 
 // A standalone relaunch over a torn sdk.db reports CodeStoreCorrupt through

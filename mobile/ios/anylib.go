@@ -1,10 +1,10 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes eight C entry points the Swift
+// the modernc SQLite shim) and exposes nine C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow, AnyLibTrim,
-// AnyLibDumpGoroutines and AnyLibVersion.
+// AnyLibStartWithTokens, AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow,
+// AnyLibTrim, AnyLibDumpGoroutines and AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -25,7 +25,7 @@ package main
 /*
 #include <stdint.h>
 
-// AnyLibStartResult carries the outcome of AnyLibStart, AnyLibStartWithMode,
+// AnyLibStartResult carries the outcome of the three AnyLibStart functions
 // and AnyLibSetDeviceState: the status code, listener generation, bound
 // address, and — on failure — the engine's explanation.
 //
@@ -49,6 +49,7 @@ package main
 //   8  not running (the state is remembered for the next start)
 //   9  listen failed (the engine is up without a listening socket; retry,
 //      or stop and start)
+//  10  another program has the port of listenAddr (start again on another one)
 typedef struct {
     int32_t code;
     int64_t listenerGeneration; // 1 on start, incremented on each listener replacement; 0 on failure
@@ -82,21 +83,9 @@ type startResult struct {
 // the testable core behind the //export AnyLibStart wrapper.
 //
 // The search index is not a host parameter: FTS on, no embedder, same as
-// the Android bind. pushPeerId/pushAddrs configure the push node (addrs
-// comma-separated, see embedded.Options); empty strings select the
-// production push node when nodeconfYAML is empty too, and turn push off
-// when it is not. mode/controlToken select the ownership mode ("" =
-// standalone; "managed" needs a non-empty controlToken).
-func startEngine(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string) startResult {
-	res, err := embedded.StartWithResult(embedded.Options{
-		DataDir:      dataDir,
-		ListenAddr:   listenAddr,
-		NodeconfYAML: nodeconfYAML,
-		PushPeerId:   pushPeerId,
-		PushAddrs:    pushAddrs,
-		Mode:         mode,
-		ControlToken: controlToken,
-	})
+// the Android bind.
+func startEngine(opts embedded.Options) startResult {
+	res, err := embedded.StartWithResult(opts)
 	if err != nil {
 		return startResult{code: embedded.Code(err), message: err.Error()}
 	}
@@ -219,15 +208,25 @@ func toCResult(res startResult) C.AnyLibStartResult {
 //
 //export AnyLibStartWithMode
 func AnyLibStartWithMode(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char) C.AnyLibStartResult {
-	return toCResult(startEngine(
-		C.GoString(dataDir),
-		C.GoString(listenAddr),
-		C.GoString(nodeconfYAML),
-		C.GoString(pushPeerId),
-		C.GoString(pushAddrs),
-		C.GoString(mode),
-		C.GoString(controlToken),
-	))
+	return AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, 0)
+}
+
+// AnyLibStartWithTokens is AnyLibStartWithMode plus the token requirement: with
+// a non-zero requireTokens only the few public routes answer a call without a
+// token. A managed host gets one from POST /v1/tokens, which takes controlToken.
+//
+//export AnyLibStartWithTokens
+func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken *C.char, requireTokens C.int32_t) C.AnyLibStartResult {
+	return toCResult(startEngine(embedded.Options{
+		DataDir:       C.GoString(dataDir),
+		ListenAddr:    C.GoString(listenAddr),
+		NodeconfYAML:  C.GoString(nodeconfYAML),
+		PushPeerId:    C.GoString(pushPeerId),
+		PushAddrs:     C.GoString(pushAddrs),
+		Mode:          C.GoString(mode),
+		ControlToken:  C.GoString(controlToken),
+		RequireTokens: requireTokens != 0,
+	}))
 }
 
 // AnyLibSetDeviceState reports the app's lifecycle state (0 background,

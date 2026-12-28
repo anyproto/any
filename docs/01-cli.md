@@ -7,7 +7,8 @@
 - **Running the server is an explicit subcommand.** `any run`.
 - **Commands that work on the server's data map 1:1 onto endpoints:**
   one invocation makes one request, and a few, such as `any aggregate`,
-  pick the endpoint by their flags. Not every endpoint has a command; the ones below without one are
+  pick the endpoint by their flags. `any key approve` and `any key deny` first
+  read what they answer. Not every endpoint has a command; the ones below without one are
   HTTP-only (`03-api.md`). A few commands work without HTTP: `any init`
   and `any debug neural-engine` need no server, and `any stop` signals
   the server that holds the account's instance lock, failing when none
@@ -35,6 +36,18 @@ any auth logout                  # DELETE /v1/auth (managed servers)
 any auth discard                 # DELETE /v1/auth/login — end a login that waits for its first sync, remove what it made
 any auth status                  # GET /v1/auth
 any status                       # GET /v1/health
+any token create <name> [--tied-to-account]
+                                 # POST /v1/tokens — a full-access token for an app, printed once
+any key create <name> [--app SLUG] [--space ID=read|write]... [--all-spaces read|write] [--full-access]
+                                 # POST /v1/keys — a lasting key for an outside tool, printed once
+any key list                     # GET /v1/keys
+any key change <id> <name> [--space ID=read|write]... [--all-spaces read|write] [--full-access]
+                                 # PUT /v1/keys/:id — replaces the name and all the access
+any key revoke <id>              # DELETE /v1/keys/:id
+any key requests                 # GET /v1/key-requests — the tools that wait for your answer
+any key approve <code> [--space ID=read|write[:BUNDLE]]... [--all-spaces read|write] [--yes]
+                                 # PUT /v1/key-requests/:id — allow a tool that asks for a key
+any key deny <code>              # PUT /v1/key-requests/:id
 any stop [--data-dir DIR] [--config PATH] [--account ID]
                                  # signal the server serving the data dir's account
 any version                      # print the binary version, and the server's when one answers
@@ -75,12 +88,36 @@ per account), and prints its control token as the second stdout line
 (`CONTROL_TOKEN <hex>`). Driving one from the CLI needs that token —
 `--control-token` / `ANY_CONTROL_TOKEN` — on `auth login`, `auth
 logout`, `auth login --replace` (switch to another account in
-place), `account delete` and `account revert-deletion`. A standalone
+place), `token create`, `key`, `account delete` and `account revert-deletion`. A standalone
 server refuses `auth logout` and `--replace`.
 
-Prefer `ANY_CONTROL_TOKEN` over `--control-token`: a flag value is
-visible in the process list, and it never appears in `--help` output
-either way.
+Prefer `ANY_CONTROL_TOKEN` over `--control-token`, and `ANY_TOKEN` over
+`--api-token`: a flag value is visible in the process list, and neither
+appears in `--help` output either way.
+
+Against a standalone server the CLI needs no token from you, tokens
+required or not: it reads the server's own from the data dir
+(`32-local-auth.md` § The server token). A managed server that requires
+tokens takes one in `ANY_TOKEN`; `any token create` with the control token
+makes it.
+
+`any key create` without an access flag makes a key with no space: it opens
+the spaces the tool creates with it. `any key change` needs at least one
+flag, and what it leaves out is taken away. What a key opens is in
+`32-local-auth.md` § Keys.
+
+`any key approve <code>` answers a tool that asks for a key; the code is the
+one the tool shows. It looks the request up by its code, shows who asks and
+what for, asks which of your spaces the tool gets for each use, and asks to
+confirm. The spaces that carry a mark of the tool come first, and Enter takes
+those marked for the use that nobody else is in (`32-local-auth.md` § For the
+app that shows the request). All of that is on stderr, and anything but `y` or `yes` allows
+nothing and exits 1. With `--space` or `--all-spaces` it only asks to
+confirm; with `--yes` it asks nothing and gives what the flags say, which
+without either flag gives a new key no space but those the tool creates, and
+a key that asks for more nothing more. `:BUNDLE` says
+which use of the request the space is for; repeat the flag for a space with
+several. `any key deny <code>` refuses the tool.
 
 `any stop` sends no HTTP: it finds the server serving the data dir's
 account by its held instance lock, sends it `SIGTERM`, waits for the
@@ -1048,6 +1085,9 @@ in a tight loop.
                        # discovered — pass --addr to reach it on a non-default port
 --control-token <hex>  # managed server's control token (or ANY_CONTROL_TOKEN);
                        # sent as X-Any-Control-Token on every request
+--api-token <token>    # the token to call with (or ANY_TOKEN), sent as
+                       # Authorization: Bearer; default: the standalone server's
+                       # own, when --addr is a loopback IP and its data dir is ours
 --timeout <duration>   # request timeout; default 30s
 --verbose              # log HTTP request/response to stderr
 ```
