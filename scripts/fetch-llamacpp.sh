@@ -69,7 +69,14 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 case "$EXT" in
 tar.gz) tar -xzf "$CACHE/$ARCHIVE" -C "$TMP" ;;
-zip) unzip -q "$CACHE/$ARCHIVE" -d "$TMP" ;;
+zip)
+    # Git Bash can lack unzip, and its GNU tar can't read zip; Windows' own tar can.
+    if command -v unzip >/dev/null; then
+        unzip -q "$CACHE/$ARCHIVE" -d "$TMP"
+    else
+        "${SYSTEMROOT:?unzip not found}/System32/tar.exe" -xf "$CACHE/$ARCHIVE" -C "$TMP"
+    fi
+    ;;
 esac
 
 rm -rf "$DEST"
