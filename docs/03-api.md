@@ -128,16 +128,14 @@ delete) handlers — returns the same shape, `api.ModifyResult`:
   "rejections": [] }
 ```
 
-- `versionId` is the **change's** VersionId. When non-empty, clients
-  running the subscribe-then-query-then-apply recipe stamp
-  `_ver.<op.path> = versionId` on the accepted paths to pre-seed dedup
-  against the matching live event, and use it to order their own writes
-  against remote ones. (Distinct from `_ver.id`, the per-record creation
-  marker — a stable id, not a per-edit version.) Empty when every record
-  of a synced write was refused because it does not exist here (no
-  change is written; never stamp `_ver` with an empty `versionId`).
-- `changeId` is the change's CID (`""` on local-scope writes and when no
-  change was written).
+- `versionId` is the **change's** VersionId. Clients running the
+  subscribe-then-query-then-apply recipe stamp `_ver.<op.path> =
+  versionId` on the accepted paths to pre-seed dedup against the
+  matching live event, and use it to order their own writes against
+  remote ones. (Distinct from `_ver.id`, the per-record creation
+  marker — a stable id, not a per-edit version.)
+- `changeId` is the change's CID; empty on local-scope writes and when
+  no change was written.
 - `recordIds` mirrors the input record order. On creates it carries the
   server-derived id (`recordIds[0]`); on edit / delete / react it echoes
   the target id.
@@ -145,9 +143,9 @@ delete) handlers — returns the same shape, `api.ModifyResult`:
   record refused because it does not exist here (a strict modify of an
   absent id, or an author-gated delete of one) is left out of the
   change, and when no record of the batch remains, no change is written
-  (`versionId` and `changeId` are `""`). The bespoke chat/editor
-  handlers answer a rejected op with an error response instead, so it
-  never appears there.
+  (`versionId` and `changeId` are `""`; never stamp `_ver` with an empty
+  `versionId`). The bespoke chat/editor handlers answer a rejected op
+  with an error response instead, so it never appears there.
 
 Writes never return the record body — read it back through `/query` (or
 live via `/query/subscribe`). One write shape across the whole API.
@@ -3404,11 +3402,8 @@ value below the declared shape) fails the call with
 `400 dataset.validation`, and nothing is written. `rejections` in a
 `200` carries per-record and per-op refusals: a tombstoned id, a
 strict update of an absent id, an author-only field written by another
-author. A strict update of an absent id (and an author-gated delete of
-one on `/delete-records`) is left out of the change; if no record of
-the batch remains, nothing is written and `versionId` and `changeId`
-are both `""`. Screening a batch record by record is `/upsert`'s job
-(§ Upsert records).
+author (§ Write responses). Screening a batch record by record is
+`/upsert`'s job (§ Upsert records).
 
 The body takes an optional **`scope`** selecting the write route:
 `"synced"` (default — the object's own DAG change, synced to every
