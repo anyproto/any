@@ -32,7 +32,7 @@ Every single-space response (`POST /v1/spaces`, `GET /v1/spaces/:spaceId`) retur
 | `type` | The type in the space header, the field that tells an organization or a child space: `any.space`, `any.organization`, `any.organization.space` for a child of one, `any.onetoone` for a direct space. A filter on `any.space` matches neither an organization nor a child space. |
 | `spaceType` | App-level classification: the header type for a created space, `any.onetoone` for a direct space, a tag its application chooses for a derived space. |
 | `anySpaceType` | What the account uses the space for, such as `bao` for its agent space. The account's own: synced across its devices with the space list, readable before the space loads, never visible to other members. Omitted on a space the account gave no use. |
-| `author` | The owner's account identity, resolved from the ACL (omitted when not loadable). |
+| `author` | The owner's account identity, from the ACL (omitted until this device has loaded the space). |
 | `name`, `description`, `iconCid` | Member-replicated metadata. |
 | `status` | `active`, `deleted`, `joining`, `one_to_one_pending`, `one_to_one_declined`, `invite_pending`, `invite_declined`, `guest_revoked`. |
 | `ownRole` | Your role: `owner` / `admin` / `writer` / `reader` / `guest` / `none`. `none` also means "not mirrored yet" — `GET …/members/me` is the authoritative read. |
@@ -88,7 +88,7 @@ curl http://127.0.0.1:2046/v1/spaces/$SPACE
 any space get $SPACE
 ```
 
-Only active spaces are materialised on read. A pending or deleted row is served straight from the account's index — plain row info, no `spaceIndexObjectId`, nothing downloaded. That is deliberate: reading a pending invite must not pull the space's content before you accept it.
+`GET /v1/spaces` answers from the account's index alone and loads no space. `GET /v1/spaces/:spaceId` materialises an active space. A pending or deleted row is served straight from the account's index — plain row info, no `spaceIndexObjectId`, nothing downloaded. That is deliberate: reading a pending invite must not pull the space's content before you accept it.
 
 ## Update metadata
 

@@ -16,7 +16,7 @@ import (
 )
 
 // marksTimeout bounds the list of the spaces, and then again the look into
-// them: a space that is still loading would use up the time of both.
+// them: a space that is still loading would use up the time of the look.
 const marksTimeout = time.Second
 
 // appBundlePrefix starts the ids of the bundles by which apps mark their

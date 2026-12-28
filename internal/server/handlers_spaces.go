@@ -380,14 +380,11 @@ func (d *deps) spaceList(c echo.Context) error {
 			continue
 		}
 		row := spaceInfoToAPI(info)
-		// Resolve the deterministic spaceIndex object id for ACTIVE rows
-		// only. Service.Get materializes the space, so probing every row
-		// would download not-yet-accepted direct-add invites (defeating
-		// the SDK's accept gate) and pointlessly load joining/tombstoned
-		// rows; non-active rows just omit the field.
+		// The spaceIndex object id is a function of the space id: the
+		// list loads no space. Only active rows carry it.
 		if info.Status == space.StatusActive {
-			if sp, err := d.sdk.Spaces().Get(ctx, info.Id); err == nil {
-				row.SpaceIndexObjectId = sp.SpaceIndexObjectId()
+			if id, err := space.SpaceIndexObjectId(info.Id); err == nil {
+				row.SpaceIndexObjectId = id
 			}
 		}
 		out = append(out, key.spaceInfo(row))
@@ -709,6 +706,10 @@ func (d *deps) spaceInviteDecline(c echo.Context) error {
 func inviteStateError(c echo.Context, err error, spaceID string) error {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, space.ErrNotMember):
+		return writeError(c, http.StatusConflict, "space.not_a_member",
+			"the account was removed from the space; the invite is no longer valid",
+			map[string]any{"spaceId": spaceID})
 	case strings.Contains(msg, "is a 1-1 space"):
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"this is a 1-1 space — use the one-to-one accept/decline endpoints",

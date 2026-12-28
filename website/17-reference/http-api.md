@@ -126,7 +126,7 @@ curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SP -H 'Content-Type: application/
 | POST | `/v1/spaces/one-to-one/register-incoming` | `{peerIdentity, displayHint?}` | 204 | out-of-band discovery, idempotent |
 | POST | `/v1/spaces/:spaceId/one-to-one/accept` | — | 200 `SpaceInfo` | |
 | POST | `/v1/spaces/:spaceId/one-to-one/decline` | — | 204 | synced, sticky |
-| POST | `/v1/spaces/:spaceId/invite/accept` | — | 200 \| 202 `SpaceInfo` | `409 space.not_invite_pending`, `404 space.not_found` |
+| POST | `/v1/spaces/:spaceId/invite/accept` | — | 200 \| 202 `SpaceInfo` | `409 space.not_invite_pending`, `409 space.not_a_member`, `404 space.not_found` |
 | POST | `/v1/spaces/:spaceId/invite/decline` | — | 204 | synced, sticky, non-terminal |
 
 Pending rows are discovered through `GET /v1/spaces?status=one_to_one_pending` / `?status=invite_pending`. See [One-to-one](../collaboration/one-to-one.html).

@@ -66,6 +66,10 @@ type spaceWorker struct {
 	// stamp stays behind so the next start retries; an advance must not
 	// stamp over it.
 	linksBackfillFailed bool
+
+	// noKey are the objects the advance passed over for a missing read
+	// key, each logged once.
+	noKey map[string]struct{}
 }
 
 func newSpaceWorker(ix *Indexer, sp space.Space) *spaceWorker {
@@ -294,6 +298,18 @@ func (w *spaceWorker) runAdvance() {
 	}
 }
 
+func (w *spaceWorker) passNoKey(objectId string, err error) {
+	if _, logged := w.noKey[objectId]; logged {
+		return
+	}
+	if w.noKey == nil {
+		w.noKey = map[string]struct{}{}
+	}
+	w.noKey[objectId] = struct{}{}
+	w.ix.lg.Warn("object has no read key on this device; not indexed until it does",
+		zap.String("spaceId", w.sp.Id()), zap.String("objectId", objectId), zap.Error(err))
+}
+
 // freshDocsMax is how many newly pending docs a worker names for its
 // drain between two looks of it.
 const freshDocsMax = 1024
@@ -442,11 +458,21 @@ func (w *spaceWorker) advancePages(ctx context.Context, onWork func(), progress 
 			seen[ch.ObjectId] = true
 			if _, del := deleted[ch.ObjectId]; del {
 				page.prefixDels = append(page.prefixDels, ch.ObjectId+":")
+				delete(w.noKey, ch.ObjectId)
 				continue
 			}
+			mark := page.mark()
 			if err := w.collectObject(ctx, ch.ObjectId, cursor, &page); err != nil {
-				return err
+				if !errors.Is(err, space.ErrNoReadKey) {
+					return err
+				}
+				// No retry reads the object before its key arrives; the
+				// SDK names it in the feed again once it can.
+				page.rewind(mark)
+				w.passNoKey(ch.ObjectId, err)
+				continue
 			}
+			delete(w.noKey, ch.ObjectId)
 		}
 
 		touched, marked, err := w.ix.store.ApplyPageMarked(ctx, spaceId, page.ups, page.dels, page.prefixDels, page.textPrefixDels, &page.links)
@@ -493,6 +519,27 @@ type pageOps struct {
 	// diffed per object against the store (diffLinks); the structural
 	// prefixDels above evict edges too.
 	links LinkOps
+}
+
+// pageMark is how far each list of a pageOps is filled.
+type pageMark struct {
+	ups, dels, prefixDels, textPrefixDels int
+	linkUps, linkDels, linkTouched        int
+}
+
+func (p *pageOps) mark() pageMark {
+	return pageMark{
+		ups: len(p.ups), dels: len(p.dels), prefixDels: len(p.prefixDels), textPrefixDels: len(p.textPrefixDels),
+		linkUps: len(p.links.Ups), linkDels: len(p.links.Dels), linkTouched: len(p.links.Touched),
+	}
+}
+
+// rewind drops what was added after m.
+func (p *pageOps) rewind(m pageMark) {
+	p.ups, p.dels = p.ups[:m.ups], p.dels[:m.dels]
+	p.prefixDels, p.textPrefixDels = p.prefixDels[:m.prefixDels], p.textPrefixDels[:m.textPrefixDels]
+	p.links.Ups, p.links.Seqs = p.links.Ups[:m.linkUps], p.links.Seqs[:m.linkUps]
+	p.links.Dels, p.links.Touched = p.links.Dels[:m.linkDels], p.links.Touched[:m.linkTouched]
 }
 
 // objectLinks accumulates one object's edges as its chunkers report

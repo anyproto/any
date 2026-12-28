@@ -333,6 +333,8 @@ func historyError(c echo.Context, err error) error {
 	case errors.Is(err, space.ErrObjectNotFound):
 		return writeError(c, http.StatusNotFound, "object.not_found",
 			"object not found in this space (unknown or deleted)", nil)
+	case errors.Is(err, space.ErrNoReadKey):
+		return writeError(c, http.StatusConflict, codeObjectNoReadKey, noReadKeyMessage, nil)
 	case errors.Is(err, space.ErrVersionNotFound):
 		return writeError(c, http.StatusNotFound, "history.version_not_found", err.Error(), nil)
 	case errors.Is(err, space.ErrViewTooLarge):

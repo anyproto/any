@@ -629,7 +629,9 @@ The single operation is `advance`: page through
 Hot path: `Changes().Subscribe` does a non-blocking send into a cap-1
 dirty channel (the callback runs on the SDK apply path); the worker
 debounces 250 ms and runs `advance`. Lost signals are harmless — advance
-is cursor-driven. A failed advance retries after 5 s. Space discovery:
+is cursor-driven. A failed advance retries after 5 s. An object whose
+read key is not on the device does not fail the advance: it is passed
+over, logged once, and indexed when the feed names it again. Space discovery:
 `Spaces().List` at start plus `Spaces().Subscribe` — an added or updated
 space with status active/unknown spawns a worker; a removed space, or
 one updated to deleted, stops it and drops its index. A failed

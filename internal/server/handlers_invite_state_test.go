@@ -41,6 +41,7 @@ func TestInviteStateError_Mapping(t *testing.T) {
 		{"one-to-one", errors.New(`spaceimpl: AcceptInvite: "s1" is a 1-1 space — use AcceptOneToOne`), http.StatusBadRequest, "request.invalid_field"},
 		{"not pending", errors.New(`spaceimpl: DeclineInvite: space "s1" is not invite-pending`), http.StatusConflict, "space.not_invite_pending"},
 		{"deleted", errors.New(`spaceimpl: AcceptInvite: space "s1" is deleted`), http.StatusConflict, "space.deleted"},
+		{"removed since the add", fmt.Errorf(`spaceimpl: AcceptInvite: space "s1": %w`, space.ErrNotMember), http.StatusConflict, "space.not_a_member"},
 		{"fallback", errors.New("boom"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tc := range cases {
