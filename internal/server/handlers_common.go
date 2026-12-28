@@ -336,6 +336,7 @@ func modifyResultToAPI(r space.ModifyResult) api.ModifyResult {
 const (
 	readOnlyMessage     = "space is read-only for this account (guest access, reader role, or no longer a member)"
 	planRequiredMessage = "a sync plan is required to write to the network"
+	noReadKeyMessage    = "the object needs a read key this device does not hold; it becomes readable once the key syncs"
 )
 
 func planRequiredError(c echo.Context, details map[string]any) error {
@@ -423,6 +424,9 @@ func sdkOpError(c echo.Context, err error, details map[string]any) error {
 	}
 	if errors.Is(err, space.ErrObjectDeleted) {
 		return writeError(c, http.StatusGone, codeObjectDeleted, "object is deleted", details)
+	}
+	if errors.Is(err, space.ErrNoReadKey) {
+		return writeError(c, http.StatusConflict, codeObjectNoReadKey, noReadKeyMessage, details)
 	}
 	// Read-state marks racing a space delete/removal (the space is
 	// unknown, deleted, or pending at mark time) — a caller-visible

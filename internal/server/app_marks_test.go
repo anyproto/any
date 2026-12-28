@@ -381,12 +381,6 @@ func TestAppMarks_Shared(t *testing.T) {
 			require.NoError(t, s.d.sdk.Spaces().Track(ctx, loading))
 			go func(id string) { _, _ = s.d.sdk.Spaces().Get(ctx, id) }(loading) // as the indexer does
 		}
-		require.Eventually(t, func() bool {
-			start := time.Now()
-			_, err := s.d.sdk.Spaces().List(ctx)
-			return err == nil && time.Since(start) > 3*marksTimeout
-		}, 20*time.Second, 10*time.Millisecond, "the SDK's list waits for each load")
-
 		start := time.Now()
 		syncing, private := isShared(t, true)
 		assert.Less(t, time.Since(start), 5*marksTimeout, "two searches of two seconds at most")

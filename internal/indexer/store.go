@@ -1282,8 +1282,8 @@ func collectHashes(ctx context.Context, coll anystore.Collection, filter query.F
 	return out, iter.Err()
 }
 
-// DropSpace removes the space's collection and cursor (space deleted or
-// left).
+// DropSpace removes the space's collection, cursor and passed-over
+// objects (space deleted or left).
 func (s *Store) DropSpace(ctx context.Context, spaceId string) error {
 	s.mu.Lock()
 	delete(s.colls, spaceId)
@@ -1307,7 +1307,11 @@ func (s *Store) DropSpace(ctx context.Context, spaceId string) error {
 	if err := cursors.DeleteId(ctx, spaceId); err != nil && !errors.Is(err, anystore.ErrDocNotFound) {
 		return err
 	}
-	return nil
+	passed, err := s.PassedOver(ctx, spaceId)
+	if err != nil {
+		return err
+	}
+	return s.SetPassedOver(ctx, spaceId, nil, slices.Collect(maps.Keys(passed)))
 }
 
 // Static filter pieces — query filters are immutable once built and

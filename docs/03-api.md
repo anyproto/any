@@ -1237,6 +1237,8 @@ POST /v1/spaces/:spaceId/invite/decline   → 204
   `GET /v1/spaces/:spaceId` for the flip). Idempotent; also overrides a
   prior decline. `404 space.not_found` for unknown ids,
   `409 space.not_invite_pending` when the row isn't awaiting approval,
+  `409 space.not_a_member` when the ACL has removed the account since
+  the add (the row turns `deleted`),
   `400 request.invalid_field` for 1-1 rows (use the one-to-one
   endpoints).
 - **Decline** — `POST /v1/spaces/:spaceId/invite/decline`

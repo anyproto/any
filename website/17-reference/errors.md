@@ -122,6 +122,7 @@ Panics are converted to `500 internal` with a generic message.
 | `space.derived_undeletable` | 409 | derived spaces are permanent |
 | `space.derived_unshareable` | 409 | invite create, guest key or direct add on a derived space: it belongs to its account alone |
 | `space.not_invite_pending` | 409 | invite accept on a row not awaiting approval |
+| `space.not_a_member` | 409 | invite accept by an account the space's ACL has removed since the add; the row turns `deleted` |
 | `space.already_member` | 409 | `POST /v1/spaces/join` by an active member, or with a guest token for a space this account tracks outside guest mode; `details.spaceId` names it |
 | `space.read_only` | 403 | a guest, a reader or a removed member tried to write |
 | `space.unsupported` | 405 | the surface is not available on the tech space (object and type lifecycle, members, files, chat, editor, history, search, shared-dataset reads, metadata, settings, non-bundle writes, catalog setup) |
@@ -153,6 +154,7 @@ Panics are converted to `500 internal` with a generic message.
 | Code | Status | Meaning |
 |---|---|---|
 | `object.not_found` | 404 | object unknown or deleted in this space |
+| `object.no_read_key` | 409 | the object holds a change encrypted with a read key this device does not have, on a read, a write or a history call; not permanent: the object opens once the key syncs |
 | `object.deleted` | 410 | an id naming a deleted object, type or collection — distinct from never-existed: `GET` or `DELETE …/objects/:objectId`, the `…/types/:typeId` and `…/collections/:collectionId` routes, a type or collection id on the membership `POST`s, `from` / `type` / `collections` on `POST …/objects`, a bundle's root or child, a file attach |
 | `object.derived_undeletable` | 409 | `DELETE` on a derived object (a bundle root installed with `derived: true`, such as the general chat), or `DELETE …/bundles/:bundleId` on a derived install |
 | `object.id_required` | 400 | the object id is a serialized nil (`"None"`, `"null"`, `"undefined"`) |

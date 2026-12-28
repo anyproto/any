@@ -107,6 +107,7 @@ space.not_available              # 409 — the space is known but does not open 
 space.deleted                    # 409 — space is deleted (row is a tombstone); 1-1s re-creatable via one-to-one start; a space of another account joinable again via POST /v1/spaces/join; on GET …/children and on the members and acl routes under /v1/children/:childId: the coordinator holds the space as deleted or in deletion
 space.already_member             # 409 — POST /v1/spaces/join by an active member, or with a guest token for a space tracked outside guest mode
 space.not_invite_pending         # 409 — invite accept/decline on a space not awaiting direct-add approval
+space.not_a_member               # 409 — invite accept by an account the space's ACL has removed since the add; the row turns deleted
 space.join_not_pending           # 409 — POST …/acl/cancel-join with nothing to withdraw: the row is not joining, or the owner accepted first (the row settles to active on its own); a request gone with no membership behind it is settled by the call itself (204, row deleted)
 space.read_only                  # 403 — synced write into a space this account cannot write (guest access, reader role, or removed from the space)
 space.derived_exists             # 409 — POST /v1/spaces with an anySpaceType the account's derived space serves, on a device that holds that space; details.spaceId names it
@@ -156,6 +157,7 @@ bundle.reserved                  # 409 — a client ensure with an id under the 
 catalog.not_found                # 404 — GET /v1/catalog/:usecaseId or POST …/setup naming no usecase of the embedded catalog (details.usecaseId)
 
 object.not_found                 # 404 — objectId unknown or deleted in this space (per-object query, editor, markdown, history …)
+object.no_read_key               # 409 — the object holds a change encrypted with a read key this device does not have (read, write, history); not permanent: the object opens once the key syncs
 object.deleted                   # 410 — an id naming a deleted object, type or collection (distinct from never-existed): GET or DELETE …/objects/:objectId, the …/types/:typeId and …/collections/:collectionId routes, a type or collection id on the membership POSTs, `from` / `type` / `collections` on POST …/objects, a bundle's root or child type and collections, a file attach (POST …/objects/:objectId/files)
 record.deleted                   # 410 — a write addressed a tombstoned record (a block, a message, a runtime record): the id is burned for good, never reused
 record.wrong_object              # 400 — a write to a shared dataset (modify, delete-records) names a record of another object: a record id is the plain id or `<objectId>/<recordId>` of the request's own objectId, and a plain id never holds `/` (details.objectId, details.dataset)

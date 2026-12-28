@@ -35,6 +35,24 @@ func TestSdkOpError_SpaceNotTracked(t *testing.T) {
 	}
 }
 
+// An object without its read key answers one conflict code on the
+// object routes and on the history routes.
+func TestNoReadKey_Conflict(t *testing.T) {
+	noKey := fmt.Errorf("load object: %w", space.ErrNoReadKey)
+	for name, write := range map[string]func(echo.Context) error{
+		"sdkOpError":   func(c echo.Context) error { return sdkOpError(c, noKey, map[string]any{"objectId": "o1"}) },
+		"historyError": func(c echo.Context) error { return historyError(c, noKey) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)
+			require.NoError(t, write(c))
+			assert.Equal(t, http.StatusConflict, rec.Code)
+			assert.Equal(t, "object.no_read_key", errEnvCode(t, rec.Body.Bytes()))
+		})
+	}
+}
+
 // The CRDT version refusal maps to one conflict code on both the
 // write path and the boot path, distinguishing account-scoped from
 // space-scoped refusals in message and details.

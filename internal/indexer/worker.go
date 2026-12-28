@@ -66,6 +66,10 @@ type spaceWorker struct {
 	// stamp stays behind so the next start retries; an advance must not
 	// stamp over it.
 	linksBackfillFailed bool
+
+	// noKey are the objects the advance passed over for a missing read
+	// key (Store.PassedOver), loaded by the first advance.
+	noKey map[string]struct{}
 }
 
 func newSpaceWorker(ix *Indexer, sp space.Space) *spaceWorker {
@@ -407,6 +411,11 @@ func (w *spaceWorker) advancePages(ctx context.Context, onWork func(), progress 
 	if err != nil {
 		return err
 	}
+	if w.noKey == nil {
+		if w.noKey, err = w.ix.store.PassedOver(ctx, spaceId); err != nil {
+			return err
+		}
+	}
 	for {
 		changes, err := w.sp.Changes().ChangedSince(ctx, cursor, w.ix.opts.BatchLimit)
 		if err != nil {
@@ -435,17 +444,45 @@ func (w *spaceWorker) advancePages(ctx context.Context, onWork func(), progress 
 		// element carries the page's max ApplySeq.
 		seen := map[string]bool{}
 		var page pageOps
+		// Objects this page passes over, and passed-over ones it settles.
+		var passed, settled []string
 		for _, ch := range changes {
 			if seen[ch.ObjectId] {
 				continue
 			}
 			seen[ch.ObjectId] = true
+			_, wasPassed := w.noKey[ch.ObjectId]
 			if _, del := deleted[ch.ObjectId]; del {
 				page.prefixDels = append(page.prefixDels, ch.ObjectId+":")
+				if wasPassed {
+					settled = append(settled, ch.ObjectId)
+				}
 				continue
 			}
-			if err := w.collectObject(ctx, ch.ObjectId, cursor, &page); err != nil {
+			// The cursor is past changes of a passed-over object that
+			// were never read: all of its records are read.
+			from := objectRead{since: cursor, stored: cursor > 0}
+			if wasPassed {
+				from.since = 0
+			}
+			mark := page.mark()
+			err := w.collectObject(ctx, ch.ObjectId, from, &page)
+			switch {
+			case err == nil:
+				if wasPassed {
+					settled = append(settled, ch.ObjectId)
+				}
+			case !errors.Is(err, space.ErrNoReadKey):
 				return err
+			default:
+				// No retry reads the object before its key arrives; the
+				// SDK names it in the feed again once it can.
+				page.rewind(mark)
+				if !wasPassed {
+					passed = append(passed, ch.ObjectId)
+					w.ix.lg.Warn("object has no read key on this device; not indexed until it does",
+						zap.String("spaceId", spaceId), zap.String("objectId", ch.ObjectId), zap.Error(err))
+				}
 			}
 		}
 
@@ -455,6 +492,16 @@ func (w *spaceWorker) advancePages(ctx context.Context, onWork func(), progress 
 		}
 		if len(touched) > 0 && w.ix.opts.OnLinks != nil {
 			w.ix.opts.OnLinks(spaceId, touched)
+		}
+		// Before the cursor: it must not pass an object unrecorded.
+		if err := w.ix.store.SetPassedOver(ctx, spaceId, passed, settled); err != nil {
+			return err
+		}
+		for _, id := range passed {
+			w.noKey[id] = struct{}{}
+		}
+		for _, id := range settled {
+			delete(w.noKey, id)
 		}
 		cursor = changes[len(changes)-1].ApplySeq
 		if err := w.ix.store.AdvanceCursor(ctx, spaceId, cursor, w.generation); err != nil {
@@ -495,6 +542,27 @@ type pageOps struct {
 	links LinkOps
 }
 
+func (p *pageOps) mark() pageMark {
+	return pageMark{
+		ups: len(p.ups), dels: len(p.dels), prefixDels: len(p.prefixDels), textPrefixDels: len(p.textPrefixDels),
+		linkUps: len(p.links.Ups), linkDels: len(p.links.Dels), linkTouched: len(p.links.Touched),
+	}
+}
+
+// rewind drops what was added after m.
+func (p *pageOps) rewind(m pageMark) {
+	p.ups, p.dels = p.ups[:m.ups], p.dels[:m.dels]
+	p.prefixDels, p.textPrefixDels = p.prefixDels[:m.prefixDels], p.textPrefixDels[:m.textPrefixDels]
+	p.links.Ups, p.links.Seqs = p.links.Ups[:m.linkUps], p.links.Seqs[:m.linkUps]
+	p.links.Dels, p.links.Touched = p.links.Dels[:m.linkDels], p.links.Touched[:m.linkTouched]
+}
+
+// pageMark is how far each list of a pageOps is filled.
+type pageMark struct {
+	ups, dels, prefixDels, textPrefixDels int
+	linkUps, linkDels, linkTouched        int
+}
+
 // objectLinks accumulates one object's edges as its chunkers report
 // them, with the scopes each report replaces: a streaming entry
 // replaces its record's edges, a reconciled set a whole collection's.
@@ -516,6 +584,14 @@ func (o *objectLinks) add(e index.LinkEntry, seq uint64) {
 	o.edges[linkDocId(e)] = linkUp{entry: e, seq: seq}
 }
 
+// objectRead says which records of an object a page reads: those
+// stamped after since, diffed against the object's stored docs and
+// edges when the index may hold some.
+type objectRead struct {
+	since  uint64
+	stored bool
+}
+
 // collectObject gathers one live object's page ops, derived from the
 // shared objects row inside the same ChangedSince window:
 //   - gated chunkers whose type the object does not have → dataset
@@ -526,7 +602,7 @@ func (o *objectLinks) add(e index.LinkEntry, seq uint64) {
 // Object deletion never reaches this path — advance evicts on
 // ObjectChange.Deleted before chunking; the tombstoned-row check below
 // only catches a delete racing the row read.
-func (w *spaceWorker) collectObject(ctx context.Context, objectId string, cursor uint64, page *pageOps) error {
+func (w *spaceWorker) collectObject(ctx context.Context, objectId string, from objectRead, page *pageOps) error {
 	row, err := w.objectRow(ctx, objectId)
 	if err != nil {
 		return err
@@ -577,11 +653,11 @@ func (w *spaceWorker) collectObject(ctx context.Context, objectId string, cursor
 		}
 		var err error
 		if mr, ok := ch.(index.MultiReconciler); ok && mr.Reconciles() {
-			err = w.reconcileMulti(ctx, mr, objectId, cursor, page, &links)
+			err = w.reconcileMulti(ctx, mr, objectId, from.since, page, &links)
 		} else if rc, ok := ch.(index.Reconciler); ok {
-			err = w.reconcile(ctx, rc, objectId, cursor, page, &links)
+			err = w.reconcile(ctx, rc, objectId, from.since, page, &links)
 		} else {
-			err = w.streamChunks(ctx, ch, objectId, cursor, page, &links)
+			err = w.streamChunks(ctx, ch, objectId, from, page, &links)
 		}
 		if err != nil {
 			// The object may have been deleted between the row read and
@@ -593,7 +669,7 @@ func (w *spaceWorker) collectObject(ctx context.Context, objectId string, cursor
 			return err
 		}
 	}
-	return w.diffLinks(ctx, objectId, cursor, &links, page)
+	return w.diffLinks(ctx, objectId, from.stored, &links, page)
 }
 
 // diffLinks turns an object's reported edges into exact page ops: the
@@ -603,12 +679,12 @@ func (w *spaceWorker) collectObject(ctx context.Context, objectId string, cursor
 // liveness keys on either side are reported. Unchanged edges cost
 // nothing — no rewrite, no signal. On the cold cursor nothing is
 // stored, so the read is skipped.
-func (w *spaceWorker) diffLinks(ctx context.Context, objectId string, cursor uint64, links *objectLinks, page *pageOps) error {
+func (w *spaceWorker) diffLinks(ctx context.Context, objectId string, haveStored bool, links *objectLinks, page *pageOps) error {
 	if len(links.scopes) == 0 && len(links.edges) == 0 {
 		return nil
 	}
 	var stored map[string]StoredLink
-	if cursor > 0 {
+	if haveStored {
 		var err error
 		if stored, err = w.ix.store.LinkIds(ctx, w.sp.Id(), objectId+":"); err != nil {
 			return err
@@ -798,9 +874,9 @@ func (w *spaceWorker) plan(entries []index.IndexEntry, stored map[string]string,
 // hash-checks each re-streamed record and skips re-embedding ones whose
 // indexed text is unchanged — e.g. a memory item bumped only on
 // accessCount, or a chat message that got a reaction.
-func (w *spaceWorker) streamChunks(ctx context.Context, ch index.Chunker, objectId string, cursor uint64, page *pageOps, links *objectLinks) error {
+func (w *spaceWorker) streamChunks(ctx context.Context, ch index.Chunker, objectId string, from objectRead, page *pageOps, links *objectLinks) error {
 	var entries []index.IndexEntry
-	if err := ch.ChunksSince(ctx, w.sp, objectId, cursor, func(e index.IndexEntry) error {
+	if err := ch.ChunksSince(ctx, w.sp, objectId, from.since, func(e index.IndexEntry) error {
 		entries = append(entries, e)
 		return nil
 	}); err != nil {
@@ -808,7 +884,7 @@ func (w *spaceWorker) streamChunks(ctx context.Context, ch index.Chunker, object
 	}
 	_, whole := ch.(index.WholeCollectionLinks)
 	planLinks(entries, objectId, ch.Dataset(), whole, links)
-	if cursor == 0 {
+	if !from.stored {
 		w.plan(entries, nil, objectId, ch.Dataset(), page)
 		return nil
 	}
@@ -1517,7 +1593,7 @@ func (w *spaceWorker) backfillLinksPages(ctx context.Context, rep *procReporter)
 			// edge as an upsert; the collection was just dropped, so
 			// that is exact.
 			var page pageOps
-			if err := w.collectObject(ctx, ch.ObjectId, 0, &page); err != nil {
+			if err := w.collectObject(ctx, ch.ObjectId, objectRead{}, &page); err != nil {
 				// One unreadable object must not hold the whole space
 				// back: its edges arrive with its next change.
 				w.ix.lg.Warn("links backfill: object skipped", zap.String("spaceId", spaceId),

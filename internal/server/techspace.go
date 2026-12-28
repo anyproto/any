@@ -22,6 +22,7 @@ import (
 const (
 	codeSpaceUnsupported = "space.unsupported"
 	codeObjectDeleted    = "object.deleted"
+	codeObjectNoReadKey  = "object.no_read_key"
 )
 
 // techIndexDatasetPolicy is the ONE table for the tech index object's

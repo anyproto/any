@@ -76,7 +76,7 @@ curl -s -X POST http://127.0.0.1:2046/v1/spaces/$SPACE/acl/remove \
 any acl remove <spaceId> <identity>...
 ```
 
-Removal rotates the space's read key. Content written after the rotation is encrypted under a key the removed accounts never receive. An identity the ACL holds no account of answers `404 members.not_found`; one listed more than once answers `400 request.invalid_field`, before anything is written.
+Removal rotates the space's read key. Content written after the rotation is encrypted under a key the removed accounts never receive. On the removed account's devices the space's row turns `deleted` and the local copy is dropped; a later add reaches the account as a new invite. An identity the ACL holds no account of answers `404 members.not_found`; one listed more than once answers `400 request.invalid_field`, before anything is written.
 
 An admin or the owner of a parent space removes members of a [child space](child-spaces.html) with `POST /v1/children/:childId/acl/remove`, without the child's read key; the rotation then follows from a device of the child's own admin or owner.
 
@@ -124,6 +124,7 @@ A batch that names one account twice answers `400 request.invalid_field` with `d
 |--------|------|------|
 | 404 | `space.not_found` | unknown space id |
 | 409 | `space.not_invite_pending` | the row is not awaiting approval |
+| 409 | `space.not_a_member` | the account was removed from the space after the add; the row turns `deleted` |
 | 400 | `request.invalid_field` | a one-to-one row — use the [one-to-one](one-to-one.html) endpoints |
 
 ## Ownership and leaving
