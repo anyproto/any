@@ -285,7 +285,8 @@ func TestKey_Restart(t *testing.T) {
 	restart()
 	assert.Equal(t, invalid, refusal(s.call(t, http.MethodGet, "/v1/keys/me", "", key)), "the end is kept")
 
-	// The text of a key is nowhere on disk.
+	// The text of a key is nowhere on disk. Windows locks the files of an open database.
+	s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
 	require.NoError(t, filepath.WalkDir(s.d.root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
