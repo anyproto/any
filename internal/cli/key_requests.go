@@ -49,7 +49,6 @@ func newKeyDenyCmd() *cobra.Command {
 }
 
 func newKeyApproveCmd() *cobra.Command {
-	var specs []string
 	var yes bool
 	answer := api.KeyRequestAnswer{Decision: api.KeyRequestAllow}
 	cmd := &cobra.Command{
@@ -66,11 +65,6 @@ func newKeyApproveCmd() *cobra.Command {
 			"  any key approve K7P4QX --yes --space <spaceId>=write:app:any-agents/team",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			for _, spec := range specs {
-				if err := addChosenSpec(&answer, spec); err != nil {
-					return err
-				}
-			}
 			ctx, c := cmd.Context(), newClient(flags.Timeout)
 			req, list, err := findKeyRequest(ctx, c, args[0])
 			if err != nil {
@@ -79,7 +73,7 @@ func newKeyApproveCmd() *cobra.Command {
 			if !yes {
 				ask := &keyPrompt{in: bufio.NewReader(cmd.InOrStdin()), out: cmd.ErrOrStderr(), list: list}
 				ask.show(req)
-				if len(specs) == 0 && answer.AllSpaces == "" {
+				if len(answer.Spaces) == 0 && answer.AllSpaces == "" {
 					if err := ask.choose(req, &answer); err != nil {
 						return err
 					}
@@ -97,7 +91,14 @@ func newKeyApproveCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&specs, "space", nil, "a space the tool gets: <spaceId>=read or <spaceId>=write, and :<bundle> of the request it is for (repeatable)")
+	cmd.Flags().Func("space", "a space the tool gets: <spaceId>=read or <spaceId>=write, and :<bundle> of the request it is for (repeatable)", func(spec string) error {
+		space, bundle, _ := strings.Cut(spec, ":")
+		sp, err := parseKeySpace(space)
+		if err == nil {
+			addChosen(&answer, sp, bundle)
+		}
+		return err
+	})
 	cmd.Flags().StringVar(&answer.AllSpaces, "all-spaces", "", "read or write: give every space, the ones to come too")
 	cmd.Flags().BoolVar(&yes, "yes", false, "ask nothing: give what the flags say")
 	return cmd
@@ -115,17 +116,6 @@ func findKeyRequest(ctx context.Context, c *client.Client, code string) (req api
 		return req, nil, fmt.Errorf("no request with code %s waits: it may have ended, so let the tool ask again. `any key requests` lists those that wait", code)
 	}
 	return list.Requests[i], list, nil
-}
-
-// addChosenSpec reads one --space: <spaceId>=<access>[:<bundle>].
-func addChosenSpec(answer *api.KeyRequestAnswer, spec string) error {
-	id, rest, _ := strings.Cut(spec, "=")
-	access, bundle, _ := strings.Cut(rest, ":")
-	if access != api.KeyAccessRead && access != api.KeyAccessWrite {
-		return fmt.Errorf("--space %s: say what the tool may do there, %s=read or %s=write", spec, id, id)
-	}
-	addChosen(answer, api.KeySpace{SpaceId: id, Access: access}, bundle)
-	return nil
 }
 
 // addChosen adds a space for a use, which may be empty. A space chosen twice
