@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -242,7 +241,7 @@ func keyRequestError(c echo.Context, err error) error {
 // is marked for. A marked one that the key does not open is never named.
 func (d *deps) keyAnswer(ctx context.Context, rec keyRecord) api.KeyMeResponse {
 	out := api.KeyMeResponse{KeyInfo: rec.KeyInfo}
-	if len(rec.Wanted) == 0 {
+	if len(rec.Asked) == 0 {
 		return out
 	}
 	spaces, complete := d.findMarks(ctx)
@@ -250,14 +249,13 @@ func (d *deps) keyAnswer(ctx context.Context, rec keyRecord) api.KeyMeResponse {
 	if !complete {
 		missing = api.WantedSyncing
 	}
-	chosen := slices.Concat(slices.Collect(maps.Values(rec.Wanted))...)
-	for _, bundle := range slices.Sorted(maps.Keys(rec.Wanted)) {
+	for _, bundle := range rec.Asked {
 		answer := api.WantedAnswer{Bundle: bundle, State: missing, Spaces: []api.ApprovedSpace{}}
 		for _, sp := range spaces {
 			installed := slices.Contains(sp.Bundles, bundle)
 			serves := installed
-			if slices.Contains(chosen, sp.SpaceId) {
-				serves = slices.Contains(rec.Wanted[bundle], sp.SpaceId)
+			if uses := rec.Uses[sp.SpaceId]; len(uses) > 0 {
+				serves = slices.Contains(uses, bundle)
 			}
 			switch access := rec.access(sp.SpaceId); {
 			case serves && access != "":

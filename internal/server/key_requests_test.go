@@ -325,15 +325,16 @@ func TestKeyRequest_MoreSpaces(t *testing.T) {
 	assert.Equal(t, api.KeyAccess{AllSpaces: "read", Spaces: want}, got.KeyAccess)
 	require.Len(t, got.Wanted, 2)
 	assert.Equal(t, [2]string{api.WantedNone, api.WantedApproved}, states(t, got.Wanted))
-	assert.Equal(t, []string{other}, s.d.keys.Load().byId(id).key.Wanted["app:any-agents/team"])
+	assert.Equal(t, []string{"app:any-agents/team"}, s.d.keys.Load().byId(id).key.Uses[other])
 
-	// A request for another use leaves the choice for this one.
+	// A request for another use alone adds it to the space.
 	private := s.ask(t, `{"app":"any-agents","name":"Any Agents","wanted":[{"bundle":"app:any-agents/private","title":"Memories","access":"write"}]}`, key)
-	require.Equal(t, http.StatusNoContent, s.answer(t, private.Id, `{"decision":"allow"}`, s.owner).Code)
+	require.Equal(t, http.StatusNoContent, s.answer(t, private.Id, `{"decision":"allow","spaces":[`+
+		`{"spaceId":"`+other+`","access":"write","bundles":["app:any-agents/private"]}]}`, s.owner).Code)
 	got, code = s.collect(t, private.Id, private.Secret)
 	require.Empty(t, code)
 	require.Len(t, got.Wanted, 2)
-	assert.Equal(t, api.WantedApproved, got.Wanted[1].State)
+	assert.Equal(t, [2]string{api.WantedApproved, api.WantedApproved}, states(t, got.Wanted))
 
 	// Chosen again, for the other use alone, the space moves there.
 	moved := s.ask(t, askBody, key)
