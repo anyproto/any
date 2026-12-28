@@ -533,6 +533,8 @@ func TestKeyRequest_EndsWithTheAccount(t *testing.T) {
 	}
 	assert.Equal(t, got.Wanted, s.wanted(t, bearer(got.Key)))
 
+	// Windows locks the files of an open database.
+	s.d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
 	require.NoError(t, filepath.WalkDir(s.d.root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
