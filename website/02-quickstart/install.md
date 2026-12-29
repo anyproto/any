@@ -56,6 +56,29 @@ Run the `PATH` line in every terminal you use below, or put the repo's `bin` on 
 
 On NixOS (or any system without `libffi.so.8` on the loader path) run both the build and the binary through the repo's dev shell: `nix develop -c make build`, `nix develop -c any run`.
 
+## With nix
+
+On NixOS the repo's flake builds the binary with the local embedder and everything it loads. Run a tag or a commit without a checkout:
+
+```bash
+nix run github:anyproto/any/<tag or commit> -- version
+nix run github:anyproto/any/<tag or commit> -- run
+```
+
+To keep the server running as a systemd service, add the flake to the system's inputs and enable its module:
+
+```nix
+{
+  inputs.any.url = "github:anyproto/any/<tag or commit>";
+
+  # in the system's modules:
+  #   inputs.any.nixosModules.default
+  #   { services.any.enable = true; }
+}
+```
+
+The service listens on `127.0.0.1:2046` (`services.any.addr`), keeps its data in `/var/lib/any` and restarts when it exits. It starts without an account; [create or restore one](#create-an-account) with `any --addr 127.0.0.1:2046 auth login`. `systemctl status any` and `journalctl -u any` show its state and its log.
+
 ## With go install
 
 ```bash

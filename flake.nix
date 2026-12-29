@@ -7,8 +7,24 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # the packaged binary is Linux only: macOS uses the release archives
+      linux = [ "x86_64-linux" "aarch64-linux" ];
     in
     {
+      # `nix run github:anyproto/any/<tag or commit> -- <args>` runs that version
+      packages = nixpkgs.lib.genAttrs linux (system: rec {
+        any = nixpkgs.legacyPackages.${system}.callPackage ./nix/package.nix {
+          rev = self.shortRev or self.dirtyShortRev or "dev";
+        };
+        default = any;
+      });
+
+      # `services.any`: the server as a systemd service
+      nixosModules.default = { lib, pkgs, ... }: {
+        imports = [ ./nix/module.nix ];
+        services.any.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.any;
+      };
+
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
