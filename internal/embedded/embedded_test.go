@@ -1,6 +1,7 @@
 package embedded
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
 )
@@ -548,4 +550,39 @@ func TestRequireTokens(t *testing.T) {
 		resp.Body.Close()
 		assert.Equal(t, want, resp.StatusCode, "with a token: %t", token != "")
 	}
+}
+
+func TestRelayUrlsEnablesPairingCapabilityAndRejectsInvalid(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	_, err := Start(Options{
+		DataDir:      t.TempDir(),
+		ListenAddr:   loopbackEphemeral,
+		NodeconfYAML: nodeconfFixture(t),
+		RelayUrls:    "http://plaintext-relay.example.com",
+	})
+	require.ErrorIs(t, err, ErrBadOptions)
+	assert.Equal(t, CodeBadOptions, Code(err))
+	assert.Empty(t, Address())
+
+	off := false
+	addr, err := Start(Options{
+		DataDir:          t.TempDir(),
+		ListenAddr:       loopbackEphemeral,
+		NodeconfYAML:     nodeconfFixture(t),
+		RelayUrls:        "https://relay.example.com",
+		GlobalP2PEnabled: &off,
+	})
+	require.NoError(t, err)
+	defer Stop(true)
+
+	resp, err := http.Get("http://" + addr + "/v1/auth")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var status api.AuthStatusResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	assert.True(t, status.Capabilities.Pair)
 }

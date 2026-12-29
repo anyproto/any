@@ -43,6 +43,7 @@ import (
 	"sync/atomic"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
+	"github.com/anyproto/any-sync-sdk/pairing"
 
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
@@ -64,7 +65,8 @@ var (
 	ErrBadDataDir = errors.New("embedded: bad data directory")
 	// ErrBadOptions: an Options field the host controls is invalid — an
 	// unknown Mode, managed mode without a ControlToken, a NodeconfYAML
-	// that isn't YAML or names no networkId, or an invalid device state.
+	// that isn't YAML or names no networkId, an invalid RelayUrls entry,
+	// or an invalid device state.
 	ErrBadOptions = errors.New("embedded: bad options")
 	// ErrNotRunning: no server is running (not started, still booting,
 	// stopping, or stopped).
@@ -187,6 +189,12 @@ type Options struct {
 	// "quic://host:port" or "host:port,host2:port2". A host-named push
 	// node needs both PushPeerId and PushAddrs (see PushPeerId).
 	PushAddrs string
+	// RelayUrls are comma-separated HTTPS iroh relay URLs for global P2P
+	// and relay-only device pairing. Empty falls back to the packaged
+	// production relays when NodeconfYAML is also empty; on a custom
+	// network, passing RelayUrls enables pairing even when
+	// GlobalP2PEnabled is false.
+	RelayUrls string
 	// GlobalP2PEnabled overrides the internet-wide p2p layer: an iroh
 	// UDP endpoint, a permanent relay session, and a dialable ticket
 	// published into the records of every space this account holds.
@@ -242,6 +250,11 @@ func validateOptions(opts Options) error {
 			return fmt.Errorf("%w: %w", ErrBadOptions, err)
 		}
 	}
+	for _, raw := range splitAddrs(opts.RelayUrls) {
+		if _, err := pairing.NormalizeRelayURL(raw, false); err != nil {
+			return fmt.Errorf("%w: relayUrls: %w", ErrBadOptions, err)
+		}
+	}
 	return nil
 }
 
@@ -272,6 +285,7 @@ func assembleConfig(opts Options) config.Config {
 	cfg.Push.PeerId = opts.PushPeerId
 	cfg.Push.Addrs = splitAddrs(opts.PushAddrs)
 	cfg.P2P.LocalDiscovery = opts.LocalDiscovery
+	cfg.P2P.Global.RelayUrls = splitAddrs(opts.RelayUrls)
 	// Same rule the CLI gets from config.Load: a host that supplied
 	// neither a push node nor a network lands on the production pair.
 	config.ApplyPushDefaults(&cfg)

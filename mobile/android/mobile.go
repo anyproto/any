@@ -15,6 +15,8 @@
 package mobile
 
 import (
+	"fmt"
+
 	"github.com/anyproto/any/internal/embedded"
 )
 
@@ -67,7 +69,30 @@ const (
 	DeviceBackground int32 = int32(embedded.DeviceBackground)
 	// DeviceForeground reports the app returned to the screen.
 	DeviceForeground int32 = int32(embedded.DeviceForeground)
+
+	// GlobalP2PDefault lets the core decide global P2P from the network
+	// and RelayUrls.
+	GlobalP2PDefault int32 = 0
+	// GlobalP2PEnabled forces global P2P on.
+	GlobalP2PEnabled int32 = 1
+	// GlobalP2PDisabled forces global P2P off while keeping explicit
+	// RelayUrls available for relay-only device pairing.
+	GlobalP2PDisabled int32 = -1
 )
+
+// StartOptions holds the host-supplied configuration for StartWithOptions.
+type StartOptions struct {
+	DataDir       string
+	ListenAddr    string
+	NodeconfYAML  string
+	PushPeerId    string
+	PushAddrs     string
+	RelayUrls     string
+	Mode          string
+	ControlToken  string
+	GlobalP2P     int32
+	RequireTokens bool
+}
 
 // StartResult is the outcome of StartWithResult and SetDeviceState. Code is
 // the result code (embedded.Code, matching the iOS shim): 0 means the server
@@ -91,6 +116,50 @@ func StartWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, m
 // managed host gets one from POST /v1/tokens, which takes controlToken.
 func StartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken string, requireTokens bool) *StartResult {
 	res, err := startResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken, requireTokens)
+	if err != nil {
+		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
+	}
+	return &StartResult{
+		Code:               embedded.CodeOK,
+		Address:            res.Address,
+		ListenerGeneration: res.ListenerGeneration,
+	}
+}
+
+// StartWithOptions boots the embedded server with a structured options bag,
+// including comma-separated HTTPS RelayUrls and the GlobalP2P tristate
+// (GlobalP2PDefault, GlobalP2PEnabled, GlobalP2PDisabled). A nil opts or an
+// out-of-range GlobalP2P returns embedded.CodeBadOptions.
+func StartWithOptions(opts *StartOptions) *StartResult {
+	if opts == nil {
+		err := fmt.Errorf("%w: nil StartOptions", embedded.ErrBadOptions)
+		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
+	}
+	var globalP2P *bool
+	switch opts.GlobalP2P {
+	case GlobalP2PDefault:
+	case GlobalP2PEnabled:
+		v := true
+		globalP2P = &v
+	case GlobalP2PDisabled:
+		v := false
+		globalP2P = &v
+	default:
+		err := fmt.Errorf("%w: invalid GlobalP2P %d (want -1, 0, or 1)", embedded.ErrBadOptions, opts.GlobalP2P)
+		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
+	}
+	res, err := embedded.StartWithResult(embedded.Options{
+		DataDir:          opts.DataDir,
+		ListenAddr:       opts.ListenAddr,
+		NodeconfYAML:     opts.NodeconfYAML,
+		PushPeerId:       opts.PushPeerId,
+		PushAddrs:        opts.PushAddrs,
+		RelayUrls:        opts.RelayUrls,
+		GlobalP2PEnabled: globalP2P,
+		Mode:             opts.Mode,
+		ControlToken:     opts.ControlToken,
+		RequireTokens:    opts.RequireTokens,
+	})
 	if err != nil {
 		return &StartResult{Code: embedded.Code(err), Message: err.Error()}
 	}

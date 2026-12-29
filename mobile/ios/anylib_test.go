@@ -20,6 +20,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/embedded"
 )
@@ -356,6 +358,73 @@ func TestStartEngine_RequireTokens(t *testing.T) {
 		require.NoError(t, err)
 		resp.Body.Close()
 		assert.Equal(t, want, resp.StatusCode, "requireTokens: %t", required)
+		stopEngine(true)
+	}
+}
+
+func TestStartEngineWithOptions(t *testing.T) {
+	cleanupEngine(t)
+
+	nilRes := startEngineWithOptions(nil)
+	require.Equal(t, embedded.CodeBadOptions, nilRes.code)
+	assert.NotEmpty(t, nilRes.message)
+
+	for _, badGlobal := range []int32{-2, 2, 99} {
+		res := startEngineWithOptions(&startOptions{
+			dataDir:      t.TempDir(),
+			listenAddr:   loopbackEphemeral,
+			nodeconfYAML: nodeconfFixture(t),
+			globalP2P:    badGlobal,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.code, "globalP2P=%d", badGlobal)
+		assert.NotEmpty(t, res.message)
+	}
+
+	for _, badRelay := range []string{"http://relay.example.com", "not-a-url"} {
+		res := startEngineWithOptions(&startOptions{
+			dataDir:      t.TempDir(),
+			listenAddr:   loopbackEphemeral,
+			nodeconfYAML: nodeconfFixture(t),
+			relayUrls:    badRelay,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.code, "relayUrls=%q", badRelay)
+		assert.NotEmpty(t, res.message)
+	}
+
+	// Custom nodeconf with explicit relays and globalP2P=-1 keeps pairing enabled.
+	res := startEngineWithOptions(&startOptions{
+		dataDir:      t.TempDir(),
+		listenAddr:   loopbackEphemeral,
+		nodeconfYAML: nodeconfFixture(t),
+		relayUrls:    "https://relay.example.com",
+		globalP2P:    -1,
+	})
+	require.Equal(t, embedded.CodeOK, res.code, res.message)
+	resp, err := http.Get("http://" + res.address + "/v1/auth")
+	require.NoError(t, err)
+	var status api.AuthStatusResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	resp.Body.Close()
+	assert.True(t, status.Capabilities.Pair)
+	stopEngine(true)
+
+	// globalP2P 0 and 1 with requireTokens boot cleanly.
+	for _, g := range []int32{0, 1} {
+		res = startEngineWithOptions(&startOptions{
+			dataDir:       t.TempDir(),
+			listenAddr:    loopbackEphemeral,
+			nodeconfYAML:  nodeconfFixture(t),
+			relayUrls:     "https://relay.example.com",
+			mode:          "managed",
+			controlToken:  "tok",
+			globalP2P:     g,
+			requireTokens: true,
+		})
+		require.Equal(t, embedded.CodeOK, res.code, "globalP2P=%d: %s", g, res.message)
+		resp, err := http.Get("http://" + res.address + "/v1/auth")
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 		stopEngine(true)
 	}
 }
