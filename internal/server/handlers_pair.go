@@ -222,6 +222,7 @@ func (d *deps) authPairCancel(c echo.Context) error {
 	if err != nil {
 		return writePairingError(c, err)
 	}
+	entry.cancelLocally()
 	entry.sess.Cancel()
 	entry.notify()
 	return c.NoContent(http.StatusNoContent)

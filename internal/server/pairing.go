@@ -67,6 +67,7 @@ type pairHTTPError struct {
 
 type joinerEntry struct {
 	sess       *pairing.JoinerSession
+	now        func() time.Time
 	id         string
 	mode       pairing.Mode
 	deviceName string
@@ -74,11 +75,15 @@ type joinerEntry struct {
 	bootOnce sync.Once
 
 	mu                sync.Mutex
+	claimExpiresAt    time.Time
+	claimTimer        *time.Timer
+	overrideErr       *api.APIError
 	claimedAccount    string
 	bootedAccount     string
 	bootedPeer        string
+	bootInFlight      bool
+	localCancelled    bool
 	completedFallback bool
-	overrideErr       *api.APIError
 
 	subsMu sync.Mutex
 	subs   map[chan struct{}]struct{}
@@ -107,60 +112,171 @@ func (e *joinerEntry) subscribe() (ch <-chan struct{}, unsubscribe func()) {
 	}
 }
 
-func (e *joinerEntry) markClaimed(accountId string) {
-	e.mu.Lock()
-	e.claimedAccount = accountId
-	e.mu.Unlock()
+func (e *joinerEntry) resolvedLocked() bool {
+	return e.completedFallback || e.overrideErr != nil
 }
 
-func (e *joinerEntry) claimedAccountID() string {
+func (e *joinerEntry) stopClaimTimerLocked() {
+	if e.claimTimer != nil {
+		e.claimTimer.Stop()
+		e.claimTimer = nil
+	}
+}
+
+func (e *joinerEntry) isLocallyCancelledOrResolved() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.claimedAccount
+	return e.localCancelled || e.resolvedLocked()
 }
 
-func (e *joinerEntry) setBooted(accountId, peerId string) {
+func (e *joinerEntry) beginStandaloneBoot() bool {
 	e.mu.Lock()
-	e.bootedAccount = accountId
-	e.bootedPeer = peerId
+	defer e.mu.Unlock()
+	if e.localCancelled || e.resolvedLocked() {
+		return false
+	}
+	e.bootInFlight = true
+	return true
+}
+
+func (e *joinerEntry) clearBootInFlight() {
+	e.mu.Lock()
+	e.bootInFlight = false
 	e.mu.Unlock()
 }
 
-func (e *joinerEntry) markCompletedFallback(accountId, peerId string) {
+func (e *joinerEntry) abortStandaloneBootBeforeStart() bool {
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.localCancelled {
+		return false
+	}
+	e.bootInFlight = false
+	e.stopClaimTimerLocked()
+	if !e.resolvedLocked() {
+		e.overrideErr = &api.APIError{Code: "pair.rejected", Message: "pairing session was cancelled or rejected"}
+	}
+	return true
+}
+
+func (e *joinerEntry) finishStandaloneBoot(accountId, peerId string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopClaimTimerLocked()
+	e.bootInFlight = false
+	if e.resolvedLocked() {
+		return
+	}
 	e.bootedAccount = accountId
 	e.bootedPeer = peerId
 	e.completedFallback = true
-	e.mu.Unlock()
 }
 
-func (e *joinerEntry) setOverrideFailure(apiErr *api.APIError) {
+func (e *joinerEntry) failStandaloneBoot(apiErr *api.APIError) {
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopClaimTimerLocked()
+	e.bootInFlight = false
+	if e.resolvedLocked() {
+		return
+	}
 	e.overrideErr = apiErr
-	e.mu.Unlock()
+}
+
+func (e *joinerEntry) markClaimed(accountId string, expiresAt time.Time, onExpire func()) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.localCancelled || e.resolvedLocked() || e.claimedAccount != "" {
+		return false
+	}
+	e.claimedAccount = accountId
+	e.claimExpiresAt = expiresAt
+	d := expiresAt.Sub(e.now())
+	if d < time.Millisecond {
+		d = time.Millisecond
+	}
+	e.claimTimer = time.AfterFunc(d, onExpire)
+	return true
+}
+
+func (e *joinerEntry) expireClaim() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopClaimTimerLocked()
+	if e.resolvedLocked() || e.localCancelled || e.bootedPeer != "" || e.claimedAccount == "" {
+		return false
+	}
+	e.overrideErr = &api.APIError{Code: "pair.expired", Message: "pairing session expired"}
+	return true
+}
+
+func (e *joinerEntry) hasPendingClaimLocked(accountId string) bool {
+	return e.claimedAccount == accountId &&
+		!e.localCancelled &&
+		!e.resolvedLocked() &&
+		e.bootedPeer == "" &&
+		e.now().Before(e.claimExpiresAt)
+}
+
+func (e *joinerEntry) hasPendingClaim(accountId string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.hasPendingClaimLocked(accountId)
+}
+
+func (e *joinerEntry) completeClaimedBoot(accountId, peerId string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.hasPendingClaimLocked(accountId) {
+		return false
+	}
+	e.stopClaimTimerLocked()
+	e.bootedAccount = accountId
+	e.bootedPeer = peerId
+	e.completedFallback = true
+	return true
+}
+
+func (e *joinerEntry) cancelLocally() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopClaimTimerLocked()
+	e.localCancelled = true
+	if !e.bootInFlight && !e.resolvedLocked() && e.bootedPeer == "" {
+		e.overrideErr = &api.APIError{Code: "pair.rejected", Message: "pairing session was cancelled or rejected"}
+	}
 }
 
 func (e *joinerEntry) isTerminal() bool {
-	e.mu.Lock()
-	overridden := e.completedFallback || e.overrideErr != nil
-	e.mu.Unlock()
-	if overridden {
-		return true
-	}
 	if e.sess == nil {
-		return false
+		e.mu.Lock()
+		resolved := e.resolvedLocked()
+		e.mu.Unlock()
+		return resolved
 	}
-	return e.sess.Snapshot().State.Terminal()
+	st := e.snapshot(false).State
+	return st == string(pairing.JoinerStateCompleted) || st == string(pairing.JoinerStateFailed)
 }
 
 func (e *joinerEntry) snapshot(includeSecrets bool) api.AuthPairSnapshot {
 	snap := e.sess.Snapshot()
+	now := e.now()
 	e.mu.Lock()
 	bootedAcc := e.bootedAccount
 	bootedPeer := e.bootedPeer
+	claimedAcc := e.claimedAccount
+	claimExp := e.claimExpiresAt
+	bootInFlight := e.bootInFlight
+	localCancelled := e.localCancelled
 	fallback := e.completedFallback
 	overrideErr := e.overrideErr
 	e.mu.Unlock()
+
+	if claimedAcc != "" && bootedPeer == "" && !fallback && overrideErr == nil && !localCancelled && !now.Before(claimExp) {
+		overrideErr = &api.APIError{Code: "pair.expired", Message: "pairing session expired"}
+	}
+	holdingGranted := !fallback && overrideErr == nil && !localCancelled &&
+		(bootInFlight || (claimedAcc != "" && bootedPeer == "" && now.Before(claimExp)))
 
 	out := api.AuthPairSnapshot{
 		ExpiresAt: snap.ExpiresAt,
@@ -188,13 +304,22 @@ func (e *joinerEntry) snapshot(includeSecrets bool) api.AuthPairSnapshot {
 	}
 
 	switch {
-	case fallback:
+	case fallback || snap.State == pairing.JoinerStateCompleted:
 		out.State = string(pairing.JoinerStateCompleted)
 		out.Error = nil
+		out.Payload = ""
 	case overrideErr != nil:
 		cp := *overrideErr
 		out.State = string(pairing.JoinerStateFailed)
 		out.Error = &cp
+		out.Payload = ""
+	case holdingGranted:
+		out.State = string(pairing.JoinerStateGranted)
+		out.Error = nil
+		out.Payload = ""
+		if !claimExp.IsZero() {
+			out.ExpiresAt = claimExp
+		}
 	case snap.Error != nil:
 		out.Error = mapPairingSnapshotError(snap.Error)
 	}
@@ -297,8 +422,11 @@ func (pm *pairingManager) stop() {
 	pm.mu.Unlock()
 
 	pm.cancel()
-	if j != nil && j.sess != nil {
-		j.sess.Cancel()
+	if j != nil {
+		j.cancelLocally()
+		if j.sess != nil {
+			j.sess.Cancel()
+		}
 	}
 	if h != nil && h.sess != nil {
 		h.sess.Cancel()
@@ -332,7 +460,7 @@ func (pm *pairingManager) startJoiner(ctx context.Context, req api.AuthPairStart
 		return nil, errPairBusy
 	}
 	id := mintPairID()
-	entry := newJoinerEntry(id, mode, req.DeviceName)
+	entry := newJoinerEntry(id, mode, req.DeviceName, pm.now)
 	pm.activeJoiner = entry
 	pm.mu.Unlock()
 
@@ -380,7 +508,9 @@ func (pm *pairingManager) onJoinerChange(entry *joinerEntry) {
 	snap := entry.sess.Snapshot()
 	if snap.State == pairing.JoinerStateGranted && !pm.d.cfg.Managed() {
 		entry.bootOnce.Do(func() {
-			pm.startStandaloneBoot(entry)
+			if entry.beginStandaloneBoot() {
+				pm.startStandaloneBoot(entry)
+			}
 		})
 	}
 	entry.notify()
@@ -392,13 +522,21 @@ func (pm *pairingManager) startStandaloneBoot(entry *joinerEntry) {
 		defer pm.wg.Done()
 		accountId, seed, err := entry.sess.TakeSeed()
 		if err != nil {
+			entry.clearBootInFlight()
+			entry.notify()
 			return
 		}
 		defer clear(seed)
 
+		if entry.abortStandaloneBootBeforeStart() {
+			_ = entry.sess.Fail(pairing.ErrRejected)
+			entry.notify()
+			return
+		}
+
 		_, rawKey, err := auth.AccountFromSeed(seed)
 		if err != nil {
-			entry.setOverrideFailure(&api.APIError{Code: "auth.bad_account_key", Message: "invalid account key"})
+			entry.failStandaloneBoot(&api.APIError{Code: "auth.bad_account_key", Message: "invalid account key"})
 			_ = entry.sess.Fail(err)
 			entry.notify()
 			return
@@ -413,19 +551,15 @@ func (pm *pairingManager) startStandaloneBoot(entry *joinerEntry) {
 		if err != nil && !errors.Is(err, errAlreadyAuthorized) {
 			apiErr := mapStandaloneBootError(err)
 			pairLog.Warn("paired standalone boot failed", zap.String("code", apiErr.Code), zap.Error(err))
-			entry.setOverrideFailure(apiErr)
+			entry.failStandaloneBoot(apiErr)
 			_ = entry.sess.Fail(err)
 			entry.notify()
 			return
 		}
 
 		peerId := eng.sdk.PeerId()
-		entry.setBooted(accountId, peerId)
-		if compErr := entry.sess.Complete(peerId); compErr != nil {
-			// The local account is already booted and authorized even if the
-			// holder dropped before receiving the final done frame.
-			entry.markCompletedFallback(accountId, peerId)
-		}
+		entry.finishStandaloneBoot(accountId, peerId)
+		_ = entry.sess.Complete(peerId)
 		entry.notify()
 	}()
 }
@@ -444,12 +578,31 @@ func (pm *pairingManager) claimJoiner(id string) (api.AuthPairClaimResponse, err
 	if err != nil {
 		return api.AuthPairClaimResponse{}, err
 	}
+	if entry.isLocallyCancelledOrResolved() {
+		return api.AuthPairClaimResponse{}, pairing.ErrInvalidState
+	}
+	claimExp := entry.sess.Snapshot().ExpiresAt
 	accountId, seed, err := entry.sess.TakeSeed()
 	if err != nil {
 		return api.AuthPairClaimResponse{}, err
 	}
 	defer clear(seed)
-	entry.markClaimed(accountId)
+
+	if now := pm.now(); claimExp.IsZero() || !now.Before(claimExp) {
+		ttl := pm.testTimeouts.StepTTL
+		if ttl <= 0 {
+			ttl = 2 * time.Minute
+		}
+		claimExp = now.Add(ttl)
+	}
+	if !entry.markClaimed(accountId, claimExp, func() {
+		if entry.expireClaim() {
+			entry.sess.Cancel()
+			entry.notify()
+		}
+	}) {
+		return api.AuthPairClaimResponse{}, pairing.ErrAlreadyClaimed
+	}
 	return api.AuthPairClaimResponse{
 		AccountId:  accountId,
 		AccountKey: base64.StdEncoding.EncodeToString(seed),
@@ -460,10 +613,7 @@ func (pm *pairingManager) claimedDeviceName(accountId string) string {
 	pm.mu.Lock()
 	entry := pm.activeJoiner
 	pm.mu.Unlock()
-	if entry == nil || entry.sess == nil || entry.claimedAccountID() != accountId {
-		return ""
-	}
-	if entry.sess.Snapshot().State != pairing.JoinerStateGranted {
+	if entry == nil || entry.sess == nil || !entry.hasPendingClaim(accountId) {
 		return ""
 	}
 	return entry.deviceName
@@ -478,16 +628,13 @@ func (pm *pairingManager) notifyAccountBooted(accountId, peerId string) {
 	pm.mu.Lock()
 	entry := pm.activeJoiner
 	pm.mu.Unlock()
-	if entry == nil || entry.sess == nil || entry.claimedAccountID() != accountId {
+	if entry == nil || entry.sess == nil {
 		return
 	}
-	if entry.sess.Snapshot().State != pairing.JoinerStateGranted {
+	if !entry.completeClaimedBoot(accountId, peerId) {
 		return
 	}
-	entry.setBooted(accountId, peerId)
-	if err := entry.sess.Complete(peerId); err != nil {
-		entry.markCompletedFallback(accountId, peerId)
-	}
+	_ = entry.sess.Complete(peerId)
 	entry.notify()
 }
 
@@ -690,8 +837,12 @@ func (d *deps) effectiveNetworkID() string {
 	return ""
 }
 
-func newJoinerEntry(id string, mode pairing.Mode, deviceName string) *joinerEntry {
+func newJoinerEntry(id string, mode pairing.Mode, deviceName string, now func() time.Time) *joinerEntry {
+	if now == nil {
+		now = time.Now
+	}
 	return &joinerEntry{
+		now:        now,
 		id:         id,
 		mode:       mode,
 		deviceName: deviceName,
