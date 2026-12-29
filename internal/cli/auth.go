@@ -105,6 +105,6 @@ func newAuthCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(login, logout, discard, status)
+	cmd.AddCommand(login, logout, discard, status, newAuthPairCmd())
 	return cmd
 }
