@@ -1,0 +1,544 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/anyproto/any-sync-sdk/auth"
+	"github.com/anyproto/any-sync-sdk/pairing"
+	"github.com/anyproto/any-sync/app/logger"
+	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tmc/go-iroh/relayserver"
+
+	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/client"
+	"github.com/anyproto/any/internal/config"
+)
+
+func newPairTestDeps(t *testing.T, relayURL string, managed bool) *deps {
+	t.Helper()
+	d := newOfflineUnauthorizedDeps(t)
+	if relayURL != "" {
+		d.cfg.P2P.Enabled = nil
+		d.cfg.P2P.Global.RelayUrls = []string{relayURL}
+		d.cfg.P2P.Global.InsecureRelay = true
+		d.cfg.P2P.Global.Enabled = new(false) // pairing works without permanent global P2P
+	}
+	if managed {
+		d.cfg.Mode = config.ModeManaged
+		d.controlToken = "ctl-secret"
+	}
+	t.Cleanup(func() {
+		d.beginShutdown()
+		d.stopPairing()
+	})
+	return d
+}
+
+func bootTestAccount(t *testing.T, d *deps) string {
+	t.Helper()
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	identity, open, _ := d.credentialFor(context.Background(), id, m, raw, auth.DefaultAccountIndex)
+	_, err = d.bootAccount(identity, open)
+	require.NoError(t, err)
+	return id
+}
+
+func startPairHTTPServer(t *testing.T, d *deps) (*httptest.Server, *client.Client) {
+	t.Helper()
+	srv := httptest.NewServer(buildEcho(d))
+	t.Cleanup(srv.Close)
+	cl := client.New(srv.Listener.Addr().String(), 10*time.Second)
+	if d.controlToken != "" {
+		cl = cl.WithControlToken(d.controlToken)
+	}
+	return srv, cl
+}
+
+func TestPair_CapabilitiesAndSecurityGuards(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	// Disabled when no relays configured -> Capabilities.Pair == false and 409 pair.disabled.
+	dOff := newPairTestDeps(t, "", false)
+	eOff := buildEcho(dOff)
+
+	rec := doJSONWithHost(t, eOff, http.MethodGet, "/v1/auth", "", "", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var st api.AuthStatusResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &st))
+	assert.False(t, st.Capabilities.Pair)
+
+	rec = doJSONWithHost(t, eOff, http.MethodPost, "/v1/auth/pair", "", `{"mode":"display"}`, nil)
+	require.Equal(t, http.StatusConflict, rec.Code)
+	assert.Equal(t, "pair.disabled", errCode(t, rec.Body.Bytes()))
+
+	// Enabled when relays configured -> Capabilities.Pair == true.
+	dOn := newPairTestDeps(t, relaySrv.URL, false)
+	eOn := buildEcho(dOn)
+	rec = doJSONWithHost(t, eOn, http.MethodGet, "/v1/auth", "", "", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &st))
+	assert.True(t, st.Capabilities.Pair)
+
+	// Unconditional requireLocalHost on every joiner route even with RequireTokens=false.
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, "/v1/auth/pair", `{"mode":"display"}`},
+		{http.MethodGet, "/v1/auth/pair/missing", ""},
+		{http.MethodGet, "/v1/auth/pair/missing/subscribe", ""},
+		{http.MethodPost, "/v1/auth/pair/missing/code", `{"code":"123456"}`},
+		{http.MethodPost, "/v1/auth/pair/missing/confirm", ""},
+		{http.MethodPost, "/v1/auth/pair/missing/claim", ""},
+		{http.MethodDelete, "/v1/auth/pair/missing", ""},
+	} {
+		rec := doJSONWithHost(t, eOn, tc.method, tc.path, "evil.example", tc.body, nil)
+		require.Equal(t, http.StatusForbidden, rec.Code, tc.method+" "+tc.path)
+		assert.Equal(t, "request.foreign_host", errCode(t, rec.Body.Bytes()), tc.method+" "+tc.path)
+	}
+
+	// Non-owner app token rejected on accessControl pairing routes.
+	appTok := dOn.tokens.issue(&apiToken{})
+	rec = doJSONWithHost(t, eOn, http.MethodPost, "/v1/auth/pair", "", `{"mode":"display"}`,
+		map[string]string{echo.HeaderAuthorization: "Bearer " + appTok})
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Equal(t, "token.forbidden", errCode(t, rec.Body.Bytes()))
+
+	// Holder routes require open account (401 auth.required while unauthorized).
+	rec = doJSONWithHost(t, eOn, http.MethodPost, "/v1/devices/pair", "", `{"mode":"display"}`, nil)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Equal(t, "auth.required", errCode(t, rec.Body.Bytes()))
+
+	// Once authorized, holder routes enforce requireLocalHost and managed control token.
+	dHolder := newPairTestDeps(t, relaySrv.URL, true)
+	bootTestAccount(t, dHolder)
+	eHolder := buildEcho(dHolder)
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, "/v1/devices/pair", `{"mode":"display"}`},
+		{http.MethodGet, "/v1/devices/pair/missing", ""},
+		{http.MethodGet, "/v1/devices/pair/missing/subscribe", ""},
+		{http.MethodPost, "/v1/devices/pair/missing/confirm", ""},
+		{http.MethodDelete, "/v1/devices/pair/missing", ""},
+	} {
+		// Missing control token -> 403 control.forbidden.
+		rec := doJSONWithHost(t, eHolder, tc.method, tc.path, "", tc.body, nil)
+		require.Equal(t, http.StatusForbidden, rec.Code, tc.method+" "+tc.path)
+		assert.Equal(t, "control.forbidden", errCode(t, rec.Body.Bytes()), tc.method+" "+tc.path)
+
+		// Foreign Host even with valid control token -> 403 request.foreign_host.
+		rec = doJSONWithHost(t, eHolder, tc.method, tc.path, "evil.example", tc.body,
+			map[string]string{api.ControlTokenHeader: dHolder.controlToken})
+		require.Equal(t, http.StatusForbidden, rec.Code, tc.method+" "+tc.path)
+		assert.Equal(t, "request.foreign_host", errCode(t, rec.Body.Bytes()), tc.method+" "+tc.path)
+	}
+}
+
+func TestPair_StandaloneBothDirectionsSSEAndAutoBoot(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	for _, joinerDisplays := range []bool{true, false} {
+		name := "holder_displays_joiner_scans"
+		if joinerDisplays {
+			name = "joiner_displays_holder_scans"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+
+			dHolder := newPairTestDeps(t, relaySrv.URL, false)
+			wantAccount := bootTestAccount(t, dHolder)
+			_, clHolder := startPairHTTPServer(t, dHolder)
+
+			dJoiner := newPairTestDeps(t, relaySrv.URL, false)
+			_, clJoiner := startPairHTTPServer(t, dJoiner)
+
+			var (
+				jStart *api.PairStartResponse
+				hStart *api.PairStartResponse
+				err    error
+			)
+			if joinerDisplays {
+				jStart, err = clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display", DeviceName: "Paired Box"})
+				require.NoError(t, err)
+				require.NotEmpty(t, jStart.Payload)
+
+				hStart, err = clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "scan", Payload: jStart.Payload})
+				require.NoError(t, err)
+				assert.Empty(t, hStart.Payload)
+			} else {
+				hStart, err = clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+				require.NoError(t, err)
+				require.NotEmpty(t, hStart.Payload)
+
+				jStart, err = clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart.Payload, DeviceName: "Paired Box"})
+				require.NoError(t, err)
+				assert.Empty(t, jStart.Payload)
+			}
+
+			// Subscribe to both SSE streams and verify secrets (payload, code) never appear on SSE.
+			var (
+				jFrames   []api.AuthPairSnapshot
+				hFrames   []api.DevicePairSnapshot
+				jClose    string
+				hClose    string
+				framesMu  sync.Mutex
+				sseWG     sync.WaitGroup
+			)
+			sseWG.Add(2)
+			go func() {
+				defer sseWG.Done()
+				_ = clJoiner.StreamAuthPairSubscribe(ctx, jStart.PairingId, func(f client.SSEFrame) error {
+					switch f.Event {
+					case "snapshot":
+						var snap api.AuthPairSnapshot
+						require.NoError(t, json.Unmarshal(f.Data, &snap))
+						assert.Empty(t, snap.Payload, "joiner SSE must never emit payload")
+						framesMu.Lock()
+						jFrames = append(jFrames, snap)
+						framesMu.Unlock()
+					case "closed":
+						var cl api.SubscribeClosed
+						require.NoError(t, json.Unmarshal(f.Data, &cl))
+						framesMu.Lock()
+						jClose = cl.Reason
+						framesMu.Unlock()
+					}
+					return nil
+				})
+			}()
+			go func() {
+				defer sseWG.Done()
+				_ = clHolder.StreamDevicePairSubscribe(ctx, hStart.PairingId, func(f client.SSEFrame) error {
+					switch f.Event {
+					case "snapshot":
+						var snap api.DevicePairSnapshot
+						require.NoError(t, json.Unmarshal(f.Data, &snap))
+						assert.Empty(t, snap.Payload, "holder SSE must never emit payload")
+						assert.Empty(t, snap.Code, "holder SSE must never emit verification code")
+						framesMu.Lock()
+						hFrames = append(hFrames, snap)
+						framesMu.Unlock()
+					case "closed":
+						var cl api.SubscribeClosed
+						require.NoError(t, json.Unmarshal(f.Data, &cl))
+						framesMu.Lock()
+						hClose = cl.Reason
+						framesMu.Unlock()
+					}
+					return nil
+				})
+			}()
+
+			// Wait for holder awaiting_approval and approve.
+			require.Eventually(t, func() bool {
+				snap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+				return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+			}, 5*time.Second, 20*time.Millisecond)
+
+			confirmResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
+			require.NoError(t, err)
+			require.Len(t, confirmResp.Code, 6)
+
+			// Wait for joiner awaiting_code and submit code.
+			require.Eventually(t, func() bool {
+				snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+				return err == nil && snap.State == string(pairing.JoinerStateAwaitingCode)
+			}, 5*time.Second, 20*time.Millisecond)
+			require.NoError(t, clJoiner.AuthPairSubmitCode(ctx, jStart.PairingId, confirmResp.Code))
+
+			// Wait for joiner offered and confirm offer.
+			require.Eventually(t, func() bool {
+				snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+				return err == nil && snap.State == string(pairing.JoinerStateOffered)
+			}, 5*time.Second, 20*time.Millisecond)
+
+			// /claim must return 403 auth.not_managed on standalone servers.
+			_, claimErr := clJoiner.AuthPairClaim(ctx, jStart.PairingId)
+			require.Error(t, claimErr)
+			var srvErr *client.ServerError
+			require.ErrorAs(t, claimErr, &srvErr)
+			assert.Equal(t, http.StatusForbidden, srvErr.Status)
+			assert.Equal(t, "auth.not_managed", srvErr.API.Code)
+
+			require.NoError(t, clJoiner.AuthPairConfirm(ctx, jStart.PairingId))
+
+			// Standalone joiner boots automatically and both sides reach completed.
+			sseWG.Wait()
+			assert.Equal(t, api.SubscribeClosedSessionEnded, jClose)
+			assert.Equal(t, api.SubscribeClosedSessionEnded, hClose)
+
+			jFinal, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+			require.NoError(t, err)
+			assert.Equal(t, string(pairing.JoinerStateCompleted), jFinal.State)
+			assert.Equal(t, wantAccount, jFinal.AccountId)
+			assert.NotEmpty(t, jFinal.PeerId)
+
+			hFinal, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+			require.NoError(t, err)
+			assert.Equal(t, string(pairing.HolderStateCompleted), hFinal.State)
+			assert.Equal(t, jFinal.PeerId, hFinal.PeerId)
+			assert.True(t, hFinal.KeySent)
+
+			// Standalone joiner now serves the paired account and rejects a second joiner pair.
+			require.Eventually(t, func() bool { return dJoiner.accountID() == wantAccount }, 5*time.Second, 20*time.Millisecond)
+			_, secondErr := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display"})
+			require.ErrorAs(t, secondErr, &srvErr)
+			assert.Equal(t, http.StatusConflict, srvErr.Status)
+			assert.Equal(t, "auth.already_authorized", srvErr.API.Code)
+		})
+	}
+}
+
+func TestPair_ManagedClaimBootAndAlreadyAuthorized(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	runManagedPair := func(t *testing.T, preBootSameAccount bool) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		dHolder := newPairTestDeps(t, relaySrv.URL, true)
+		wantAccount := bootTestAccount(t, dHolder)
+		_, clHolder := startPairHTTPServer(t, dHolder)
+
+		dJoiner := newPairTestDeps(t, relaySrv.URL, true)
+		_, clJoiner := startPairHTTPServer(t, dJoiner)
+
+		hStart, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		jStart, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{
+			Mode:       "scan",
+			Payload:    hStart.Payload,
+			DeviceName: "Managed Tablet",
+		})
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			snap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+			return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+		}, 5*time.Second, 20*time.Millisecond)
+		confirmResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && snap.State == string(pairing.JoinerStateAwaitingCode)
+		}, 5*time.Second, 20*time.Millisecond)
+		require.NoError(t, clJoiner.AuthPairSubmitCode(ctx, jStart.PairingId, confirmResp.Code))
+
+		require.Eventually(t, func() bool {
+			snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && snap.State == string(pairing.JoinerStateOffered)
+		}, 5*time.Second, 20*time.Millisecond)
+		require.NoError(t, clJoiner.AuthPairConfirm(ctx, jStart.PairingId))
+
+		require.Eventually(t, func() bool {
+			snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && snap.State == string(pairing.JoinerStateGranted)
+		}, 5*time.Second, 20*time.Millisecond)
+
+		// Managed server stays unauthorized until the host claims and calls POST /v1/auth.
+		assert.Empty(t, dJoiner.accountID())
+
+		claimed, err := clJoiner.AuthPairClaim(ctx, jStart.PairingId)
+		require.NoError(t, err)
+		assert.Equal(t, wantAccount, claimed.AccountId)
+		assert.NotEmpty(t, claimed.AccountKey)
+
+		// Second claim returns 409 pair.already_claimed.
+		_, err = clJoiner.AuthPairClaim(ctx, jStart.PairingId)
+		var srvErr *client.ServerError
+		require.ErrorAs(t, err, &srvErr)
+		assert.Equal(t, http.StatusConflict, srvErr.Status)
+		assert.Equal(t, "pair.already_claimed", srvErr.API.Code)
+
+		if preBootSameAccount {
+			// Boot the account BEFORE calling POST /v1/auth so the authorize call hits
+			// the alreadyAuthorized path and still completes the pairing session.
+			authResp1, err := clJoiner.Authorize(ctx, api.AuthRequest{AccountKey: claimed.AccountKey})
+			require.NoError(t, err)
+			assert.Equal(t, wantAccount, authResp1.AccountId)
+			require.Eventually(t, func() bool { return dJoiner.accountID() == wantAccount }, 5*time.Second, 20*time.Millisecond)
+
+			// Start a second managed pairing to the ALREADY running account and verify
+			// POST /v1/auth {accountKey} (alreadyAuthorized=true) triggers notifyAccountBooted.
+			hStart2, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+			require.NoError(t, err)
+			jStart2, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart2.Payload})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				snap, err := clHolder.DevicePairGet(ctx, hStart2.PairingId)
+				return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+			}, 5*time.Second, 20*time.Millisecond)
+			c2, err := clHolder.DevicePairConfirm(ctx, hStart2.PairingId)
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				snap, err := clJoiner.AuthPairGet(ctx, jStart2.PairingId)
+				return err == nil && snap.State == string(pairing.JoinerStateAwaitingCode)
+			}, 5*time.Second, 20*time.Millisecond)
+			require.NoError(t, clJoiner.AuthPairSubmitCode(ctx, jStart2.PairingId, c2.Code))
+			require.Eventually(t, func() bool {
+				snap, err := clJoiner.AuthPairGet(ctx, jStart2.PairingId)
+				return err == nil && snap.State == string(pairing.JoinerStateOffered)
+			}, 5*time.Second, 20*time.Millisecond)
+			require.NoError(t, clJoiner.AuthPairConfirm(ctx, jStart2.PairingId))
+			require.Eventually(t, func() bool {
+				snap, err := clJoiner.AuthPairGet(ctx, jStart2.PairingId)
+				return err == nil && snap.State == string(pairing.JoinerStateGranted)
+			}, 5*time.Second, 20*time.Millisecond)
+			claimed2, err := clJoiner.AuthPairClaim(ctx, jStart2.PairingId)
+			require.NoError(t, err)
+
+			authResp2, err := clJoiner.Authorize(ctx, api.AuthRequest{AccountKey: claimed2.AccountKey})
+			require.NoError(t, err)
+			assert.True(t, authResp2.AlreadyAuthorized)
+
+			require.Eventually(t, func() bool {
+				hSnap, err := clHolder.DevicePairGet(ctx, hStart2.PairingId)
+				return err == nil && hSnap.State == string(pairing.HolderStateCompleted)
+			}, 5*time.Second, 20*time.Millisecond)
+			return
+		}
+
+		// Fresh managed boot via POST /v1/auth {accountKey} seeds DeviceName and completes holder.
+		authResp, err := clJoiner.Authorize(ctx, api.AuthRequest{AccountKey: claimed.AccountKey})
+		require.NoError(t, err)
+		assert.Equal(t, wantAccount, authResp.AccountId)
+		assert.False(t, authResp.AlreadyAuthorized)
+
+		require.Eventually(t, func() bool {
+			hSnap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+			return err == nil && hSnap.State == string(pairing.HolderStateCompleted) && hSnap.PeerId != ""
+		}, 5*time.Second, 20*time.Millisecond)
+
+		require.Eventually(t, func() bool {
+			if dJoiner.accountID() != wantAccount {
+				return false
+			}
+			devs, err := dJoiner.sdk.Spaces().ListDevices(ctx)
+			if err != nil {
+				return false
+			}
+			for _, dev := range devs {
+				if dev.PeerId == dJoiner.sdk.PeerId() && dev.Name == "Managed Tablet" {
+					return true
+				}
+			}
+			return false
+		}, 5*time.Second, 50*time.Millisecond)
+	}
+
+	t.Run("fresh_boot", func(t *testing.T) { runManagedPair(t, false) })
+	t.Run("already_authorized_boot", func(t *testing.T) { runManagedPair(t, true) })
+}
+
+func TestPair_ErrorsCooldownAndLogoutInvalidation(t *testing.T) {
+	relay1 := httptest.NewServer(relayserver.New())
+	defer relay1.Close()
+	relay2 := httptest.NewServer(relayserver.New())
+	defer relay2.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	dHolder := newPairTestDeps(t, relay1.URL, true)
+	bootTestAccount(t, dHolder)
+	_, clHolder := startPairHTTPServer(t, dHolder)
+
+	dJoiner := newPairTestDeps(t, relay1.URL, true)
+	_, clJoiner := startPairHTTPServer(t, dJoiner)
+
+	// Start holder display session; concurrent second start fails with 409 pair.busy.
+	hStart, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	_, err = clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	var srvErr *client.ServerError
+	require.ErrorAs(t, err, &srvErr)
+	assert.Equal(t, http.StatusConflict, srvErr.Status)
+	assert.Equal(t, "pair.busy", srvErr.API.Code)
+
+	// Wrong role: holder scanning a holder token returns 400 pair.wrong_role.
+	require.NoError(t, clHolder.DevicePairCancel(ctx, hStart.PairingId))
+	hDisp, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	dHolder2 := newPairTestDeps(t, relay1.URL, true)
+	bootTestAccount(t, dHolder2)
+	_, clHolder2 := startPairHTTPServer(t, dHolder2)
+	_, err = clHolder2.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "scan", Payload: hDisp.Payload})
+	require.ErrorAs(t, err, &srvErr)
+	assert.Equal(t, http.StatusBadRequest, srvErr.Status)
+	assert.Equal(t, "pair.wrong_role", srvErr.API.Code)
+
+	// Unlisted scanner relay returns 400 pair.bad_payload.
+	dOtherRelay := newPairTestDeps(t, relay2.URL, true)
+	_, clOtherRelay := startPairHTTPServer(t, dOtherRelay)
+	_, err = clOtherRelay.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hDisp.Payload})
+	require.ErrorAs(t, err, &srvErr)
+	assert.Equal(t, http.StatusBadRequest, srvErr.Status)
+	assert.Equal(t, "pair.bad_payload", srvErr.API.Code)
+	require.NoError(t, clHolder.DevicePairCancel(ctx, hDisp.PairingId))
+
+	// 3-strike holder wrong-code cooldown -> 429 pair.cooldown with Retry-After header.
+	for range pairCooldownStrikes {
+		hs, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		js, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hs.Payload})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			snap, err := clHolder.DevicePairGet(ctx, hs.PairingId)
+			return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+		}, 5*time.Second, 20*time.Millisecond)
+		c, err := clHolder.DevicePairConfirm(ctx, hs.PairingId)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			snap, err := clJoiner.AuthPairGet(ctx, js.PairingId)
+			return err == nil && snap.State == string(pairing.JoinerStateAwaitingCode)
+		}, 5*time.Second, 20*time.Millisecond)
+		badCode := "000000"
+		if c.Code == badCode {
+			badCode = "000001"
+		}
+		require.NoError(t, clJoiner.AuthPairSubmitCode(ctx, js.PairingId, badCode))
+		require.Eventually(t, func() bool {
+			snap, err := clHolder.DevicePairGet(ctx, hs.PairingId)
+			return err == nil && snap.State == string(pairing.HolderStateFailed)
+		}, 5*time.Second, 20*time.Millisecond)
+		require.Eventually(t, func() bool {
+			snap, err := clJoiner.AuthPairGet(ctx, js.PairingId)
+			return err == nil && snap.State == string(pairing.JoinerStateFailed)
+		}, 5*time.Second, 20*time.Millisecond)
+	}
+
+	eHolder := buildEcho(dHolder)
+	rec := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair", "", `{"mode":"display"}`,
+		map[string]string{api.ControlTokenHeader: dHolder.controlToken})
+	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	assert.Equal(t, "pair.cooldown", errCode(t, rec.Body.Bytes()))
+	retryAfter, err := strconv.Atoi(rec.Header().Get(echo.HeaderRetryAfter))
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, retryAfter, 1)
+
+	// Advance manager clock past cooldown, start a holder session, tear down engine,
+	// re-boot, and verify old holder session returns 404 pair.not_found.
+	future := time.Now().Add(2 * time.Minute)
+	dHolder.pairingMgr().now = func() time.Time { return future }
+	hs, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	dHolder.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedDeauthorized)
+	bootTestAccount(t, dHolder)
+	_, err = clHolder.DevicePairGet(ctx, hs.PairingId)
+	require.ErrorAs(t, err, &srvErr)
+	assert.Equal(t, http.StatusNotFound, srvErr.Status)
+	assert.Equal(t, "pair.not_found", srvErr.API.Code)
+}

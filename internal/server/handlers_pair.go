@@ -1,0 +1,510 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/anyproto/any-sync-sdk/pairing"
+	"github.com/labstack/echo/v4"
+
+	"github.com/anyproto/any/internal/api"
+)
+
+func registerAuthPairRoutes(g *echo.Group, d *deps) {
+	g.POST("/auth/pair", d.authPairStart, requireLocalHost)
+	g.GET("/auth/pair/:id", d.authPairGet, requireLocalHost)
+	g.GET("/auth/pair/:id/subscribe", d.authPairSubscribe, requireLocalHost)
+	g.POST("/auth/pair/:id/code", d.authPairCode, requireLocalHost)
+	g.POST("/auth/pair/:id/confirm", d.authPairConfirm, requireLocalHost)
+	g.POST("/auth/pair/:id/claim", d.authPairClaim, requireLocalHost)
+	g.DELETE("/auth/pair/:id", d.authPairCancel, requireLocalHost)
+}
+
+func registerDevicePairRoutes(g *echo.Group, d *deps) {
+	g.POST("/devices/pair", d.devicePairStart, requireLocalHost)
+	g.GET("/devices/pair/:id", d.devicePairGet, requireLocalHost)
+	g.GET("/devices/pair/:id/subscribe", d.devicePairSubscribe, requireLocalHost)
+	g.POST("/devices/pair/:id/confirm", d.devicePairConfirm, requireLocalHost)
+	g.DELETE("/devices/pair/:id", d.devicePairCancel, requireLocalHost)
+}
+
+// authPairStart handles POST /v1/auth/pair.
+//
+//	@Summary	Start a joiner pairing session (display QR/token or scan holder token)
+//	@Tags		auth
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string						false	"managed servers: the control token"
+//	@Param		body				body		api.AuthPairStartRequest	true	"Pairing mode, optional payload for scan, optional deviceName"
+//	@Success	201					{object}	api.PairStartResponse
+//	@Failure	400					{object}	api.ErrorEnvelope
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	409					{object}	api.ErrorEnvelope
+//	@Failure	503					{object}	api.ErrorEnvelope
+//	@Router		/auth/pair [post]
+func (d *deps) authPairStart(c echo.Context) error {
+	req, ok := bindBodyStrict[api.AuthPairStartRequest](c, "")
+	if !ok {
+		return nil
+	}
+	if errResp, done := validatePairStartMode(c, req.Mode, req.Payload); done {
+		return errResp
+	}
+	if req.DeviceName != "" {
+		if err := pairing.ValidatePlainText(req.DeviceName, pairing.MaxNameRunes); err != nil {
+			return writeError(c, http.StatusBadRequest, "request.invalid_field",
+				"deviceName contains disallowed characters or exceeds 100 runes",
+				map[string]any{"field": "deviceName"})
+		}
+	}
+	entry, err := d.pairingMgr().startJoiner(c.Request().Context(), *req)
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	snap := entry.snapshot(true)
+	return c.JSON(http.StatusCreated, api.PairStartResponse{
+		ExpiresAt: snap.ExpiresAt,
+		PairingId: snap.PairingId,
+		Mode:      snap.Mode,
+		Payload:   snap.Payload,
+	})
+}
+
+// authPairGet handles GET /v1/auth/pair/:id.
+//
+//	@Summary	Get the current state of a joiner pairing session
+//	@Tags		auth
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
+//	@Param		id					path		string	true	"Pairing session ID"
+//	@Success	200					{object}	api.AuthPairSnapshot
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	404					{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id} [get]
+func (d *deps) authPairGet(c echo.Context) error {
+	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	return c.JSON(http.StatusOK, entry.snapshot(true))
+}
+
+// authPairSubscribe handles GET /v1/auth/pair/:id/subscribe.
+//
+//	@Summary	Subscribe to joiner pairing state updates (SSE)
+//	@Tags		auth
+//	@Produce	text/event-stream
+//	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
+//	@Param		id					path	string	true	"Pairing session ID"
+//	@Success	200
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id}/subscribe [get]
+func (d *deps) authPairSubscribe(c echo.Context) error {
+	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	notifyCh, unsub := entry.subscribe()
+	defer unsub()
+
+	pm := d.pairingMgr()
+	return streamPairingSSE(c, pairingSSEConfig{
+		sessionCtx: pm.ctx,
+		notifyCh:   notifyCh,
+		readSnap: func() (payload any, terminal bool) {
+			snap := entry.snapshot(false)
+			return snap, snap.State == string(pairing.JoinerStateCompleted) || snap.State == string(pairing.JoinerStateFailed)
+		},
+		closeReason: func() string {
+			if pm.ctx.Err() != nil {
+				return api.SubscribeClosedServerShutdown
+			}
+			return ""
+		},
+	})
+}
+
+// authPairCode handles POST /v1/auth/pair/:id/code.
+//
+//	@Summary	Submit the holder's 6-digit verification code on the joiner
+//	@Tags		auth
+//	@Param		X-Any-Control-Token	header	string				false	"managed servers: the control token"
+//	@Param		id					path	string				true	"Pairing session ID"
+//	@Param		body				body	api.PairCodeRequest	true	"6-digit verification code"
+//	@Success	204
+//	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id}/code [post]
+func (d *deps) authPairCode(c echo.Context) error {
+	req, ok := bindBodyStrict[api.PairCodeRequest](c, "")
+	if !ok {
+		return nil
+	}
+	if req.Code == "" {
+		return writeError(c, http.StatusBadRequest, "pair.bad_code", "verification code must be 6 digits", nil)
+	}
+	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	if err := entry.sess.SubmitCode(req.Code); err != nil {
+		return writePairingError(c, err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// authPairConfirm handles POST /v1/auth/pair/:id/confirm.
+//
+//	@Summary	Confirm the offered account and request the sealed seed
+//	@Tags		auth
+//	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
+//	@Param		id					path	string	true	"Pairing session ID"
+//	@Success	204
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	409	{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id}/confirm [post]
+func (d *deps) authPairConfirm(c echo.Context) error {
+	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	if err := entry.sess.ConfirmOffer(); err != nil {
+		return writePairingError(c, err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// authPairClaim handles POST /v1/auth/pair/:id/claim (managed servers only).
+//
+//	@Summary	Claim the granted 32-byte accountKey seed once (managed servers)
+//	@Tags		auth
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
+//	@Param		id					path		string	true	"Pairing session ID"
+//	@Success	200					{object}	api.AuthPairClaimResponse
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	404					{object}	api.ErrorEnvelope
+//	@Failure	409					{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id}/claim [post]
+func (d *deps) authPairClaim(c echo.Context) error {
+	if !d.cfg.Managed() {
+		return writeError(c, http.StatusForbidden, "auth.not_managed",
+			"standalone server boots paired accounts automatically; /claim is managed-only", nil)
+	}
+	resp, err := d.pairingMgr().claimJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	return c.JSON(http.StatusOK, resp)
+}
+
+// authPairCancel handles DELETE /v1/auth/pair/:id.
+//
+//	@Summary	Cancel a joiner pairing session
+//	@Tags		auth
+//	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
+//	@Param		id					path	string	true	"Pairing session ID"
+//	@Success	204
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Router		/auth/pair/{id} [delete]
+func (d *deps) authPairCancel(c echo.Context) error {
+	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	entry.sess.Cancel()
+	entry.notify()
+	return c.NoContent(http.StatusNoContent)
+}
+
+// devicePairStart handles POST /v1/devices/pair.
+//
+//	@Summary	Start a holder pairing session (display QR/token or scan joiner token)
+//	@Tags		devices
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string						false	"managed servers: the control token"
+//	@Param		body				body		api.DevicePairStartRequest	true	"Pairing mode and optional payload for scan"
+//	@Success	201					{object}	api.PairStartResponse
+//	@Failure	400					{object}	api.ErrorEnvelope
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	409					{object}	api.ErrorEnvelope
+//	@Failure	429					{object}	api.ErrorEnvelope
+//	@Failure	503					{object}	api.ErrorEnvelope
+//	@Router		/devices/pair [post]
+func (d *deps) devicePairStart(c echo.Context) error {
+	req, ok := bindBodyStrict[api.DevicePairStartRequest](c, "")
+	if !ok {
+		return nil
+	}
+	if errResp, done := validatePairStartMode(c, req.Mode, req.Payload); done {
+		return errResp
+	}
+	entry, err := d.pairingMgr().startHolder(c.Request().Context(), d.eng, *req)
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	snap := entry.snapshot(true)
+	return c.JSON(http.StatusCreated, api.PairStartResponse{
+		ExpiresAt: snap.ExpiresAt,
+		PairingId: snap.PairingId,
+		Mode:      snap.Mode,
+		Payload:   snap.Payload,
+	})
+}
+
+// devicePairGet handles GET /v1/devices/pair/:id.
+//
+//	@Summary	Get the current state of a holder pairing session
+//	@Tags		devices
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
+//	@Param		id					path		string	true	"Pairing session ID"
+//	@Success	200					{object}	api.DevicePairSnapshot
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	404					{object}	api.ErrorEnvelope
+//	@Router		/devices/pair/{id} [get]
+func (d *deps) devicePairGet(c echo.Context) error {
+	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	return c.JSON(http.StatusOK, entry.snapshot(true))
+}
+
+// devicePairSubscribe handles GET /v1/devices/pair/:id/subscribe.
+//
+//	@Summary	Subscribe to holder pairing state updates (SSE)
+//	@Tags		devices
+//	@Produce	text/event-stream
+//	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
+//	@Param		id					path	string	true	"Pairing session ID"
+//	@Success	200
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Router		/devices/pair/{id}/subscribe [get]
+func (d *deps) devicePairSubscribe(c echo.Context) error {
+	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	notifyCh, unsub := entry.subscribe()
+	defer unsub()
+
+	return streamPairingSSE(c, pairingSSEConfig{
+		sessionCtx: d.streamSession(c),
+		notifyCh:   notifyCh,
+		readSnap: func() (payload any, terminal bool) {
+			snap := entry.snapshot(false)
+			return snap, snap.State == string(pairing.HolderStateCompleted) || snap.State == string(pairing.HolderStateFailed)
+		},
+		closeReason: func() string {
+			return d.sessionCloseReason(c)
+		},
+	})
+}
+
+// devicePairConfirm handles POST /v1/devices/pair/:id/confirm.
+//
+//	@Summary	Approve the connected joining device and draw the 6-digit verification code
+//	@Tags		devices
+//	@Produce	json
+//	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
+//	@Param		id					path		string	true	"Pairing session ID"
+//	@Success	200					{object}	api.DevicePairConfirmResponse
+//	@Failure	403					{object}	api.ErrorEnvelope
+//	@Failure	404					{object}	api.ErrorEnvelope
+//	@Failure	409					{object}	api.ErrorEnvelope
+//	@Router		/devices/pair/{id}/confirm [post]
+func (d *deps) devicePairConfirm(c echo.Context) error {
+	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	code, err := entry.sess.Approve()
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	return c.JSON(http.StatusOK, api.DevicePairConfirmResponse{Code: code})
+}
+
+// devicePairCancel handles DELETE /v1/devices/pair/:id.
+//
+//	@Summary	Cancel a holder pairing session
+//	@Tags		devices
+//	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
+//	@Param		id					path	string	true	"Pairing session ID"
+//	@Success	204
+//	@Failure	403	{object}	api.ErrorEnvelope
+//	@Failure	404	{object}	api.ErrorEnvelope
+//	@Router		/devices/pair/{id} [delete]
+func (d *deps) devicePairCancel(c echo.Context) error {
+	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
+	if err != nil {
+		return writePairingError(c, err)
+	}
+	entry.sess.Cancel()
+	entry.notify()
+	return c.NoContent(http.StatusNoContent)
+}
+
+func validatePairStartMode(c echo.Context, mode, payload string) (error, bool) {
+	switch pairing.Mode(mode) {
+	case pairing.ModeDisplay:
+		if payload != "" {
+			return writeError(c, http.StatusBadRequest, "request.invalid_field",
+				"payload is not allowed in display mode", map[string]any{"field": "payload"}), true
+		}
+		return nil, false
+	case pairing.ModeScan:
+		if payload == "" {
+			return writeError(c, http.StatusBadRequest, "request.missing_field",
+				"payload required in scan mode", map[string]any{"field": "payload"}), true
+		}
+		return nil, false
+	default:
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"mode must be \"display\" or \"scan\"", map[string]any{"field": "mode"}), true
+	}
+}
+
+func writePairingError(c echo.Context, err error) error {
+	var cooldown *pairCooldownError
+	if errors.As(err, &cooldown) {
+		c.Response().Header().Set(echo.HeaderRetryAfter, strconv.Itoa(cooldown.retryAfterSeconds()))
+	}
+	e := mapPairingHTTPError(err)
+	return writeError(c, e.status, e.code, e.message, e.details)
+}
+
+type pairingSSEConfig struct {
+	sessionCtx  context.Context
+	notifyCh    <-chan struct{}
+	readSnap    func() (payload any, terminal bool)
+	closeReason func() string
+}
+
+func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
+	w := c.Response()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	if err := writeSSEEvent(w, "ready", "", api.SubscribeReady{}); err != nil {
+		return nil
+	}
+	flush(w)
+
+	waitCtx, cancelWait := mergeCtx(c.Request().Context(), cfg.sessionCtx)
+	defer cancelWait()
+
+	var (
+		writeMu  sync.Mutex
+		done     bool
+		lastData []byte
+	)
+	defer func() {
+		writeMu.Lock()
+		done = true
+		writeMu.Unlock()
+	}()
+
+	emitSnap := func() (terminal bool, err error) {
+		payload, term := cfg.readSnap()
+		buf, err := json.Marshal(payload)
+		if err != nil {
+			return false, err
+		}
+		if bytes.Equal(buf, lastData) {
+			return term, nil
+		}
+		lastData = buf
+		writeMu.Lock()
+		err = writeSSEData(w, "snapshot", "", buf)
+		if err == nil {
+			flush(w)
+		}
+		writeMu.Unlock()
+		return term, err
+	}
+
+	if terminal, err := emitSnap(); err != nil {
+		return nil
+	} else if terminal {
+		writeMu.Lock()
+		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: api.SubscribeClosedSessionEnded})
+		flush(w)
+		writeMu.Unlock()
+		return nil
+	}
+
+	go func() {
+		t := time.NewTicker(keepaliveInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-waitCtx.Done():
+				return
+			case <-t.C:
+				writeMu.Lock()
+				if done {
+					writeMu.Unlock()
+					return
+				}
+				_, err := w.Write([]byte(": keepalive\n\n"))
+				if err == nil {
+					flush(w)
+				}
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-cfg.notifyCh:
+			if cfg.sessionCtx != nil && cfg.sessionCtx.Err() != nil {
+				if reason := cfg.closeReason(); reason != "" {
+					writeMu.Lock()
+					_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
+					flush(w)
+					writeMu.Unlock()
+					return nil
+				}
+			}
+			terminal, err := emitSnap()
+			if err != nil {
+				return nil
+			}
+			if terminal {
+				writeMu.Lock()
+				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: api.SubscribeClosedSessionEnded})
+				flush(w)
+				writeMu.Unlock()
+				return nil
+			}
+		case <-waitCtx.Done():
+			if reason := cfg.closeReason(); reason != "" {
+				writeMu.Lock()
+				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
+				flush(w)
+				writeMu.Unlock()
+			}
+			return nil
+		}
+	}
+}

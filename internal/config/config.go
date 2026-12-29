@@ -174,6 +174,21 @@ func (p P2P) GlobalEnabled() bool {
 	return p.Global.isEnabled(p.Enabled != nil && !*p.Enabled)
 }
 
+// PairingEnabled reports whether relay-only device pairing may run:
+// relays must be configured, and either GlobalEnabled() is true or
+// non-defaulted relays were configured without an explicit
+// p2p.enabled: false.
+func (p P2P) PairingEnabled() bool {
+	if len(p.Global.RelayUrls) == 0 {
+		return false
+	}
+	if p.GlobalEnabled() {
+		return true
+	}
+	lanOptOut := p.Enabled != nil && !*p.Enabled
+	return !p.Global.relaysDefaulted && !lanOptOut
+}
+
 // GlobalP2P controls the internet-wide device-to-device layer: iroh
 // (QUIC over a relay, with hole punching to a direct path), peers
 // discovered through each space's records and through the account's own

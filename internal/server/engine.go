@@ -489,6 +489,9 @@ func (d *deps) bootAccount(id *Identity, open credential) (*engine, error) {
 // id with no known account (the legacy root wallet before it is
 // opened) never matches a live engine.
 func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error) {
+	if d.shuttingDown {
+		return nil, errServerShuttingDown
+	}
 	if d.eng != nil {
 		if id.Account != "" && d.eng.account == id.Account {
 			return d.eng, errAlreadyAuthorized
@@ -539,6 +542,9 @@ func (d *deps) bootConfig() config.Config {
 func (d *deps) switchAccount(id *Identity, open credential) (*engine, error) {
 	d.authMu.Lock()
 	defer d.authMu.Unlock()
+	if d.shuttingDown {
+		return nil, errServerShuttingDown
+	}
 	if d.eng != nil && d.eng.account != id.Account {
 		// A target pinned to another network is refused while the
 		// running account is still up.
@@ -907,6 +913,7 @@ func (d *deps) teardownEngineLocked(lg logger.CtxLogger, reason string) {
 	d.recordAddrIn("")
 	eng.setCloseReason(reason)
 	eng.cancel()
+	d.clearPairingForEngine(eng)
 	drained := d.gate.close()
 	ok := waitClosed(drained, gracefulShutdownDeadline)
 	d.eventsNet().detach()

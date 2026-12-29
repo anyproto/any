@@ -29,6 +29,7 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 	g.POST("/auth/derive", d.authDerive, requireLocalHost)
 	g.DELETE("/auth", d.deauthorize)
 	g.DELETE("/auth/login", d.loginDiscard)
+	registerAuthPairRoutes(g, d)
 }
 
 // authStatus handles GET /v1/auth, and with ?wait its long-poll.
@@ -254,8 +255,9 @@ func (d *deps) authorize(c echo.Context) error {
 	// Pre-check outside authMu: the cheap, common answers. The boot
 	// below re-decides under the lock, so a race with another boot or
 	// teardown lands on the same table (see authBootError).
-	if current := d.accountID(); current != "" {
+	if current, peerId := d.accountAndPeerID(); current != "" {
 		if target == current {
+			d.notifyPairingBooted(current, peerId)
 			return c.JSON(http.StatusOK, api.AuthResponse{AccountId: current, AlreadyAuthorized: true})
 		}
 		if !(d.cfg.Managed() && req.Replace && target != "") {
@@ -309,6 +311,12 @@ func (d *deps) authorize(c echo.Context) error {
 		generated = m
 	}
 
+	if identity != nil && identity.DeviceName == "" {
+		if name := d.claimedPairingDeviceName(identity.Account); name != "" {
+			identity.DeviceName = name
+		}
+	}
+
 	var (
 		eng *engine
 		err error
@@ -323,11 +331,17 @@ func (d *deps) authorize(c echo.Context) error {
 		// The account came up between the pre-check and the lock (or a
 		// same-account replace raced another), or it is a login still
 		// waiting for its first sync: a no-op.
+		if eng != nil && eng.sdk != nil {
+			d.notifyPairingBooted(eng.account, eng.sdk.PeerId())
+		}
 		return c.JSON(http.StatusOK, api.AuthResponse{AccountId: eng.account, AlreadyAuthorized: true, Login: d.loginState()})
 	case errors.Is(err, errAccountMismatch):
 		return d.refuseOtherAccount(c, target, req.Replace)
 	case err != nil:
 		return d.authBootError(c, err)
+	}
+	if eng != nil && eng.sdk != nil {
+		d.notifyPairingBooted(eng.account, eng.sdk.PeerId())
 	}
 	return c.JSON(http.StatusOK, api.AuthResponse{
 		AccountId: eng.account,
@@ -498,6 +512,12 @@ func classifyBootError(err error) bootErrorMapping {
 			code:    "auth.account_in_use",
 			message: "account is already served by another process",
 			details: map[string]any{"pid": locked.PID},
+		}
+	case errors.Is(err, errServerShuttingDown):
+		return bootErrorMapping{
+			status:  http.StatusServiceUnavailable,
+			code:    "server.shutting_down",
+			message: "server is shutting down",
 		}
 	case errors.Is(err, errAccountHeld):
 		return bootErrorMapping{

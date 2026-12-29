@@ -25,6 +25,10 @@ type AuthCapabilities struct {
 	SwitchAccount bool `json:"switchAccount"`
 	// Shutdown: POST /v1/shutdown stops the server.
 	Shutdown bool `json:"shutdown"`
+	// Pair: POST /v1/auth/pair and POST /v1/devices/pair may run
+	// (relay URLs configured and pairing enabled). Can be true in
+	// either mode.
+	Pair bool `json:"pair"`
 }
 
 // LoginState describes a login that waits for the account's first
@@ -75,7 +79,8 @@ type AuthStatusResponse struct {
 	// Mode is the server's ownership mode, fixed at launch.
 	Mode string `json:"mode" enums:"standalone,managed"`
 	// Capabilities lists which lifecycle operations this server
-	// accepts; every bit is false on a standalone server.
+	// accepts. Deauthorize, SwitchAccount and Shutdown are managed-only;
+	// Pair reflects whether relay-only pairing is enabled.
 	Capabilities AuthCapabilities `json:"capabilities"`
 	// Accounts are the wallets on disk (standalone only — a managed
 	// server holds no keys and reports an empty list; the client owns
