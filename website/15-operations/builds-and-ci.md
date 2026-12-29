@@ -21,7 +21,7 @@ make catalog-validate # check the embedded usecase catalog (FILES=… adds candi
 
 `make build` regenerates the spec, passes the `llamacpp` tag, writes `bin/any` and fetches the pinned llama.cpp release into `bin/llamacpp/` — a fetch failure there only warns, so an offline build still succeeds without the local embedder.
 
-> **Note.** On Linux the local embedder's bindings need a loadable system `libffi.so.8` at startup. On NixOS run both the build and the binary through the repo's dev shell — `nix develop -c make build`, `nix develop -c bin/any run` — which puts libffi and the C++ runtime on the library path. Never hand-wire `LD_LIBRARY_PATH`.
+> **Note.** On Linux the local embedder's bindings need a loadable system `libffi.so.8` at startup. On NixOS run both the build and the binary through the repo's dev shell — `nix develop -c make build`, `nix develop -c bin/any run` — which puts libffi and the C++ runtime on the library path. Never hand-wire `LD_LIBRARY_PATH`. The flake also builds a packaged binary that needs no dev shell: `nix build .#any`, or `nix run github:anyproto/any/<tag or commit>` ([Install](../quickstart/install.html#with-nix)).
 
 ## The local embedder
 
