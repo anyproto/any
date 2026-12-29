@@ -133,7 +133,10 @@ p2p:
   global:
     enabled: true                     # absent = on exactly when relayUrls are
                                       #   set AND p2p.enabled is not an explicit
-                                      #   false. false = no iroh endpoint at all.
+                                      #   false. false = no permanent global iroh
+                                      #   endpoint; explicit relayUrls still enable
+                                      #   relay-only device pairing (33-pairing.md)
+                                      #   unless p2p.enabled is also false.
     relayUrls:                        # home-relay candidates; the nearest wins
       - https://relay-fr-1.anytype.io
       - https://relay-de-1.anytype.io

@@ -32,6 +32,7 @@ any run [--config PATH] [--data-dir DIR] [--mode standalone|managed] [--account 
         [--wallet PATH] [--log-level LEVEL]
                                  # start the server (foreground; --addr is the bind address)
 any auth login [--mnemonic ...|--mnemonic-stdin|--account ID] [--index N] [--replace]  # POST /v1/auth
+any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr]              # relay-only device pairing (joiner)
 any auth logout                  # DELETE /v1/auth (managed servers)
 any auth discard                 # DELETE /v1/auth/login — end a login that waits for its first sync, remove what it made
 any auth status                  # GET /v1/auth
@@ -177,6 +178,8 @@ any devices remove <peerId> --yes                   # DELETE /v1/devices/:peerId
 any devices query [--filter ...] [--sort ...] [--limit N] [--offset N] [--total] [--projection ...]
                                                     # POST /v1/devices/query — raw rows
 any devices subscribe [same flags]                  # POST /v1/devices/query/subscribe (SSE)
+any devices pair [--display | --scan] [--yes] [--no-qr]
+                                                    # relay-only device pairing (holder)
 ```
 
 The account's device registry (tech-space `devices` dataset): per-app
@@ -184,7 +187,11 @@ install flags and the active-instance election. `os`/`version` are
 server-stamped on boot; `register` only sets the caller-owned fields.
 `remove` is guarded by `--yes` because tombstones are sticky — a pruned
 peer id can never re-register. Election contract and decision matrix:
-[devices](23-devices.md).
+[devices](23-devices.md). `any auth pair` and `any devices pair` transfer
+the running account's 32-byte seed over a relay-only PAKE tunnel using a
+6-digit verification code (`33-pairing.md`): tokens are read from stdin
+(never positional args), QR codes and `%q`-escaped prompts stay on stderr,
+and stdout emits the sanitized final snapshot JSON.
 
 ### Spaces
 

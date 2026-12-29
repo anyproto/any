@@ -24,7 +24,7 @@ The `devices` dataset lives in the account's tech space — the same place the s
 
 | Field | Written by | Meaning |
 |-------|------------|---------|
-| `name` | client (`PUT /v1/devices/me`); seeded from the hostname on first registration | display name — a user-set name is never clobbered |
+| `name` | client (`PUT /v1/devices/me`); seeded from the [pairing](pairing.html) `deviceName` or the hostname on first registration | display name — a user-set name is never clobbered |
 | `os`, `version` | the server, on every boot | `runtime.GOOS` vocabulary and the `any` build |
 | `apps` | client | open slug set; presence means "installed here"; the value is a scalar bag, conventionally `{version}` |
 | `activeClaims.<slug>` | `POST /v1/devices/activate` | the claim this device made for the slug: `seq` (max of all visible seqs + 1), `at` (unix seconds) and `target`, the device it hands the slug to (absent = this device). A device writes only its own row |
@@ -87,6 +87,7 @@ any devices activate bao
 any devices activate bao --peer <peerId>
 any devices remove <peerId> --yes
 any devices subscribe
+any devices pair [--display] [--yes]
 ```
 
 `PUT /me` and `activate` are self-row only by construction: the SDK resolves its own peer id for the write. `activate` with another device's `peerId` records it as the target of this device's claim; a claim with any `peerId` never writes `apps`. The target must be a row in this device's registry that carries the app, this device included when `peerId` names it; only a claim without `peerId` (absent or `null`) marks the app installed. A device registered moments ago elsewhere may not have synced here yet. Nothing checks that the target is running, so a UI should offer only devices it sees alive.

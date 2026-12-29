@@ -74,7 +74,7 @@ A managed login carries the account key only. The device key — what the peerId
 
 ## Authorizing over HTTP: `/v1/auth`
 
-`any run` does not create wallets. When no account resolves from the data dir — a fresh root, several accounts and no `--account` / `ANY_ACCOUNT` selector, or any managed server — the server starts **unauthorized**. Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` returns `401 auth.required`.
+`any run` does not create wallets. When no account resolves from the data dir — a fresh root, several accounts and no `--account` / `ANY_ACCOUNT` selector, or any managed server — the server starts **unauthorized**. Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens` and `/v1/local-discovery` returns `401 auth.required`.
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/auth
@@ -83,13 +83,13 @@ curl -s http://127.0.0.1:2046/v1/auth
 ```json
 { "revision": "…", "authorized": false,
   "mode": "standalone",
-  "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false },
+  "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false, "pair": true },
   "accounts": [ { "id": "A8tR…", "default": true }, { "id": "A8g1…" } ] }
 ```
 
-A managed server reports every capability `true` and an empty `accounts` list — it holds no keys, so the client owns the account list.
+A managed server reports every capability `true` (`pair` reflects whether relays are configured) and an empty `accounts` list — it holds no keys, so the client owns the account list.
 
-`POST /v1/auth` boots the engine in place — no restart. `mnemonic` and `accountId` are mutually exclusive:
+`POST /v1/auth` boots the engine in place — no restart. `mnemonic`, `accountKey` (base64-encoded 32-byte Ed25519 account seed from [Device pairing](pairing.html) or `POST /v1/auth/derive`), and `accountId` are mutually exclusive:
 
 ```bash
 # create
@@ -98,6 +98,8 @@ curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"mnemonic": "w1 … w12"}'
 # log in to an anytype-derived account
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"mnemonic": "w1 … w12", "index": 0}'
+# log in with a 32-byte account seed (standalone writes a seed-only wallet; managed holds it in memory)
+curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"accountKey": "<base64 32B seed>"}'
 # select a wallet already on disk (standalone only)
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"accountId": "A8g1…"}'
 # managed: switch to another account in place
@@ -145,7 +147,8 @@ If the engine fails to boot after this call created the account dir, the half-cr
 | Status | Code | When |
 |--------|------|------|
 | 400 | `auth.bad_mnemonic` | phrase fails BIP-39 validation |
-| 400 | `request.invalid_field` | `mnemonic` + `accountId` together, `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
+| 400 | `auth.bad_account_key` | `accountKey` is not valid base64 of a 32-byte Ed25519 seed |
+| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
 | 403 | `control.forbidden` | managed server, control token missing or wrong |
 | 403 | `auth.not_managed` | standalone server: a different account, or `DELETE` |
 | 404 | `auth.account_not_found` | `accountId` has no local wallet |

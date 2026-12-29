@@ -32,7 +32,7 @@ Every error response — regardless of status code — has the same body:
 | 410    | Deleted for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413    | Body over the 1 MB cap (`request.too_large`; file attach, the avatar upload and the local store import are exempt), `account.icon_too_large`, or `history.view_too_large` |
 | 415    | `request.unsupported_media_type` — a body that is not `application/json`; `account.icon_not_image` — the avatar upload is not one of the accepted image formats (by signature; SVG refused) |
-| 429    | `access.rate_limited`, `key_request.too_many`                  |
+| 429    | `access.rate_limited`, `key_request.too_many`, `pair.cooldown` |
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
@@ -74,7 +74,7 @@ request.not_found                # 404 — no such route
 request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
-request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id or PUT /v1/key-requests/:id
+request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id, PUT /v1/key-requests/:id, POST /v1/auth/derive, /v1/auth/pair/* or /v1/devices/pair/*
 
 token.invalid                    # 401 — the token is malformed, unknown or ended, or the signature of a file link is wrong (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
 token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a bundle under "app:" of another app, a route it never opens; a route without an access rule is a 404, not this
@@ -91,6 +91,7 @@ auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting lo
 auth.not_managed                 # 403 — standalone server: a different account on POST, or DELETE (switching = restart)
 auth.account_mismatch            # 409 — managed server runs another account; pass replace:true to switch
 auth.bad_mnemonic                # 400 — BIP-39 validation failed
+auth.bad_account_key             # 400 — accountKey is not a valid base64-encoded 32-byte Ed25519 seed
 auth.mnemonic_mismatch           # 409 — wallet on disk disagrees with the phrase/index
 auth.account_not_found           # 404 — accountId has no local wallet
 auth.account_in_use              # 409 — another process holds the account's instance lock (details.pid), or a request of its previous session in this process still holds its resources
@@ -100,6 +101,26 @@ auth.network_mismatch            # 409 — the account's data belongs to another
 auth.network_pin_corrupt         # 500 — the account's network.json is unreadable; never rewritten from config — remove it and start on the account's network
 control.forbidden                # 403 — managed server: control token (X-Any-Control-Token) missing or wrong
 shutdown.not_managed             # 403 — standalone server refuses POST /v1/shutdown; use `any stop` or a signal
+
+pair.disabled                    # 409 — pairing is disabled (no relay URLs configured, or packaged relays suppressed by p2p.enabled: false)
+pair.busy                        # 409 (HTTP or snapshot) — another pairing session is active in this role, or peer session already claimed
+pair.not_found                   # 404 — unknown pairing session id
+pair.bad_payload                 # 400 — invalid ANYPAIR1 pairing token or relay URL not in configured p2p.global.relayUrls
+pair.wrong_role                  # 400 — scanned token carries the same role as this device
+pair.bad_code                    # 400 — verification code is not 6 ASCII digits
+pair.invalid_state               # 409 — pairing action is not valid in the session's current state
+pair.already_claimed             # 409 — POST /v1/auth/pair/:id/claim was already called for this session
+pair.cooldown                    # 429 — holder hit wrong-code cooldown (Retry-After header and details.retryAfterSeconds)
+pair.relay_unreachable           # 503 (HTTP or snapshot) — no pairing relay could be reached
+pair.peer_disconnected           # 503 (HTTP or snapshot) — peer disconnected before pairing finished
+pair.expired                     # snapshot — pairing session deadline elapsed
+pair.rejected                    # snapshot — pairing cancelled locally or rejected by peer
+pair.wrong_code                  # snapshot — 6-digit PAKE verification failed
+pair.network_mismatch            # snapshot — offered account belongs to another network than this server's nodeconf or network pin
+pair.bad_offer                   # snapshot — invalid or tampered signed account offer
+pair.grant_unconfirmed           # snapshot — account seed was already sent (keySent: true), but joiner did not confirm boot
+pair.protocol_error              # snapshot — pairing wire protocol violation
+pair.boot_failed                 # snapshot — standalone joiner failed to boot after receiving the seed
 
 space.not_found                  # 404 — the account has no such space; on GET …/children and the /v1/children/:childId routes, which ask the network: the coordinator does not know the space. GET …/children answers space.not_pushed instead for a space the account holds as active; the /v1/children/:childId routes answer space.not_found for the account's own child that has not reached the network yet too
 space.not_accepted               # 409 — join pending approval; space not materialized yet

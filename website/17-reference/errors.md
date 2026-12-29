@@ -38,7 +38,7 @@ Every error response from the any server — whatever the status code — has th
 | 410 | the target is gone for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413 | history view too large; request body over the 1 MB limit; avatar upload over the 1 MiB cap (`account.icon_too_large`) |
 | 415 | a body that is not `application/json` (`request.unsupported_media_type`); the avatar upload is not an accepted raster image (`account.icon_not_image`) |
-| 429 | the invite service is throttling this client (`access.rate_limited`); too many tools wait for the user's answer (`key_request.too_many`) |
+| 429 | the invite service is throttling this client (`access.rate_limited`); too many tools wait for the user's answer (`key_request.too_many`); holder hit the wrong-code pairing cooldown (`pair.cooldown`) |
 | 500 | unexpected engine or server failure (`internal`); the stack goes to the server log only — plus the typed `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501 | route registered for an SDK surface that is not implemented yet |
 | 502 | the invite service is unreachable or answered unexpectedly (`access.unavailable`) |
@@ -66,7 +66,7 @@ Panics are converted to `500 internal` with a generic message.
 | `request.not_found` | 404 | no route matches the path |
 | `request.too_large` | 413 | body over the 1 MB limit |
 | `request.unsupported_media_type` | 415 | a body whose `Content-Type` is missing or not `application/json` |
-| `request.foreign_host` | 403 | the `Host` header names something else than `localhost` or a loopback IP, and the server requires tokens or the call is `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id` or `PUT /v1/key-requests/:id` |
+| `request.foreign_host` | 403 | the `Host` header names something else than `localhost` or a loopback IP, and the server requires tokens or the call is `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id`, `PUT /v1/key-requests/:id`, `POST /v1/auth/derive`, `/v1/auth/pair/*` or `/v1/devices/pair/*` |
 | `token.invalid` | 401 | the token is malformed, unknown or ended while an account is open, the signature of a [file link](../operations/security-model.html#file-links) is wrong, or no token was sent and the server requires one; it says nothing about the account ([who renews](../operations/security-model.html#requiring-tokens)) |
 | `token.forbidden` | 403 | the token is valid and does not allow this operation; for a [key](../operations/security-model.html#keys-for-outside-tools) also another space, a write where it reads, or a bundle under `app:` that belongs to another app |
 | `key.not_found` | 404 | no key of the open account has this id |
@@ -81,6 +81,7 @@ Panics are converted to `500 internal` with a generic message.
 | `auth.not_managed` | 403 | standalone server: a different account on `POST`, or `DELETE` — switching means a restart |
 | `auth.account_mismatch` | 409 | managed server runs another account; pass `replace: true` to switch |
 | `auth.bad_mnemonic` | 400 | BIP-39 validation failed |
+| `auth.bad_account_key` | 400 | `accountKey` is not a valid base64-encoded 32-byte Ed25519 seed |
 | `auth.mnemonic_mismatch` | 409 | wallet on disk disagrees with the phrase/index |
 | `auth.account_not_found` | 404 | `accountId` has no local wallet |
 | `auth.account_in_use` | 409 | another process holds the account's instance lock (`details.pid` when known), or a request of its previous session in this process still holds its resources |
@@ -90,6 +91,25 @@ Panics are converted to `500 internal` with a generic message.
 | `auth.network_pin_corrupt` | 500 | the account's `network.json` is unreadable; it is never rewritten from config — remove it and start on the account's network |
 | `control.forbidden` | 403 | managed server: control token (`X-Any-Control-Token`) missing or wrong |
 | `shutdown.not_managed` | 403 | standalone server refuses `POST /v1/shutdown`; use `any stop` or a signal |
+| `pair.disabled` | 409 | pairing is disabled (no `p2p.global.relayUrls` configured, or packaged relays suppressed by `p2p.enabled: false`) |
+| `pair.busy` | 409 / snapshot | another pairing session is active in this role, or the peer session is already claimed |
+| `pair.not_found` | 404 | unknown pairing session id |
+| `pair.bad_payload` | 400 | invalid `ANYPAIR1` pairing token or relay URL not in configured `p2p.global.relayUrls` |
+| `pair.wrong_role` | 400 | scanned pairing token carries the same role as this device |
+| `pair.bad_code` | 400 | verification code is not 6 ASCII digits |
+| `pair.invalid_state` | 409 | pairing action is not valid in the session's current state |
+| `pair.already_claimed` | 409 | `POST /v1/auth/pair/:id/claim` was already called for this session |
+| `pair.cooldown` | 429 | holder hit the wrong-code cooldown (`Retry-After` header and `details.retryAfterSeconds`) |
+| `pair.relay_unreachable` | 503 / snapshot | no pairing relay could be reached |
+| `pair.peer_disconnected` | 503 / snapshot | peer disconnected before pairing finished |
+| `pair.expired` | snapshot | pairing session deadline elapsed |
+| `pair.rejected` | snapshot | pairing cancelled locally or rejected by the peer |
+| `pair.wrong_code` | snapshot | 6-digit CPace verification failed |
+| `pair.network_mismatch` | snapshot | offered account belongs to another network than this server's nodeconf or `network.json` pin |
+| `pair.bad_offer` | snapshot | invalid or tampered signed account offer |
+| `pair.grant_unconfirmed` | snapshot | account seed was already sent (`keySent: true`), but the joining device did not confirm boot |
+| `pair.protocol_error` | snapshot | pairing wire protocol violation |
+| `pair.boot_failed` | snapshot | standalone joiner failed to boot after receiving the seed |
 | `identity.not_found` | 404 | the identities directory has never seen this identity |
 | `identity.icon_not_found` | 404 | no usable avatar for this identity: unknown, its profile names none, or the object is over the avatar cap |
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |

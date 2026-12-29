@@ -44,10 +44,12 @@ account. A raw row (`POST /v1/devices/query`):
 
 The server maintains its own row automatically: once the SDK's
 bootstrap pass completes, each boot upserts `os` and `version`, and
-seeds `name` from the hostname only while the row carries no name (a
-user-set name is never clobbered; waiting for bootstrap keeps a
-not-yet-caught-up projection from reading as first registration; when
-the registry can't be read, only `os` / `version` are written).
+seeds `name` from the pairing `deviceName` (when the device joined via
+relay-only pairing, `33-pairing.md`) or otherwise the hostname, only
+while the row carries no name (a user-set name is never clobbered;
+waiting for bootstrap keeps a not-yet-caught-up projection from reading
+as first registration; when the registry can't be read, only `os` /
+`version` are written).
 Runtimes and UIs only ever add what they own: install flags and
 claims.
 
@@ -179,4 +181,5 @@ any devices activate bao --peer <peerId> # hand the role to another device
 any devices remove <peerId> --yes        # permanent prune
 any devices query --filter '…'           # raw rows
 any devices subscribe                    # raw live stream
+any devices pair [--display] [--yes]     # pair a new device (33-pairing.md)
 ```

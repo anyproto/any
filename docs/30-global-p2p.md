@@ -140,3 +140,15 @@ close after five idle minutes.
 While a sync node stream is up, global peers receive nothing: head
 updates go through the nodes. A device with no node stream asks its
 connected global peers for pushes and becomes their sole path.
+
+## Relay-only device pairing
+
+Device pairing (`33-pairing.md`) reuses `p2p.global.relayUrls` on ephemeral,
+relay-only iroh endpoints (no local addresses advertised, no hole punching,
+no space-record ticket). Explicit `p2p.global.relayUrls` on a custom or
+staging network keep pairing enabled (`capabilities.pair: true`) even when
+`p2p.global.enabled: false` suppresses the permanent global P2P endpoint,
+unless `p2p.enabled: false` disables P2P altogether. Embedded mobile hosts
+supply comma-separated HTTPS relay URLs and the `GlobalP2P` tristate through
+`embedded.Options.RelayUrls`, Android `Mobile.startWithOptions(StartOptions)`,
+or iOS `AnyLibStartWithOptions(AnyLibStartOptions)`.

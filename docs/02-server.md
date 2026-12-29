@@ -184,10 +184,12 @@ account is standalone-only — a managed login with its phrase lands in
    before its first sync holds storage with nothing synced in it.
 4. Without an account: start **unauthorized**. Every `/v1` route except
    `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`,
-   `/v1/tokens` and `/v1/local-discovery`
+   `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens` and
+   `/v1/local-discovery`
    returns `401 auth.required` until `POST /v1/auth` creates / restores
-   / selects an account and boots the engine in place (no restart).
-   See `03-api.md` § Auth.
+   / selects an account (or `any auth pair` / `/v1/auth/pair` pairs into
+   one) and boots the engine in place (no restart).
+   See `03-api.md` § Auth and `33-pairing.md`.
 5. Bind HTTP listener on `127.0.0.1:<port>` (default `2046`). A
    standalone server writes its token file for that address. Print
    `LISTENING <addr>` (and, managed with a minted token,
@@ -350,7 +352,9 @@ instance) takes no lock.
 ├── server.addr                  #   root, same names as in an account dir
 ├── sdk/  files/  index/
 └── <accountId>/                 # one dir per account
-    ├── wallet.key               # STANDALONE: auth.FileProvider wallet (mode 0600)
+    ├── wallet.key               # STANDALONE: auth.FileProvider wallet (mode 0600);
+    │                            #   holds either mnemonic + deviceKey or a paired 32-byte
+    │                            #   account seed + deviceKey (upgraded in place on mnemonic login)
     ├── device.key               # MANAGED: cached device key (mode 0600, minted
     │                            #   once, never portable — § Modes); the account
     │                            #   key is never written

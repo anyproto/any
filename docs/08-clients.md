@@ -1476,6 +1476,33 @@ engine.
   without a listener: retry `SetDeviceState`, then stop and start if
   binding still fails.
 
+## 20. Device pairing and seed-based login (`accountKey`)
+
+A client UI or managed host pairs a second device without asking the user to
+re-type a 12-word phrase (`33-pairing.md`):
+
+- **Gate the UI on `GET /v1/auth` → `capabilities.pair`.** When `false`, no
+  relay is configured and pairing endpoints answer `409 pair.disabled`.
+- **Subscribe to the SSE stream before acting.** Open
+  `GET /v1/auth/pair/:id/subscribe` (joiner) or
+  `GET /v1/devices/pair/:id/subscribe` (holder) right after the `POST` start
+  call, and drive each prompt from `snapshot.state`. SSE `snapshot` frames
+  omit `payload` and `code`; read them from the start / `confirm` replies (or
+  from `GET` while the session is still active).
+- **Label peer metadata as self-reported.** On the holder's
+  `awaiting_approval` prompt, show `peer.name` / `peer.os` / `peer.version`
+  as self-reported by the joining device before calling `confirm`.
+- **Managed hosts claim and persist `accountKey`.** When a managed joiner
+  reaches `granted`, call `POST /v1/auth/pair/:id/claim` once, store the
+  returned 32-byte base64 `accountKey` in the host keystore, and call
+  `POST /v1/auth {"accountKey": …, "replace": …}`. Booting the account
+  (including `alreadyAuthorized: true`) completes the pairing session on both
+  devices. To migrate an existing mnemonic in a host keystore to a seed, call
+  `POST /v1/auth/derive {"mnemonic": …, "index": …}`.
+- **Handle `keySent` on failure.** If the holder ends in `failed` with
+  `keySent: true` (`pair.grant_unconfirmed`), tell the user the account key
+  was already transmitted and the other device may still finish booting.
+
 ## See also
 
 - `03-api.md` — endpoint catalog and request/response bodies.
@@ -1494,3 +1521,5 @@ engine.
   receiver-side key cache.
 - `24-data-views.md` — saved views: record shape, what stays opaque,
   scope tiers, the grouping recipe in full.
+- `33-pairing.md` — relay-only device pairing: PAKE sessions, seed-backed
+  wallets, `/v1/auth/derive`, HTTP/SSE and CLI flows.

@@ -48,8 +48,9 @@ One process serves one account at a time. A standalone server changes account by
 - The **profile** is pushed to the network encrypted; a contact resolves your name only after receiving the key through a shared space's ACL or a one-to-one invite.
 
 <div class="cards">
-<a href="accounts.html"><strong>Accounts</strong><span>Mnemonic ⇒ account id, `any init`, standalone vs managed servers, the `/v1/auth` flow, per-account data dirs.</span></a>
+<a href="accounts.html"><strong>Accounts</strong><span>Mnemonic or paired `accountKey` ⇒ account id, `any init`, standalone vs managed servers, `/v1/auth`, per-account data dirs.</span></a>
 <a href="devices.html"><strong>Devices</strong><span>The synced device registry and the deterministic active-app election.</span></a>
+<a href="pairing.html"><strong>Device pairing</strong><span>Relay-only QR/token pairing with a 6-digit CPace code, seed-backed wallets and `/v1/auth/derive`.</span></a>
 <a href="identities.html"><strong>Identities</strong><span>The account-global contact directory and why names resolve late.</span></a>
 <a href="profile.html"><strong>Profile</strong><span>Reading and updating your own name, description and icon.</span></a>
 </div>

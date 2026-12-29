@@ -267,15 +267,24 @@ and a client shows "upgrade required" off this field. See
 
 | Method | Path        | Purpose                                                                 |
 |--------|-------------|-------------------------------------------------------------------------|
-| GET    | `/v1/auth`  | authorization state, ownership mode + capabilities, local accounts      |
-| POST   | `/v1/auth`  | create an account, log in to one with its phrase, or select a local one, boot SDK; `replace` switches; `409 sdk.crdt_version_newer` for an account a newer release wrote |
+| GET    | `/v1/auth`  | authorization state, ownership mode + capabilities (`pair` included), local accounts |
+| POST   | `/v1/auth`  | create an account, log in with a mnemonic or 32-byte `accountKey` seed, or select a local one, boot SDK; `replace` switches; `409 sdk.crdt_version_newer` for an account a newer release wrote |
+| POST   | `/v1/auth/derive` | derive `{accountId, accountKey}` from `{mnemonic, index?}` without touching disk or booting an engine (owner-only, loopback `Host`) |
 | DELETE | `/v1/auth`  | tear the account down in place, stay up unauthorized (managed only)     |
 | DELETE | `/v1/auth/login` | discard a login that waits for its first sync: end it and remove what it made on this device |
+| POST   | `/v1/auth/pair` | start a joiner pairing session (`display` or `scan`) — see `33-pairing.md` |
+| GET    | `/v1/auth/pair/:id` | current joiner pairing snapshot (`payload` cleared once terminal) |
+| GET    | `/v1/auth/pair/:id/subscribe` | SSE stream of joiner pairing snapshots (`ready`, `snapshot`, `closed`; `payload` omitted) |
+| POST   | `/v1/auth/pair/:id/code` | submit the 6-digit verification code (`{code}`) |
+| POST   | `/v1/auth/pair/:id/confirm` | accept the verified account offer |
+| POST   | `/v1/auth/pair/:id/claim` | managed only: claim `{accountId, accountKey}` once after grant |
+| DELETE | `/v1/auth/pair/:id` | cancel an active joiner pairing session (idempotent) |
 
 A server started without a resolvable account (fresh data dir, several
 accounts and no selector, or **any managed server** — see `02-server.md`
 § Startup) is **unauthorized**: every `/v1` route except `/v1/health`,
-`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and
+`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`,
+`/v1/auth/pair*`, `/v1/tokens` and
 `/v1/local-discovery` returns `401 auth.required`. `POST /v1/auth` boots the account in place; no
 restart.
 
@@ -331,7 +340,8 @@ and an account switch to everyone.
   "capabilities": {                           // branch on THESE, never on mode
     "deauthorize":   false,                   // DELETE /v1/auth accepted
     "switchAccount": false,                   // POST /v1/auth {…, replace:true} accepted
-    "shutdown":      false },                 // POST /v1/shutdown accepted
+    "shutdown":      false,                   // POST /v1/shutdown accepted
+    "pair":          true },                  // relay-only device pairing enabled (33-pairing.md)
   "accounts": [                               // wallets on disk — standalone only,
     {"id":"A8tR…","default":true},            //   legacy root wallet.key
     {"id":"A8g1…"} ] }                        //   <root>/<id>/ dirs; [] on managed
@@ -373,15 +383,18 @@ any sign-out / switch / quit affordance and show each only where its bit
 is true.
 
 ```json
-// POST /v1/auth — mnemonic and accountId are mutually exclusive:
+// POST /v1/auth — mnemonic, accountKey and accountId are mutually exclusive:
 {}                                    // create a fresh account (index 1)
 { "mnemonic":"w1 … w12" }             // log in at the default index (1):
                                       // same phrase ⇒ same account
 { "mnemonic":"w1 … w12", "index":0 }  // log in to an anytype-derived account
+{ "accountKey":"<base64 32B seed>" }  // log in with a 32-byte Ed25519 account seed
 { "accountId":"A8g1…" }               // select an existing local wallet
                                       //   (standalone only — 400 on managed)
 { "mnemonic":"w1 … w12",
   "replace": true }                   // managed: switch to this account in place
+{ "accountKey":"<base64 32B seed>",
+  "replace": true }                   // managed: switch with a paired seed
 
 // → 200
 { "accountId":"A8g1…",
@@ -479,7 +492,8 @@ Errors: `503 auth.login_pending` (on every guarded route but
 a login waits for the account's first sync; `GET /v1/auth` reports the
 wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
-`400 request.invalid_field` (mnemonic+accountId together, index
+`400 auth.bad_account_key` (`accountKey` is not valid base64 of a 32-byte Ed25519 seed),
+`400 request.invalid_field` (mnemonic/accountKey/accountId combined, index
 without mnemonic, `replace` without a credential, `accountId` on a
 managed server), `403 control.forbidden` (managed, token missing or
 wrong), `403 auth.not_managed` (standalone: a different account, or
@@ -5868,6 +5882,11 @@ rule: `docs/23-devices.md`.
 | POST   | `/v1/devices/query/subscribe`  | raw windowed live view (SSE, standard frames)              |
 | PUT    | `/v1/devices/me`               | `Spaces.SetDevice` — this device's row only: `{name?, apps?}`; `"apps": {"slug": null}` uninstalls → 204 |
 | POST   | `/v1/devices/activate`         | `Spaces.ClaimActive` — `{app, peerId?}`; writes this device's claim for `peerId`, or for this device when absent (a self claim also sets `apps.<app>`) → 204 |
+| POST   | `/v1/devices/pair`             | start a holder pairing session (`display` or `scan`; owner-only, loopback `Host`) — see `33-pairing.md` |
+| GET    | `/v1/devices/pair/:id`         | current holder pairing snapshot (`payload` and `code` cleared once terminal) |
+| GET    | `/v1/devices/pair/:id/subscribe` | SSE stream of holder pairing snapshots (`ready`, `snapshot`, `closed`; `payload` and `code` omitted) |
+| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`) |
+| DELETE | `/v1/devices/pair/:id`         | cancel an active holder pairing session (idempotent) |
 | DELETE | `/v1/devices/:peerId`          | `Spaces.DeleteDevice` — prune a row, permanently for that peer id → 204 |
 
 `active` is the election already resolved (`space.ActiveDevice`) —
