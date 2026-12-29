@@ -159,7 +159,7 @@ func buildEcho(d *deps) *echo.Echo {
 	v1.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			switch c.Path() {
-			case "/v1/health", "/v1/shutdown", "/v1/openapi.json", "/v1/auth", "/v1/auth/login", "/v1/tokens", "/v1/local-discovery":
+			case "/v1/health", "/v1/shutdown", "/v1/openapi.json", "/v1/auth", "/v1/auth/derive", "/v1/auth/login", "/v1/tokens", "/v1/local-discovery":
 				return next(c)
 			}
 			if h := d.enterGate(); h != nil {

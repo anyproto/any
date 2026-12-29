@@ -181,17 +181,15 @@ var (
 	errLoginNotDiscardable = errors.New("login cannot be discarded")
 )
 
-// walletSeed carries the inputs for CREATING a wallet: the BIP-39
-// mnemonic and its account-derivation index. Both zero for the
-// load-an-existing-wallet path (an existing wallet's stored values
-// win); the fresh-generate and restore paths pass the resolved index
-// explicitly (auth.DefaultAccountIndex unless the caller chose one).
-// The index is paired with the mnemonic here because the two are
-// meaningless apart and the Identity (which/where) deliberately
-// doesn't carry derivation inputs.
+// walletSeed carries the inputs for CREATING a wallet: either a BIP-39
+// mnemonic with its derivation index, or a 32-byte Ed25519 accountSeed.
+// All fields are zero for the load-an-existing-wallet path (an existing
+// wallet's stored values win); fresh-generate and restore paths pass the
+// resolved index explicitly (auth.DefaultAccountIndex unless chosen).
 type walletSeed struct {
-	mnemonic string
-	index    uint32
+	accountSeed []byte
+	mnemonic    string
+	index       uint32
 }
 
 // processHook builds the indexer's process-update sink for an engine;
@@ -356,7 +354,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registry is convenience metadata and must never block boot —
 		// and deferred until the SDK's bootstrap pass completes (see
 		// registerDevice).
-		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk) })
+		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, id.DeviceName) })
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
 		eng.spawn(eng.keys.keepLastUsed)
 
@@ -438,7 +436,7 @@ func (s *stepLog) log(name string, d time.Duration, err error) {
 // a truly unregistered device, and seeding the hostname then would
 // clobber a user-set name account-wide once the synced row merges.
 // Failures are logged, never fatal.
-func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK) {
+func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, initialName string) {
 	select {
 	case <-sdk.BootstrapDone():
 	case <-ctx.Done():
@@ -463,7 +461,9 @@ func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK) {
 			}
 		}
 		if !named {
-			if host, err := os.Hostname(); err == nil {
+			if initialName != "" {
+				up.Name = initialName
+			} else if host, err := os.Hostname(); err == nil {
 				up.Name = host
 			}
 		}

@@ -39,6 +39,7 @@ var routeAccessRules = map[string]routeAccess{
 	"GET /v1/openapi.json":    {rule: accessAnyToken},
 	"GET /v1/auth":            {rule: accessFull},
 	"POST /v1/auth":           {rule: accessControl},
+	"POST /v1/auth/derive":    {rule: accessControl},
 	"DELETE /v1/auth":         {rule: accessControl},
 	"DELETE /v1/auth/login":   {rule: accessControl},
 	"POST /v1/tokens":         {rule: accessControl},

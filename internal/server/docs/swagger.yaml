@@ -363,12 +363,38 @@ components:
             in place.
           type: boolean
       type: object
+    api.AuthDeriveRequest:
+      properties:
+        index:
+          description: |-
+            Index is the SLIP-10 account index. Omitted means 1 (the `any`
+            default); pass 0 for anytype-derived accounts.
+          type: integer
+        mnemonic:
+          description: Mnemonic is the BIP-39 recovery phrase to derive from.
+          type: string
+      required:
+      - mnemonic
+      type: object
+    api.AuthDeriveResponse:
+      properties:
+        accountId:
+          type: string
+        accountKey:
+          description: AccountKey is the base64-encoded 32-byte Ed25519 account seed.
+          type: string
+      type: object
     api.AuthRequest:
       properties:
         accountId:
           description: |-
             AccountId selects an account that already has a local wallet
             (standalone only).
+          type: string
+        accountKey:
+          description: |-
+            AccountKey is a base64-encoded 32-byte Ed25519 account seed
+            (paired device or host-derived key, without a recovery phrase).
           type: string
         index:
           description: |-
@@ -4845,11 +4871,11 @@ paths:
               oneOf:
               - type: object
               - $ref: '#/components/schemas/api.AuthRequest'
-                description: 'Auth mode: empty body generates, mnemonic restores,
-                  accountId selects; replace switches on a managed server'
+                description: 'Auth mode: empty body generates, mnemonic or accountKey
+                  restores, accountId selects; replace switches on a managed server'
                 summary: body
-        description: 'Auth mode: empty body generates, mnemonic restores, accountId
-          selects; replace switches on a managed server'
+        description: 'Auth mode: empty body generates, mnemonic or accountKey restores,
+          accountId selects; replace switches on a managed server'
       responses:
         "200":
           content:
@@ -4893,8 +4919,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Insufficient Storage
-      summary: 'Authorize: generate, restore (mnemonic) or select an account; replace
-        switches (managed)'
+      summary: 'Authorize: generate, restore (mnemonic or accountKey) or select an
+        account; replace switches (managed)'
+      tags:
+      - auth
+  /auth/derive:
+    post:
+      parameters:
+      - description: 'managed servers: the control token'
+        in: header
+        name: X-Any-Control-Token
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.AuthDeriveRequest'
+              description: Mnemonic phrase and optional derivation index
+              summary: body
+        description: Mnemonic phrase and optional derivation index
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.AuthDeriveResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Forbidden
+      summary: Derive accountId and 32-byte accountKey seed from a mnemonic
       tags:
       - auth
   /auth/login:

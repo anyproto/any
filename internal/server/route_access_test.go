@@ -78,6 +78,7 @@ func TestRouteAccess_SensitiveRoutes(t *testing.T) {
 		"GET /v1/keys",
 		"POST /v1/account/deletion",
 		"POST /v1/auth",
+		"POST /v1/auth/derive",
 		"POST /v1/keys",
 		"POST /v1/shutdown",
 		"POST /v1/tokens",
