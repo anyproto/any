@@ -44,11 +44,12 @@ import (
 // refused whole with acl.already_member and changes no member. The
 // parent's owner reads the child's members and removes one: the key
 // rotation is pending until a device of the child's owner changes the
-// key, and the removed member reads nothing written after it. The
-// parent's owner hands the child to another member, then deletes it,
-// and its members see it go. A writer of the parent is refused the
-// parent-side calls, except the owner change and the delete when it
-// owns the child, and a deleted child answers space.deleted.
+// key. The removed member reads nothing written after it and loses the
+// child, whose row reads deleted on its device. The parent's owner
+// hands the child to another member, then deletes it, and its members
+// see it go. A writer of the parent is refused the parent-side calls,
+// except the owner change and the delete when it owns the child, and a
+// deleted child answers space.deleted.
 func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 	nodeconf := childSpacesNodeconf(t)
 	bin := buildBinary(t)
@@ -192,9 +193,9 @@ func TestE2E_MultipeerChildSpaces_Story(t *testing.T) {
 	after := createType(t, writer.base, child.Id, afterText)
 	waitNote(t, stays, child.Id, after, afterText)
 	neverNote(t, removed, child.Id, after, afterText, 20*time.Second)
-	if !readsNote(t, removed, child.Id, before, beforeText) {
-		t.Errorf("the removed member no longer reads what it read before the removal")
-	}
+	waitListedStatus(t, removed, child.Id, api.SpaceStatusDeleted)
+	wantError(t, removed, http.MethodGet, "/v1/spaces/"+child.Id+"/types/"+before, "",
+		http.StatusConflict, "space.deleted")
 
 	// The parent's owner hands the child to the member who stays; the
 	// creator keeps writer.
