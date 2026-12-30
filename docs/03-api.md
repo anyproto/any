@@ -1853,7 +1853,9 @@ carry further extension keywords in the document:
 ```
 
 All three fields are optional but at least one must be present —
-an all-empty body returns `400 request.missing_field`. Field semantics
+an all-empty body returns `400 request.missing_field`. A member
+without write permission gets `403 space.read_only`; so does a removed one
+until its row turns `deleted`, then `409 space.deleted`. Field semantics
 mirror the SDK's pointer-to-string contract: a key absent from the JSON
 body leaves the field unchanged; a key present with an empty string
 clears the field. `spaceType` is intentionally not patchable; it's
@@ -5439,7 +5441,7 @@ sync-status streams (`04-events.md` § Members stream).
 | GET    | `/v1/spaces/:spaceId/invites`                        | `MembersAPI.Invites`               |
 | GET    | `/v1/spaces/:spaceId/invites/:recordId`              | `MembersAPI.Invites` — one record; `404 invite.not_found` |
 | DELETE | `/v1/spaces/:spaceId/invites`                        | `ACL.RevokeAllInvites`             |
-| DELETE | `/v1/spaces/:spaceId/invites/:recordId`              | `ACL.RevokeInvite`                 |
+| DELETE | `/v1/spaces/:spaceId/invites/:recordId`              | `ACL.RevokeInvite`; `404 invite.not_found` |
 | POST   | `/v1/spaces/join`                                    | `Service.Join` / `Service.JoinGuest` — body carries the share token; guest tokens are auto-detected |
 | POST   | `/v1/spaces/:spaceId/guest-key`                      | `ACL.CreateGuestKey` — public read-only access; idempotent, owner only; `409 acl.no_guest_role` in an organization or a child space |
 | DELETE | `/v1/spaces/:spaceId/guest-key`                      | `ACL.RevokeGuestKey` — rotates the read key; old tokens die; `409 acl.no_guest_role` in an organization or a child space |

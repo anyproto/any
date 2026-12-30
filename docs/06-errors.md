@@ -134,7 +134,7 @@ acl.no_guest_role                # 409 — an organization (type any.organizatio
 acl.space_deleted                # 409 — the network refuses an ACL change for a space it holds as deleted or in pending deletion: the space's owner requested the deletion of their account (POST /v1/account/deletion), or the space is deleted on the network
 invite.invalid                   # 400 — invite token malformed or not decodable as an invite
 invite.duplicate                 # 409 — POST …/invites while this device's copy of the ACL holds the space's invite, whoever minted it: a space holds one, and a mint replaces nothing — revoke it to mint another. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: repeated once the device has that invite, it answers this code
-invite.not_found                 # 404 — GET …/invites/:recordId for an unknown record
+invite.not_found                 # 404 — GET or DELETE …/invites/:recordId for an unknown or revoked record
 invite.revoked                   # 410 — POST /v1/spaces/join by a non-member with an invite the space's ACL no longer holds: revoked, replaced or never minted
 guest_key.not_found              # 404 — revoke with no active guest key
 identity.not_found               # 404 — GET /v1/identities/:identity for an identity not in the directory

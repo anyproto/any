@@ -52,6 +52,31 @@ func TestSpaceError_Mapping(t *testing.T) {
 	}
 }
 
+// A metadata write is refused like any other synced write; every other
+// error keeps its spaceError mapping.
+func TestSpaceUpdateError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		wantHTTP int
+		wantCode string
+	}{
+		{"guest or reader", space.ErrReadOnlySpace, http.StatusForbidden, "space.read_only"},
+		{"removed member", space.ErrInsufficientPermissions, http.StatusForbidden, "space.read_only"},
+		{"deleted space", space.ErrSpaceDeleted, http.StatusConflict, "space.deleted"},
+		{"other", errors.New("boom"), http.StatusInternalServerError, "internal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, env := mapError(t, func(c echo.Context) error {
+				return spaceUpdateError(c, fmt.Errorf("spaceimpl: SetMetadata: write: %w", tc.err), "s1")
+			})
+			assert.Equal(t, tc.wantHTTP, code)
+			assert.Equal(t, tc.wantCode, env.Error.Code)
+			assert.Equal(t, "s1", env.Error.Details["spaceId"])
+		})
+	}
+}
+
 func TestSpaceDeleteError_CoordinatorSpaceDeleted(t *testing.T) {
 	var d deps
 	e := echo.New()

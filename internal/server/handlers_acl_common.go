@@ -140,6 +140,10 @@ func aclOpError(c echo.Context, err error, details map[string]any) error {
 		return writeError(c, http.StatusNotFound, "acl.record_not_found",
 			"the space's ACL holds no such record", details)
 	}
+	if errors.Is(err, space.ErrInviteNotFound) {
+		return writeError(c, http.StatusNotFound, "invite.not_found",
+			"the space's ACL holds no such invite", details)
+	}
 	// Before the text matches below: the parent's refusal is worded
 	// "permission denied" too.
 	if resp, done := childSpaceError(c, err, details); done {

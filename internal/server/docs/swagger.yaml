@@ -7339,6 +7339,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: space.read_only — a member without write permission, or a removed
+            one whose row is not deleted yet
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: space.deleted — the space is deleted, or the account was removed
+            from it
         "500":
           content:
             application/json:
@@ -9753,6 +9767,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: acl.forbidden — the account is neither an admin nor the owner
+            of the space
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: 'invite.not_found — the space''s ACL holds no such invite:
+            unknown or revoked already'
         "409":
           content:
             application/json:

@@ -140,6 +140,8 @@ func inviteInfoToAPI(spaceId string, inv space.InviteInfo) api.InviteInfo {
 //	@Param		recordId	path	string	true	"Invite record ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space"
+//	@Failure	404	{object}	api.ErrorEnvelope	"invite.not_found — the space's ACL holds no such invite: unknown or revoked already"
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Failure	503	{object}	api.ErrorEnvelope	"network.unreachable — the network could not be reached or did not complete the call"
@@ -349,8 +351,8 @@ func (d *deps) spaceJoin(c echo.Context) error {
 	}
 	// The space's ACL no longer holds the invite. A revoked and a
 	// never-minted invite are the same error, so the message names
-	// both. Matched here only: on a revoke the same sentinel means
-	// "unknown record".
+	// both. Matched before aclOpError, which reads the same sentinel as
+	// an unknown record.
 	if errors.Is(err, space.ErrInviteNotFound) {
 		return writeError(c, http.StatusGone, "invite.revoked",
 			"the invite was revoked or no longer exists", map[string]any{"spaceId": inv.SpaceId})

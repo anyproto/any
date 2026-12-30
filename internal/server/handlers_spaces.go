@@ -434,6 +434,8 @@ func (d *deps) spaceGet(c echo.Context) error {
 //	@Param		body	body	api.SpaceUpdateRequest	true	"At least one field required"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope	"space.read_only — a member without write permission, or a removed one whose row is not deleted yet"
+//	@Failure	409	{object}	api.ErrorEnvelope	"space.deleted — the space is deleted, or the account was removed from it"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId} [patch]
 func (d *deps) spaceUpdate(c echo.Context) error {
@@ -454,9 +456,18 @@ func (d *deps) spaceUpdate(c echo.Context) error {
 		Description: req.Description,
 		IconCID:     req.IconCID,
 	}); err != nil {
-		return spaceError(c, err, sp.Id())
+		return spaceUpdateError(c, err, sp.Id())
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// spaceUpdateError maps the errors of Space.SetMetadata, a synced write.
+func spaceUpdateError(c echo.Context, err error, spaceId string) error {
+	if writeRefused(err) {
+		return writeError(c, http.StatusForbidden, "space.read_only", readOnlyMessage,
+			map[string]any{"spaceId": spaceId})
+	}
+	return spaceError(c, err, spaceId)
 }
 
 // spaceSync forces an immediate head-sync (diff) round against the
