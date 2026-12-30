@@ -39,7 +39,7 @@ any run  [--config PATH] [--data-dir PATH] [--mode standalone|managed] [--accoun
          [--addr host:port] [--wallet PATH] [--passkey-stdin]
          [--log-level debug|info|warn|error]
 any auth login [--mnemonic …|--mnemonic-stdin|--account ID] [--index N] [--replace]   # POST /v1/auth
-any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr]             # relay-only device pairing (joiner)
+any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr] [--invert-qr]  # relay-only device pairing (joiner)
 any auth logout                                                   # DELETE /v1/auth (managed)
 any auth discard                                                  # DELETE /v1/auth/login: cancel a waiting login
 any auth status                                                   # GET /v1/auth
@@ -82,7 +82,7 @@ any devices activate <app> [--peer <peerId>]
 any devices remove <peerId> --yes                    # permanent for that peer id
 any devices query     [--filter J] [--sort K] [--limit N] [--offset N] [--total] [--projection P]
 any devices subscribe [same flags]
-any devices pair [--display | --scan] [--yes] [--no-qr]                               # relay-only device pairing (holder)
+any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]                 # relay-only device pairing (holder)
 ```
 
 `GET /v1/account` has no subcommand — call it with `curl`.

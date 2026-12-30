@@ -67,7 +67,7 @@ curl http://127.0.0.1:2046/v1/health        # any status
 | POST | `/v1/auth/pair/:id/code` | `{code}` | 204 | submits the 6-digit verification code (`400 pair.bad_code`, `409 pair.invalid_state`) |
 | POST | `/v1/auth/pair/:id/confirm` | — | 204 | accepts the verified account offer (`409 pair.invalid_state`) |
 | POST | `/v1/auth/pair/:id/claim` | — | `{accountId, accountKey}` | managed only: claims the paired 32-byte seed once after `granted` (`409 pair.already_claimed`, `409 pair.invalid_state`) |
-| DELETE | `/v1/auth/pair/:id` | — | 204 | cancels an active joiner pairing session (idempotent) |
+| DELETE | `/v1/auth/pair/:id` | — | 204 | cancels an active joiner pairing session (idempotent; no-op once standalone login/completion committed — read `GET` or `GET /v1/auth` after 204 when racing completion) |
 
 Errors: `400 auth.bad_mnemonic`, `400 auth.bad_account_key`, `400 request.invalid_field` (mnemonic/accountKey/accountId combined, `index` without `mnemonic`, `replace` without a credential, `accountId` on a managed server), `403 control.forbidden`, `403 auth.not_managed`, `404 auth.account_not_found`, `409 auth.account_in_use`, `409 auth.account_mismatch`, `409 auth.mnemonic_mismatch`, `409 auth.already_authorized`, `409 auth.login_not_discardable`, `409 auth.network_mismatch`, `400 auth.passkey_required`, `409 sdk.crdt_version_newer`, `500 auth.device_key_corrupt`, `500 auth.network_pin_corrupt`, `500 sdk.store_corrupt`, `507 storage.no_space`, plus `pair.*` codes ([Errors](errors.html)). Details: [Accounts](../auth/accounts.html) and [Device pairing](../auth/pairing.html).
 
@@ -431,8 +431,8 @@ See [Event bus](../realtime/event-bus.html) and [Processes](../notifications/pro
 | POST | `/v1/devices/pair` | `{mode: display\|scan, payload?}` (+ header `X-Any-Control-Token` on managed) | 201 `{pairingId, mode, payload?, expiresAt}` | owner-only, loopback `Host` enforced; starts a holder [device pairing](../auth/pairing.html) session (`409 pair.disabled`, `409 pair.busy`, `429 pair.cooldown`) |
 | GET | `/v1/devices/pair/:id` | — | `DevicePairSnapshot` | current holder pairing state (`payload` and `code` cleared once terminal); `404 pair.not_found` |
 | GET | `/v1/devices/pair/:id/subscribe` | — | SSE (`ready`, `snapshot`, `closed`) | live holder pairing stream (`payload` and `code` omitted) |
-| POST | `/v1/devices/pair/:id/confirm` | — | `{code}` | approves the connected joiner and mints the 6-digit code once (`404 pair.not_found`, `409 pair.invalid_state`, `429 pair.cooldown`) |
-| DELETE | `/v1/devices/pair/:id` | — | 204 | cancels an active holder pairing session (idempotent) |
+| POST | `/v1/devices/pair/:id/confirm` | — | `{code}` | approves the connected joiner and mints the 6-digit code once (`404 pair.not_found`, `409 pair.invalid_state`) |
+| DELETE | `/v1/devices/pair/:id` | — | 204 | cancels an active holder pairing session (idempotent; no-op once terminal — read `GET` after 204 when racing completion) |
 | DELETE | `/v1/devices/:peerId` | — | 204 | sticky tombstone; `404 device.not_found`, `400 device.self_delete` |
 | POST | `/v1/push/token` | `{platform: ios\|android, token}` | 204 | `409 push.disabled` without a push node |
 | GET | `/v1/push/token` | — | `{registered, platform}` | local state |

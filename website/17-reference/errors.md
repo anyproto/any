@@ -100,7 +100,7 @@ Panics are converted to `500 internal` with a generic message.
 | `pair.bad_code` | 400 | verification code is not 6 ASCII digits |
 | `pair.invalid_state` | 409 | pairing action is not valid in the session's current state |
 | `pair.already_claimed` | 409 | `POST /v1/auth/pair/:id/claim` was already called for this session |
-| `pair.cooldown` | 429 | holder hit the wrong-code cooldown on start or confirm (`Retry-After` header and `details.retryAfterSeconds`) |
+| `pair.cooldown` | 429 | holder hit the wrong-code cooldown on `POST /v1/devices/pair` (`Retry-After` header and `details.retryAfterSeconds`) |
 | `pair.relay_unreachable` | 503 / snapshot | no pairing relay could be reached |
 | `pair.peer_disconnected` | 503 / snapshot | peer disconnected before pairing finished |
 | `pair.expired` | 409 / snapshot | pairing session deadline elapsed |

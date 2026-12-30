@@ -993,8 +993,9 @@ auth UI may offer. These rules are normative for every client:
 5. **Never write key material to a log, breadcrumb or crash report.**
 6. **Treat `200 {alreadyAuthorized: true}` as success**, not an error
    path. On a **mnemonic** or **`accountKey`** request it confirms the
-   credential belongs to the running account (and on standalone, a
-   matching `mnemonic` upgrades a seed-only `wallet.key` in place).
+   credential belongs to the running account (standalone also verifies
+   `wallet.key` and upgrades a seed-only wallet on a matching `mnemonic`;
+   see `33-pairing.md`).
 7. **Pass `replace: true` only on a deliberate user-initiated switch.**
    It invalidates every subscription held against the old account
    (`closed{reason: deauthorized}`).

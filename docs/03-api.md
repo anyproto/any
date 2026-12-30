@@ -278,7 +278,7 @@ and a client shows "upgrade required" off this field. See
 | POST   | `/v1/auth/pair/:id/code` | submit the 6-digit verification code (`{code}`) |
 | POST   | `/v1/auth/pair/:id/confirm` | accept the verified account offer |
 | POST   | `/v1/auth/pair/:id/claim` | managed only: claim `{accountId, accountKey}` once after grant |
-| DELETE | `/v1/auth/pair/:id` | cancel an active joiner pairing session (idempotent) |
+| DELETE | `/v1/auth/pair/:id` | cancel an active joiner pairing session (idempotent; no-op once standalone login/completion committed — inspect `GET` or `GET /v1/auth` after 204 when racing completion) |
 
 A server started without a resolvable account (fresh data dir, several
 accounts and no selector, or **any managed server** — see `02-server.md`
@@ -425,11 +425,13 @@ decided**, so the reply while an account is running follows one table:
 
 - **Same account never tears down.** On a managed server a retry or
   reconnect is a no-op; on a standalone server it verifies the on-disk
-  `wallet.key` (failing if missing, corrupt, or mismatched) and, when given
-  `mnemonic`, upgrades a seed-only wallet in place while preserving
-  `deviceKey` (`33-pairing.md`). `alreadyAuthorized` on a **mnemonic**
-  request also confirms the phrase belongs to the running account, so it is
-  safe to persist afterwards.
+  `wallet.key` (`200` if intact or upgraded on a matching `mnemonic`,
+  `404 auth.account_not_found` for `accountId` when missing,
+  `409 auth.mnemonic_mismatch` / `auth.account_key_mismatch` for another
+  account's wallet, `500 internal` when missing on a credential post,
+  damaged, or unwritable on upgrade; see `33-pairing.md`).
+  `alreadyAuthorized` on a **mnemonic** request also confirms the phrase
+  belongs to the running account, so it is safe to persist afterwards.
 - **Refusals never echo the derived id** — otherwise the endpoint would
   be a phrase-to-account oracle.
 - **Switching is opt-in.** `replace` tears the running engine down
@@ -496,9 +498,10 @@ wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
 `400 auth.bad_account_key` (`accountKey` is not valid base64 of a 32-byte Ed25519 seed),
 `400 request.invalid_field` (mnemonic/accountKey/accountId combined,
-standalone empty credential string, index without mnemonic, `replace`
-without a credential, `accountId` on a managed server — companion empty
-strings are ignored when one non-empty credential is supplied),
+an empty or null credential field with no other credential, index without
+mnemonic, `replace` without a credential, `accountId` on a managed server —
+companion empty/null values are ignored when one non-empty credential is
+supplied),
 `403 control.forbidden` (managed, token missing or
 wrong), `403 auth.not_managed` (standalone: a different account, or
 `DELETE /v1/auth`), `409 auth.account_mismatch` (managed: a different account
@@ -5890,8 +5893,8 @@ rule: `docs/23-devices.md`.
 | POST   | `/v1/devices/pair`             | start a holder pairing session (`display` or `scan`; owner-only, loopback `Host`) — see `33-pairing.md` |
 | GET    | `/v1/devices/pair/:id`         | current holder pairing snapshot (`payload` and `code` cleared once terminal) |
 | GET    | `/v1/devices/pair/:id/subscribe` | SSE stream of holder pairing snapshots (`ready`, `snapshot`, `closed` with `session_ended` \| `deauthorized` \| `server_shutdown`; `payload` and `code` omitted) |
-| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`; `429 pair.cooldown` during wrong-code cooldown) |
-| DELETE | `/v1/devices/pair/:id`         | cancel an active holder pairing session (idempotent) |
+| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`) |
+| DELETE | `/v1/devices/pair/:id`         | cancel an active holder pairing session (idempotent; no-op once terminal — inspect `GET` after 204 when racing completion) |
 | DELETE | `/v1/devices/:peerId`          | `Spaces.DeleteDevice` — prune a row, permanently for that peer id → 204 |
 
 `active` is the election already resolved (`space.ActiveDevice`) —

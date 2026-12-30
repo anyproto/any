@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:2046/v1/auth
   "accounts": [ { "id": "A8tR…", "default": true }, { "id": "A8g1…" } ] }
 ```
 
-A managed server reports every capability `true` (`pair` reflects whether relays are configured) and an empty `accounts` list — it holds no keys, so the client owns the account list.
+A managed server reports `deauthorize`, `switchAccount` and `shutdown` `true` (`pair` reflects whether pairing-compatible relays are enabled — see [Device pairing](pairing.html)) and an empty `accounts` list — it holds no keys, so the client owns the account list.
 
 `POST /v1/auth` boots the engine in place — no restart. `mnemonic`, `accountKey` (base64-encoded 32-byte Ed25519 account seed from [Device pairing](pairing.html) or `POST /v1/auth/derive`), and `accountId` are mutually exclusive:
 
@@ -115,14 +115,14 @@ curl -s -X POST http://127.0.0.1:2046/v1/auth -H "X-Any-Control-Token: $TOKEN" \
 
 `created` reports that the account had no local state before this call. `mnemonic` is present **only** when the server generated it. A reply that carries `login` is a login that still waits for its first sync (above): the account is not open yet. `index` is valid only together with `mnemonic`; a selected account's index is baked into its wallet.
 
-While an account is running, the reply follows the account the request derives to — the server never reads a wallet or boots anything to decide:
+While an account is running, the reply follows the account the request derives to without booting a new engine:
 
 | | `{}` | same account | different account |
 |---|---|---|---|
-| standalone | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` | `403 auth.not_managed` |
+| standalone | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` (verifies on-disk `wallet.key`) | `403 auth.not_managed` |
 | managed | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` | `409 auth.account_mismatch`, or a switch with `"replace": true` |
 
-The same account is always a no-op — a retry never drops your streams, and `alreadyAuthorized` on a mnemonic request confirms the phrase you hold belongs to the running account (an `accountId` request confirms only the id). A refusal never echoes the account a rejected phrase derives to. A switch ends every open stream with `closed{"reason": "deauthorized"}`; if the new account fails to boot after the teardown the server is left unauthorized — re-read `GET /v1/auth`.
+On a managed server the same account is always a no-op — a retry never drops your streams. On a standalone server, same-account `POST /v1/auth` reopens and verifies `wallet.key` on disk: a matching `mnemonic` upgrades a seed-only wallet in place while keeping its device key, while a missing, foreign, corrupt, or unwritable `wallet.key` refuses (`404 auth.account_not_found` for `accountId` when missing, `409 auth.mnemonic_mismatch` / `auth.account_key_mismatch` for another account's wallet, `500 internal` when missing on a credential post, damaged, or read-only on upgrade). `alreadyAuthorized` on a mnemonic request confirms the phrase you hold belongs to the running account (an `accountId` request confirms only the id). A refusal never echoes the account a rejected phrase derives to. A switch ends every open stream with `closed{"reason": "deauthorized"}`; if the new account fails to boot after the teardown the server is left unauthorized — re-read `GET /v1/auth`.
 
 `DELETE /v1/auth` (managed, control token) signs out in place: the engine is torn down, streams end with `deauthorized`, and the server stays up unauthorized. Delete the stored phrase too, or the account is not actually signed out on that device.
 
@@ -148,7 +148,7 @@ If the engine fails to boot after this call created the account dir, the half-cr
 |--------|------|------|
 | 400 | `auth.bad_mnemonic` | phrase fails BIP-39 validation |
 | 400 | `auth.bad_account_key` | `accountKey` is not valid base64 of a 32-byte Ed25519 seed |
-| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, standalone empty credential string (companion empty strings are ignored when one non-empty credential is supplied), `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
+| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, an empty or null credential field with no other credential (companion empty/null values are ignored when one non-empty credential is supplied), `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
 | 403 | `control.forbidden` | managed server, control token missing or wrong |
 | 403 | `auth.not_managed` | standalone server: a different account, or `DELETE` |
 | 404 | `auth.account_not_found` | `accountId` has no local wallet |

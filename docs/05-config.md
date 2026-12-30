@@ -137,9 +137,9 @@ p2p:
                                       #   endpoint; see 30-global-p2p.md for
                                       #   pairing relay enablement rules.
     relayUrls:                        # home-relay candidates; the nearest wins.
-                                      #   Device pairing skips entries with
-                                      #   userinfo/query/fragment and needs a
-                                      #   common usable relay on both devices.
+                                      #   Device pairing skips relays with
+                                      #   userinfo/query/fragment, non-ASCII
+                                      #   hosts, zoned IPv6, or >255 bytes.
       - https://relay-fr-1.anytype.io
       - https://relay-de-1.anytype.io
     pkarrRelayUrls:                   # hold this account's device record —

@@ -45,8 +45,7 @@ whose relay URL matches one of the scanner's configured
    succeeds the holder enters `awaiting_accept`. A wrong code aborts the
    session (`pair.wrong_code`) and counts toward the holder's wrong-code
    cooldown (3 failures in 10 minutes → 60 s `429 pair.cooldown` with
-   `Retry-After`, enforced on both `POST /v1/devices/pair` and
-   `POST /v1/devices/pair/:id/confirm`).
+   `Retry-After`, enforced on `POST /v1/devices/pair`).
 4. **Signed account offer (joiner).** After PAKE succeeds, the holder sends a
    signed offer carrying `accountId`, `accountName`, and `networkId`. The
    joiner verifies the Ed25519 signature against `accountId`, checks
@@ -122,7 +121,7 @@ managed servers.
 | POST | `/v1/auth/pair/:id/code` | `{code: "000000"}` → 204 |
 | POST | `/v1/auth/pair/:id/confirm` | — → 204 (accepts the signed offer) |
 | POST | `/v1/auth/pair/:id/claim` | — → `{accountId, accountKey}` (managed only — `403 auth.not_managed` on standalone; once in `granted`, `409 pair.already_claimed` on repeat) |
-| DELETE | `/v1/auth/pair/:id` | — → 204 (cancels active session, idempotent) |
+| DELETE | `/v1/auth/pair/:id` | — → 204 (cancels active session, idempotent; if standalone login/completion already committed, returns 204 without undoing the login — read `GET` or `GET /v1/auth` after 204 when racing completion) |
 
 Joiner states: `waiting` (display) / `connected` (scan) → `connected` →
 `awaiting_code` → `offered` → `granted` → `completed` | `failed`.
@@ -139,7 +138,7 @@ closes SSE streams with `deauthorized`).
 | GET | `/v1/devices/pair/:id` | → `DevicePairSnapshot` (`payload` and `code` included while active, cleared once terminal) |
 | GET | `/v1/devices/pair/:id/subscribe` | SSE: `ready`, `snapshot` (`DevicePairSnapshot`, `payload` and `code` omitted), `closed` (`session_ended` \| `deauthorized` \| `server_shutdown`) |
 | POST | `/v1/devices/pair/:id/confirm` | — → `{code}` (approves peer and mints the 6-digit code once) |
-| DELETE | `/v1/devices/pair/:id` | — → 204 (cancels active session, idempotent) |
+| DELETE | `/v1/devices/pair/:id` | — → 204 (cancels active session, idempotent; returns 204 without changing a terminal session — read `GET` after 204 when racing completion) |
 
 Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
 `awaiting_accept` → `granted` → `completed` | `failed`.
@@ -161,15 +160,15 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
 - **Slot release & `pair.grant_unconfirmed`:** `keySent` turns `true` right
   before the holder seals and writes the account seed onto the tunnel; once
   sent, the grant cannot be undone. The joiner frees its active slot as soon
-  as `completed` is recorded (`POST /v1/auth` waits up to 250 ms for wire
-  `done` delivery, so on high-RTT or unreachable relays the holder's slot
-  remains `granted` — answering `409 pair.busy` — until `done` arrives, the
-  holder cancels, or the post-grant timer expires). If the tunnel drops or
-  times out before confirmation, the joiner may still be `completed` while
-  the holder ends in `failed` (`pair.grant_unconfirmed`, `keySent: true`) and
-  must warn the user. Clean local cancel, logout, or shutdown delivers a wire
-  cancel (`pair.rejected`) to the remote peer while the local SSE stream
-  closes with `closed{reason}`.
+  as `completed` is recorded (`POST /v1/auth` waits briefly for wire `done`
+  delivery, so on high-RTT or unreachable relays the holder's slot remains
+  `granted` — answering `409 pair.busy` — until `done` arrives, the holder
+  cancels, or the post-grant timer expires). If the tunnel drops or times out
+  before confirmation, the joiner may still be `completed` while the holder
+  ends in `failed` (`pair.grant_unconfirmed`, `keySent: true`) and must warn
+  the user. Clean local cancel, logout, or shutdown delivers a wire cancel
+  (`pair.rejected`) to the remote peer while the local SSE stream closes with
+  `closed{reason}`.
 - **Redaction:** `GET` includes `payload` (display mode) and `code` (holder
   in `awaiting_code`) while active and clears them once terminal (`code` also
   clears on `awaiting_accept`). SSE `snapshot` frames always omit `payload`
@@ -187,7 +186,11 @@ any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]
 
 - Tokens are never accepted as positional arguments; scan mode reads from
   stdin. `SIGINT`, `SIGTERM`, `SIGHUP` (unless ignored, e.g. under `nohup`),
-  and `SIGQUIT` cancel an active server session before exiting — except after
-  a managed `/claim`, where no `DELETE` is sent so the claimed seed stays
-  usable for `POST /v1/auth`. See `01-cli.md` for flags, exit codes, and
-  stdout/stderr behavior.
+  and `SIGQUIT` cancel an active server session before exiting. On a managed
+  server, a signal during `/claim` or `POST /v1/auth` grants a short grace
+  window for the in-flight login to finish, and once `/claim` returns the key
+  no `DELETE` is sent unless `POST /v1/auth` fails with an HTTP error from
+  the server. If the CLI is killed outright (`SIGKILL`) and cannot send
+  `DELETE`, the displayed token or verification code remains live on the
+  local server until its 120 s step deadline expires. See `01-cli.md` for
+  flags, exit codes, and stdout/stderr behavior.
