@@ -248,9 +248,9 @@ func validateOptions(opts Options) error {
 			return fmt.Errorf("%w: %w", ErrBadOptions, err)
 		}
 	}
-	for _, raw := range splitAddrs(opts.RelayUrls) {
+	for i, raw := range splitAddrs(opts.RelayUrls) {
 		if _, err := pairing.NormalizeRelayURL(raw, false); err != nil {
-			return fmt.Errorf("%w: relayUrls: %w", ErrBadOptions, err)
+			return fmt.Errorf("%w: relayUrls[%d]: must be an https:// relay URL without credentials, query, or fragment", ErrBadOptions, i)
 		}
 	}
 	assembled := assembleConfig(opts)

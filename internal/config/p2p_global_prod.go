@@ -88,54 +88,50 @@ func validateGlobalP2P(cfg *Config) error {
 	// validates them unconditionally, so a malformed one in a disabled
 	// block still aborts the boot — from inside the SDK, naming
 	// neither the key nor the file the operator wrote it in.
-	for _, raw := range g.RelayUrls {
-		if err := validateRelayURL(raw, g.InsecureRelay); err != nil {
+	for i, raw := range g.RelayUrls {
+		if err := validateRelayURL(i, raw, g.InsecureRelay); err != nil {
 			return err
 		}
 	}
-	for _, raw := range g.PkarrRelayUrls {
+	for i, raw := range g.PkarrRelayUrls {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" {
-			return fmt.Errorf("p2p.global.pkarrRelayUrls: %q is not a URL", raw)
+			return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: is not a URL", i)
 		}
 		switch u.Scheme {
 		case "https":
 		case "http":
 			if !g.InsecurePkarr {
-				return fmt.Errorf("p2p.global.pkarrRelayUrls: %q is plaintext; set p2p.global.insecurePkarr to allow it", raw)
+				return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: plaintext http:// requires p2p.global.insecurePkarr to allow it", i)
 			}
 		default:
-			return fmt.Errorf("p2p.global.pkarrRelayUrls: %q must be http(s)", raw)
+			return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: must be http(s)", i)
 		}
 	}
 	return nil
 }
 
-func validateRelayURL(raw string, allowInsecure bool) error {
-	safe := redactConfigURL(raw)
+func validateRelayURL(idx int, raw string, allowInsecure bool) error {
 	if raw == "" || strings.TrimSpace(raw) != raw || hasASCIIControl(raw) {
-		return fmt.Errorf("p2p.global.relayUrls: %q is not a URL", safe)
+		return fmt.Errorf("p2p.global.relayUrls[%d]: is not a URL", idx)
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.Hostname() == "" {
-		return fmt.Errorf("p2p.global.relayUrls: %q is not a URL", safe)
+		return fmt.Errorf("p2p.global.relayUrls[%d]: is not a URL", idx)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 	case "http":
 		if !allowInsecure {
-			return fmt.Errorf("p2p.global.relayUrls: %q is plaintext; set p2p.global.insecureRelay to allow it", safe)
+			return fmt.Errorf("p2p.global.relayUrls[%d]: plaintext http:// requires p2p.global.insecureRelay to allow it", idx)
 		}
 	default:
-		return fmt.Errorf("p2p.global.relayUrls: %q must be http(s)", safe)
-	}
-	if strings.HasSuffix(u.Host, ":") {
-		return fmt.Errorf("p2p.global.relayUrls: %q has an invalid port", safe)
+		return fmt.Errorf("p2p.global.relayUrls[%d]: must be http(s)", idx)
 	}
 	if portStr := u.Port(); portStr != "" {
 		port, err := strconv.Atoi(portStr)
 		if err != nil || port < 1 || port > 65535 {
-			return fmt.Errorf("p2p.global.relayUrls: %q has an invalid port", safe)
+			return fmt.Errorf("p2p.global.relayUrls[%d]: has an invalid port", idx)
 		}
 	}
 	return nil
@@ -148,29 +144,4 @@ func hasASCIIControl(s string) bool {
 		}
 	}
 	return false
-}
-
-func redactConfigURL(raw string) string {
-	if u, err := url.Parse(raw); err == nil && u.User != nil {
-		return u.Redacted()
-	}
-	schemeSep := strings.Index(raw, "://")
-	if schemeSep < 0 {
-		return raw
-	}
-	rest := raw[schemeSep+3:]
-	endAuth := strings.IndexAny(rest, "/?#")
-	authPart := rest
-	if endAuth >= 0 {
-		authPart = rest[:endAuth]
-	}
-	at := strings.LastIndex(authPart, "@")
-	if at < 0 {
-		return raw
-	}
-	userInfo := authPart[:at]
-	if colon := strings.IndexByte(userInfo, ':'); colon >= 0 {
-		userInfo = userInfo[:colon] + ":xxxxx"
-	}
-	return raw[:schemeSep+3] + userInfo + rest[at:]
 }

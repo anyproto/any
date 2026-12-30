@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/anyproto/any-sync-sdk/pairing"
@@ -176,19 +177,17 @@ func (p P2P) GlobalEnabled() bool {
 }
 
 // PairingRelayURLs returns configured relay URLs compatible with relay-only
-// device pairing in configured order, or nil when pairing is disabled.
+// device pairing in first-seen order without duplicates, or nil when disabled.
 func (p P2P) PairingRelayURLs() []string {
-	if len(p.Global.RelayUrls) == 0 {
-		return nil
-	}
-	lanOptOut := p.Enabled != nil && !*p.Enabled
-	if !p.GlobalEnabled() && (p.Global.relaysDefaulted || lanOptOut) {
+	if !p.pairingRelaysConfigured() {
 		return nil
 	}
 	out := make([]string, 0, len(p.Global.RelayUrls))
 	for _, raw := range p.Global.RelayUrls {
 		if norm, err := pairing.NormalizeRelayURL(raw, p.Global.InsecureRelay); err == nil {
-			out = append(out, norm)
+			if !slices.Contains(out, norm) {
+				out = append(out, norm)
+			}
 		}
 	}
 	return out
@@ -198,6 +197,20 @@ func (p P2P) PairingRelayURLs() []string {
 // one pairing-compatible relay URL must be configured and enabled.
 func (p P2P) PairingEnabled() bool {
 	return len(p.PairingRelayURLs()) > 0
+}
+
+// HasFilteredOnlyPairingRelays reports whether pairing-eligible relayUrls are
+// configured, but every entry was filtered out as incompatible with pairing.
+func (p P2P) HasFilteredOnlyPairingRelays() bool {
+	return p.pairingRelaysConfigured() && len(p.PairingRelayURLs()) == 0
+}
+
+func (p P2P) pairingRelaysConfigured() bool {
+	if len(p.Global.RelayUrls) == 0 {
+		return false
+	}
+	lanOptOut := p.Enabled != nil && !*p.Enabled
+	return p.GlobalEnabled() || (!p.Global.relaysDefaulted && !lanOptOut)
 }
 
 // GlobalP2P controls the internet-wide device-to-device layer: iroh

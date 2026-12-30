@@ -297,14 +297,29 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 			assert.False(t, cfg.P2P.PairingEnabled(), raw)
 		}
 
-		// Mixed list keeps pairing-compatible URLs in configured order.
+		// Trailing empty port loads and normalizes cleanly for pairing.
+		for _, raw := range []string{"https://relay.example:", "https://relay.example:/"} {
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "config.yml")
+			body := "p2p:\n  global:\n    enabled: true\n    relayUrls: [" + `"` + raw + `"` + "]\n"
+			require.NoError(t, os.WriteFile(cfgPath, []byte(body), 0o600))
+			cfg, err := Load(Flags{DataDir: dir, ConfigPath: cfgPath})
+			require.NoError(t, err, raw)
+			assert.Equal(t, []string{"https://relay.example"}, cfg.P2P.PairingRelayURLs(), raw)
+			assert.True(t, cfg.P2P.PairingEnabled(), raw)
+			assert.False(t, cfg.P2P.HasFilteredOnlyPairingRelays(), raw)
+		}
+
+		// Mixed list keeps pairing-compatible URLs in first-seen order without duplicates.
 		cfg := Defaults()
 		cfg.Network = Network{NodeconfPath: "staging.yml"}
 		cfg.P2P.Global.RelayUrls = []string{
 			"https://user:pw@proxy.example",
 			"HTTPS://Relay-1.Example/",
+			"https://relay-1.example:443",
 			"https://relay.example?x=1",
 			"https://relay-2.example:8443/prefix/",
+			"https://relay-2.example:8443/prefix",
 		}
 		require.NoError(t, validateGlobalP2P(&cfg))
 		assert.Equal(t, []string{
@@ -312,24 +327,42 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 			"https://relay-2.example:8443/prefix",
 		}, cfg.P2P.PairingRelayURLs())
 		assert.True(t, cfg.P2P.PairingEnabled())
+		assert.False(t, cfg.P2P.HasFilteredOnlyPairingRelays())
+
+		// Filtered-only list sets HasFilteredOnlyPairingRelays.
+		filteredCfg := Defaults()
+		filteredCfg.Network = Network{NodeconfPath: "staging.yml"}
+		filteredCfg.P2P.Global.RelayUrls = []string{
+			"https://user:pw@proxy.example",
+			"https://relay.example?x=1",
+		}
+		require.NoError(t, validateGlobalP2P(&filteredCfg))
+		assert.Empty(t, filteredCfg.P2P.PairingRelayURLs())
+		assert.False(t, filteredCfg.P2P.PairingEnabled())
+		assert.True(t, filteredCfg.P2P.HasFilteredOnlyPairingRelays())
 	})
 
-	t.Run("invalid_urls_rejected_with_redacted_credentials_and_clear_reasons", func(t *testing.T) {
+	t.Run("invalid_urls_rejected_without_echoing_secrets", func(t *testing.T) {
+		const secret = "S3cr3tPW"
 		for _, tc := range []struct {
 			raw     string
 			wantSub string
-			forbid  string
 		}{
 			{raw: "http://relay.example", wantSub: "p2p.global.insecureRelay"},
-			{raw: "http://user:topsecret@relay.example", wantSub: "p2p.global.insecureRelay", forbid: "topsecret"},
-			{raw: "https://user:topsecret@relay.example:99999", wantSub: "invalid port", forbid: "topsecret"},
+			{raw: "http://user:" + secret + "@relay.example", wantSub: "p2p.global.insecureRelay"},
+			{raw: "http://" + secret + "@relay.example", wantSub: "p2p.global.insecureRelay"},
+			{raw: "http://relay.example/?token=" + secret, wantSub: "p2p.global.insecureRelay"},
+			{raw: "https://user:" + secret + "@relay.example:99999", wantSub: "invalid port"},
+			{raw: "https://user:" + secret + "/x@relay.example", wantSub: "is not a URL"},
+			{raw: "https://user:" + secret + "#x@relay.example", wantSub: "is not a URL"},
+			{raw: "https://user:" + secret + "?x@relay.example", wantSub: "is not a URL"},
+			{raw: "user:" + secret + "@relay.example", wantSub: "is not a URL"},
 			{raw: "https://relay.example:0", wantSub: "invalid port"},
-			{raw: "https://relay.example:", wantSub: "invalid port"},
 			{raw: "https://:443", wantSub: "is not a URL"},
-			{raw: "relay.example:443", wantSub: "is not a URL", forbid: "userinfo"},
+			{raw: "relay.example:443", wantSub: "is not a URL"},
 			{raw: "foo", wantSub: "is not a URL"},
 			{raw: " https://relay.example", wantSub: "is not a URL"},
-			{raw: "wss://relay.example", wantSub: "must be http(s)"},
+			{raw: "wss://user:" + secret + "@relay.example", wantSub: "must be http(s)"},
 		} {
 			dir := t.TempDir()
 			cfgPath := filepath.Join(dir, "config.yml")
@@ -337,11 +370,29 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 			require.NoError(t, os.WriteFile(cfgPath, []byte(body), 0o600))
 			_, err := Load(Flags{DataDir: dir, ConfigPath: cfgPath})
 			require.Error(t, err, tc.raw)
-			assert.Contains(t, err.Error(), "p2p.global.relayUrls", tc.raw)
+			assert.Contains(t, err.Error(), "p2p.global.relayUrls[0]", tc.raw)
 			assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
-			if tc.forbid != "" {
-				assert.NotContains(t, err.Error(), tc.forbid, tc.raw)
-			}
+			assert.NotContains(t, err.Error(), secret, tc.raw)
+		}
+
+		// Pkarr relay errors also name only the index and never echo secrets.
+		for _, tc := range []struct {
+			raw     string
+			wantSub string
+		}{
+			{raw: "http://user:" + secret + "@pkarr.example", wantSub: "p2p.global.insecurePkarr"},
+			{raw: "user:" + secret + "@pkarr.example", wantSub: "is not a URL"},
+			{raw: "wss://user:" + secret + "@pkarr.example", wantSub: "must be http(s)"},
+		} {
+			cfg := Defaults()
+			cfg.Network = Network{NodeconfPath: "staging.yml"}
+			cfg.P2P.Global.RelayUrls = []string{"https://relay.example"}
+			cfg.P2P.Global.PkarrRelayUrls = []string{tc.raw}
+			err := validateGlobalP2P(&cfg)
+			require.Error(t, err, tc.raw)
+			assert.Contains(t, err.Error(), "p2p.global.pkarrRelayUrls[0]", tc.raw)
+			assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
+			assert.NotContains(t, err.Error(), secret, tc.raw)
 		}
 	})
 }

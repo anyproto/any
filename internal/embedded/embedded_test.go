@@ -556,15 +556,24 @@ func TestRelayUrlsEnablesPairingCapabilityAndRejectsInvalid(t *testing.T) {
 	resetState(t)
 	defer resetState(t)
 
-	_, err := Start(Options{
-		DataDir:      t.TempDir(),
-		ListenAddr:   loopbackEphemeral,
-		NodeconfYAML: nodeconfFixture(t),
-		RelayUrls:    "http://plaintext-relay.example.com",
-	})
-	require.ErrorIs(t, err, ErrBadOptions)
-	assert.Equal(t, CodeBadOptions, Code(err))
-	assert.Empty(t, Address())
+	for _, bad := range []string{
+		"http://plaintext-relay.example.com",
+		"https://user:S3cr3tPW@relay.example",
+		"https://user:S3cr3tPW/x@relay.example",
+		"https://relay.example?token=S3cr3tPW",
+		"https://relay.example,https://user:S3cr3tPW@relay-2.example",
+	} {
+		_, err := Start(Options{
+			DataDir:      t.TempDir(),
+			ListenAddr:   loopbackEphemeral,
+			NodeconfYAML: nodeconfFixture(t),
+			RelayUrls:    bad,
+		})
+		require.ErrorIs(t, err, ErrBadOptions, bad)
+		assert.Equal(t, CodeBadOptions, Code(err), bad)
+		assert.NotContains(t, err.Error(), "S3cr3tPW", bad)
+		assert.Empty(t, Address())
+	}
 
 	off := false
 	addr, err := Start(Options{
