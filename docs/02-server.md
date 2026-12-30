@@ -324,8 +324,9 @@ depend on the OS lock, so the mobile build gives it too.
 The kernel releases the lock when the holder exits by any means, so
 there is nothing stale to reclaim — a crashed server blocks nobody, and
 normal release or crashes leave `server.lock` and `server.pid` on disk
-(only an aborted first boot of a newly created account dir removes them
-with the empty dir before releasing the lock). `server.lock`
+(only an aborted first boot of a newly created account dir — before
+releasing the lock on unix, or right after releasing it on Windows — and
+`DELETE /v1/auth/login` removing a waiting login's dir remove them). `server.lock`
 itself is empty; the holder's pid goes in `<account-dir>/server.pid`
 right after acquiring, purely to name it in the error
 (`details.pid` — best-effort, and absent if that file is unreadable),

@@ -108,22 +108,26 @@ token from stdin (never a positional argument); prompts, QR art
 (`--invert-qr` / `--invert-qr=false` overriding `COLORFGBG`), sanitized
 metadata, and `keySent` warnings go to stderr. Non-6-digit codes re-prompt;
 at `[y/N]` prompts blank lines re-prompt while `n`, any other non-`y`/`yes`
-answer, or `EOF` declines and cancels the session. `--timeout` bounds the
-short RPCs (`GET /v1/auth`, start, code, confirm), while SSE subscribe and
+answer, or `EOF` declines and cancels the session (consecutive invalid or
+blank lines are capped at 32 attempts before cancelling). `--timeout` bounds
+the short RPCs (`GET /v1/auth`, start, code, confirm), while SSE subscribe and
 post-claim `POST /v1/auth` are unbounded and `/claim` uses at least 30 s.
 On completion stdout prints the sanitized snapshot JSON; on a managed server
-`any auth pair` includes the claimed `accountKey` on stdout (announced on
-stderr, printed even if the subsequent `POST /v1/auth` fails or is
-interrupted — store it securely, because `/claim` is one-shot; `--replace`
+`any auth pair` refuses up front on Unix when stdout points to `/dev/null` or
+is closed (`>&-`), and otherwise includes the claimed `accountKey` on stdout
+(announced on stderr, printed even if the subsequent `POST /v1/auth` fails or
+is interrupted — store it securely, because `/claim` is one-shot; `--replace`
 passes `replace: true` on managed servers, and without it preflight refuses
-when a managed server already runs an account). If writing the JSON to
-stdout fails (closed pipe or `>&-`), the CLI exits non-zero without printing
-the key to stderr and reminds you to check `GET /v1/auth` on a managed
-server before re-pairing. Signals (`SIGINT`, `SIGTERM`, `SIGHUP` unless
-ignored, `SIGQUIT`) cancel an active session; after a managed `/claim`,
-`POST /v1/auth` gets a short post-signal grace window and `DELETE` is sent
-only if `POST /v1/auth` returns a server HTTP error (on standalone, if login
-already committed before `DELETE`, the CLI reports that the server was
+when a managed server already runs an account). If writing the JSON to a
+broken stdout pipe fails after `/claim`, the CLI exits non-zero without
+printing the key to stderr and reminds you to check `GET /v1/auth` before
+re-pairing. Signals (`SIGINT`, `SIGTERM`, `SIGHUP` unless ignored, `SIGQUIT`)
+cancel an active session; after a managed `/claim`, `POST /v1/auth` gets a
+short post-signal grace window and `DELETE` is sent only if `POST /v1/auth`
+returns a server HTTP error (if `POST /v1/auth` fails without an HTTP
+response — dropped connection or grace timeout — the CLI states that the
+login outcome is unknown and points at `GET /v1/auth`; on standalone, if
+login already committed before `DELETE`, the CLI reports that the server was
 authorized before the signal). Exit codes follow `exit.go`: `1`
 user/4xx/rejected/signal, `2` server/5xx/stream cut, `3` transport
 unreachable.

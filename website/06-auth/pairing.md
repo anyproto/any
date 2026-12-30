@@ -31,7 +31,7 @@ any devices pair --display
 any auth pair --scan --device-name "SSH Box"
 ```
 
-Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr`), sanitized metadata (`[self-reported]` on holder approval), and warnings go to stderr; signals cancel an active server session before exiting (after a managed `/claim`, `POST /v1/auth` gets a short grace window and `DELETE` is sent only if `POST /v1/auth` returns a server HTTP error). Stdout prints the sanitized final snapshot JSON, including the claimed `accountKey` on managed servers. Keep the pairing screen open in the foreground while pairing is active; see [CLI reference](../reference/cli.html) for all flags.
+Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr`), sanitized metadata (`[self-reported]` on holder approval), and warnings go to stderr; signals cancel an active server session before exiting. Stdout prints the sanitized final snapshot JSON, including the claimed `accountKey` on managed servers. Keep the pairing screen open in the foreground while pairing is active; see [CLI reference](../reference/cli.html) for flags, signal grace, and stdout rules.
 
 ## HTTP and SSE flow
 
@@ -56,7 +56,7 @@ Both sides subscribe immediately to their SSE stream (`GET /v1/auth/pair/:id/sub
 1. Holder sees `state: "awaiting_approval"` with self-reported `peer` metadata (`name`, `os`, `version`), gates approval behind OS device unlock, and confirms via `POST /v1/devices/pair/:id/confirm`, receiving `{"code": "019283"}` once and entering `state: "awaiting_code"`.
 2. Joiner sees `state: "awaiting_code"` and submits the 6-digit code via `POST /v1/auth/pair/:id/code` (`{"code": "019283"}`).
 3. Joiner verifies the holder's signed account offer and `networkId`, enters `state: "offered"`, and confirms via `POST /v1/auth/pair/:id/confirm`.
-4. Holder marks `keySent: true` before sealing and transmitting the 32-byte seed (irreversible once sent):
+4. Holder seals the 32-byte seed and marks `keySent: true` right before writing the grant onto the tunnel (irreversible once sent):
    - **Standalone joiner** persists a seed-only `wallet.key`, boots in place (entering `login_pending` until the tech space syncs), seeds the device registry name from `deviceName`, and confirms boot so both sides reach `state: "completed"`.
    - **Managed joiner** enters `state: "granted"`. The host claims the seed once via `POST /v1/auth/pair/:id/claim` (`{"accountId": "…", "accountKey": "<base64 32B seed>"}`), stores `accountKey`, and boots the account via `POST /v1/auth` with `{"accountKey": "…"}` (and `"replace": true` when switching). That boot completes both sides' pairing sessions.
 

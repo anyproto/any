@@ -154,10 +154,13 @@ no space-record ticket). This is the single enablement rule
 - Pairing is enabled iff `config.P2P.PairingRelayURLs()` is non-empty —
   that is, `p2p.global.relayUrls` contains at least one clean HTTP(S)
   origin/path URL accepted by `pairing.NormalizeRelayURL` (ASCII host, no
-  userinfo, query, fragment, or IPv6 zone ID, and at most 255 bytes) **and**
+  userinfo, query, fragment, IPv6 zone ID, or disallowed control/invisible
+  characters, and at most 255 bytes) **and**
   either global P2P is enabled or the relays were configured explicitly and
   `p2p.enabled` is not `false`. Pairing skips configured relays that fail
-  those checks (deduplicating normalized URLs); both devices must share at
+  those checks (deduplicating normalized URLs) and logs one boot-time `WARN`
+  (without URLs or secrets) whenever any configured relay is skipped or all
+  are filtered out; both devices must share at
   least one usable pairing relay. Note: do not put secrets anywhere in
   `p2p.global.relayUrls` (userinfo, query, or path) — a device's advertised
   endpoint ticket carries its home relay URL verbatim (replicating to members

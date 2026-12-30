@@ -52,9 +52,10 @@ whose relay URL matches one of the scanner's configured
    `networkId` against the server's configured network and any existing
    `network.json` pin (`pair.network_mismatch`), and enters `offered`.
 5. **Offer confirmation and key grant.** Once the joiner confirms the offer
-   (`POST /v1/auth/pair/:id/confirm`), the holder records `keySent: true`
-   before sealing and transmitting the 32-byte account seed (irreversible once
-   sent) and waits for boot confirmation:
+   (`POST /v1/auth/pair/:id/confirm`), the holder seals the 32-byte account
+   seed, marks `keySent: true` right before writing the grant onto the tunnel
+   (so a refused key read leaves `keySent: false`; once written, the grant is
+   irreversible), and waits for boot confirmation:
    - **Standalone joiner:** the server automatically persists a seed-only
      `wallet.key` (with a fresh device key, never a mnemonic), persists the
      sanitized `deviceName` in `login.json` until device registration
@@ -83,9 +84,12 @@ whose relay URL matches one of the scanner's configured
   including on a running standalone server (`alreadyAuthorized: true`) —
   writes the upgraded `wallet.key` directly in place with the mnemonic while
   preserving `deviceKey` (same `peerId`). An interrupted upgrade in the same
-  running process is repaired by repeating `POST /v1/auth`; after a process
-  crash mid-write, delete the truncated `wallet.key` and restore with the
-  recovery phrase (which mints a fresh device key).
+  running process is repaired by repeating `POST /v1/auth` (or on a clean
+  stop once disk space returns; if a clean stop runs while the disk is still
+  full or `wallet.key` is unwritable, the server logs a warning and cannot
+  restore it). After a process crash or unrecovered stop mid-write, delete
+  the truncated `wallet.key` and restore with the recovery phrase (which
+  mints a fresh device key).
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -151,15 +155,19 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   `DevicePairSnapshot` carries `pairingId`, `mode`, `state`, `expiresAt`
   (UTC RFC 3339), `keySent`, optional `payload`, `code`, `peer` (`name`,
   `os`, `version`), `peerId`, and `error`.
-- **Deadlines:** each interactive step gets 120 s (capped at 10 min total
-  session lifetime), so `expiresAt` moves forward on state transitions; once
-  granted, the 2 min boot-confirmation deadline runs from the grant (a
-  managed `/claim` never extends it). Mobile and desktop UIs should keep the
-  pairing screen in the foreground and tell users not to close or background
-  the app while pairing is active.
-- **Slot release & `pair.grant_unconfirmed`:** `keySent` turns `true` right
-  before the holder seals and writes the account seed onto the tunnel; once
-  sent, the grant cannot be undone. The joiner frees its active slot as soon
+- **Deadlines & scan admission:** each interactive step gets 120 s (capped at
+  10 min total session lifetime), so `expiresAt` moves forward on state
+  transitions; once granted, the 2 min boot-confirmation deadline runs from
+  the grant (a managed `/claim` never extends it). In scan mode,
+  `POST …/pair` answers `201` once the local session starts; if the displayer
+  does not admit the scan in time (5 s wait), the session ends in `failed`
+  (`pair.peer_disconnected`). Mobile and desktop UIs should keep the pairing
+  screen in the foreground and tell users not to close or background the app
+  while pairing is active.
+- **Slot release & `pair.grant_unconfirmed`:** `keySent` turns `true` after
+  sealing and right before the holder writes the grant onto the tunnel (so a
+  refused key read leaves `keySent: false`; once written, the grant cannot be
+  undone). The joiner frees its active slot as soon
   as `completed` is recorded (`POST /v1/auth` waits briefly for wire `done`
   delivery, so on high-RTT or unreachable relays the holder's slot remains
   `granted` — answering `409 pair.busy` — until `done` arrives, the holder
@@ -185,12 +193,7 @@ any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]
 ```
 
 - Tokens are never accepted as positional arguments; scan mode reads from
-  stdin. `SIGINT`, `SIGTERM`, `SIGHUP` (unless ignored, e.g. under `nohup`),
-  and `SIGQUIT` cancel an active server session before exiting. On a managed
-  server, a signal during `/claim` or `POST /v1/auth` grants a short grace
-  window for the in-flight login to finish, and once `/claim` returns the key
-  no `DELETE` is sent unless `POST /v1/auth` fails with an HTTP error from
-  the server. If the CLI is killed outright (`SIGKILL`) and cannot send
-  `DELETE`, the displayed token or verification code remains live on the
-  local server until its 120 s step deadline expires. See `01-cli.md` for
-  flags, exit codes, and stdout/stderr behavior.
+  stdin. If the CLI is killed outright (`SIGKILL`) and cannot cancel the
+  session, the displayed token or verification code remains live on the local
+  server until its 120 s step deadline expires. See `01-cli.md` for flags,
+  signal handling, prompt limits, exit codes, and stdout/stderr behavior.

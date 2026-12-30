@@ -139,7 +139,8 @@ p2p:
     relayUrls:                        # home-relay candidates; the nearest wins.
                                       #   Device pairing skips relays with
                                       #   userinfo/query/fragment, non-ASCII
-                                      #   hosts, zoned IPv6, or >255 bytes.
+                                      #   hosts, zoned IPv6, disallowed control
+                                      #   or invisible characters, or >255 bytes.
       - https://relay-fr-1.anytype.io
       - https://relay-de-1.anytype.io
     pkarrRelayUrls:                   # hold this account's device record —

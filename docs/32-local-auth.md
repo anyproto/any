@@ -610,8 +610,8 @@ off. A server without the field has no tokens.
 ## The check
 
 With tokens required, the `Host` check comes first, ahead of CORS. While they
-are optional, only the owner-operation routes named above have it, after the check of the
-token. One middleware does the rest. It runs after routing and ahead of the
+are optional, only the seventeen routes listed in the foreign-`Host` bullet
+above have it, after the check of the token. One middleware does the rest. It runs after routing and ahead of the
 engine gate, and it goes by one table: `routeAccessRules` in
 `internal/server/route_access.go` holds a rule for every route, in `/v1`
 and outside it. **A new route needs its rule there**; a test fails without
@@ -634,7 +634,7 @@ CORS preflights carry no credentials and are answered before the check;
 | `403 token.forbidden` | the token is valid and does not open this route, this space or this field |
 | `403 control.forbidden` | managed: the control token is missing or wrong |
 | `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know, or a file link |
-| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call is one of the owner's operations above |
+| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call is one of the seventeen routes listed in the foreign-`Host` bullet above |
 | `403 request.from_web_page` | a request for a key with an `Origin` header |
 
 ## What it does not do

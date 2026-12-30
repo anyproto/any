@@ -428,8 +428,9 @@ decided**, so the reply while an account is running follows one table:
   `wallet.key` (`200` if intact or upgraded on a matching `mnemonic`,
   `404 auth.account_not_found` for `accountId` when missing,
   `409 auth.mnemonic_mismatch` / `auth.account_key_mismatch` for another
-  account's wallet, `500 internal` when missing on a credential post,
-  damaged, or unwritable on upgrade; see `33-pairing.md`).
+  account's wallet, `507 storage.no_space` when disk space runs out on
+  upgrade, `500 internal` when missing on a credential post, damaged, or
+  otherwise unwritable on upgrade; see `33-pairing.md`).
   `alreadyAuthorized` on a **mnemonic** request also confirms the phrase
   belongs to the running account, so it is safe to persist afterwards.
 - **Refusals never echo the derived id** — otherwise the endpoint would
