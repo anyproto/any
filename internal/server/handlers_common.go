@@ -68,6 +68,10 @@ func decodeBody[T any](c echo.Context, strict bool, hint string) (*T, bool) {
 		_ = writeError(c, http.StatusBadRequest, "request.bad_json", "read body: "+err.Error(), nil)
 		return nil, false
 	}
+	return decodeBodyBytes[T](c, body, strict, hint)
+}
+
+func decodeBodyBytes[T any](c echo.Context, body []byte, strict bool, hint string) (*T, bool) {
 	req := new(T)
 	if len(body) == 0 {
 		return req, true

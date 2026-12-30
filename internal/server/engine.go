@@ -919,6 +919,11 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 	lg.Info("discarding a login that waits for its first sync", zap.String("account", eng.account))
 	// eng is not used past the teardown, so its memory can be collected.
 	dir := eng.dir
+	walletPath := eng.walletPath
+	if walletPath == "" {
+		walletPath = config.WalletPath(d.cfg, dir)
+	}
+	d.deleteTornWallet(walletPath)
 	d.teardownEngineLocked(lg, api.SubscribeClosedDeauthorized)
 	if dirHeld(dir) {
 		return errAccountHeld

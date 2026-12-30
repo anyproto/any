@@ -133,3 +133,59 @@ func TestAcquire_StalePIDFileDoesNotBlock(t *testing.T) {
 		t.Fatalf("expected pid file rewritten to %d, got %d", os.Getpid(), got)
 	}
 }
+
+func TestAcquire_ReadOnlyLockFile(t *testing.T) {
+	dir := t.TempDir()
+	lockPath := config.LockPath(dir)
+	if err := os.WriteFile(lockPath, nil, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(lockPath, 0o600) })
+
+	lock, err := Acquire(dir)
+	if err != nil {
+		t.Fatalf("Acquire on 0400 server.lock must succeed: %v", err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+}
+
+// Acquire verifies the locked inode matches server.lock after TryLock, so a
+// peer unlinking server.lock before Release cannot leave two live winners.
+func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
+	for range 20 {
+		dir := t.TempDir()
+		first, err := Acquire(dir)
+		if err != nil {
+			t.Fatalf("first acquire: %v", err)
+		}
+
+		done := make(chan *Lock, 2)
+		for range 2 {
+			go func() {
+				l, err := Acquire(dir)
+				if err == nil {
+					done <- l
+					return
+				}
+				done <- nil
+			}()
+		}
+		_ = os.Remove(config.LockPath(dir))
+		_ = first.Release()
+
+		var winners []*Lock
+		for range 2 {
+			if l := <-done; l != nil {
+				winners = append(winners, l)
+			}
+		}
+		for _, w := range winners {
+			_ = w.Release()
+		}
+		if len(winners) > 1 {
+			t.Fatalf("expected at most 1 lock winner after unlink+release, got %d", len(winners))
+		}
+	}
+}

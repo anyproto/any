@@ -80,19 +80,23 @@ func TestValidateOptionsRelayUrls(t *testing.T) {
 		require.NoError(t, validateOptions(opts), "RelayUrls=%q", valid)
 	}
 
-	for _, invalid := range []string{
-		"http://relay.example.com",
-		"ftp://relay.example.com",
-		"not-a-url",
-		"https://relay.example.com?q=1",
-		"https://user@relay.example.com",
-		"https://ok.example.com,http://bad.example.com",
+	for _, tc := range []struct {
+		raw     string
+		wantIdx string
+	}{
+		{"http://relay.example.com", "relayUrls[0]"},
+		{"ftp://relay.example.com", "relayUrls[0]"},
+		{"not-a-url", "relayUrls[0]"},
+		{"https://relay.example.com?q=1", "relayUrls[0]"},
+		{"https://user@relay.example.com", "relayUrls[0]"},
+		{"https://ok.example.com,http://bad.example.com", "relayUrls[1]"},
 	} {
 		opts := base
-		opts.RelayUrls = invalid
+		opts.RelayUrls = tc.raw
 		err := validateOptions(opts)
-		require.ErrorIs(t, err, ErrBadOptions, "RelayUrls=%q", invalid)
-		assert.Equal(t, CodeBadOptions, Code(err), "RelayUrls=%q", invalid)
+		require.ErrorIs(t, err, ErrBadOptions, "RelayUrls=%q", tc.raw)
+		assert.Equal(t, CodeBadOptions, Code(err), "RelayUrls=%q", tc.raw)
+		assert.Contains(t, err.Error(), tc.wantIdx, "RelayUrls=%q", tc.raw)
 	}
 
 	on := true

@@ -30,11 +30,12 @@ import (
 )
 
 const (
-	pairCooldownWindow   = 10 * time.Minute
-	pairCooldownStrikes  = 3
-	pairCooldownDuration = 60 * time.Second
-	pairRetainHistory    = 8
-	pairCompleteWait     = 250 * time.Millisecond
+	pairCooldownWindow     = 10 * time.Minute
+	pairCooldownStrikes    = 3
+	pairCooldownDuration   = 60 * time.Second
+	pairRetainHistory      = 8
+	pairCompleteWait       = 250 * time.Millisecond
+	pairFilteredRelaysWarn = "device pairing disabled: none of the configured p2p.global.relayUrls are compatible with pairing"
 )
 
 var (
@@ -47,6 +48,8 @@ var (
 	errServerShuttingDown   = errors.New("server is shutting down")
 )
 
+// pairCooldownError reports a temporary holder start cooldown after repeated
+// wrong verification codes.
 type pairCooldownError struct {
 	retryAfter time.Duration
 }
@@ -63,6 +66,8 @@ func (e *pairCooldownError) retryAfterSeconds() int {
 	return sec
 }
 
+// pairHTTPError carries the HTTP status and API error envelope fields produced
+// when mapping a pairing error onto an HTTP response.
 type pairHTTPError struct {
 	details map[string]any
 	code    string
@@ -395,30 +400,49 @@ func (e *holderEntry) markDone() {
 }
 
 func (e *holderEntry) beginCancel(pm *pairingManager, sess *pairing.HolderSession) {
+	s := sess
+	if s == nil {
+		s = e.sess.Load()
+	}
+	var (
+		ch    <-chan struct{}
+		unsub func()
+	)
+	if s != nil && !s.Snapshot().State.Terminal() {
+		ch, unsub = e.subscribe()
+		defer unsub()
+	}
 	e.cancelOnce.Do(func() {
 		e.markDone()
-		if sess == nil {
-			sess = e.sess.Load()
+		target := sess
+		if target == nil {
+			target = e.sess.Load()
 		}
-		if sess == nil {
+		if target == nil {
 			close(e.cancelDone)
+			if pm != nil {
+				pm.pruneDrainingHolder(e)
+			}
 			return
 		}
 		run := func() {
-			defer close(e.cancelDone)
-			sess.Cancel()
+			defer func() {
+				close(e.cancelDone)
+				if pm != nil {
+					pm.pruneDrainingHolder(e)
+				}
+			}()
+			target.Cancel()
 		}
 		if pm == nil || !pm.runAsync(run) {
 			go run()
 		}
 	})
-	s := sess
-	if s == nil {
-		s = e.sess.Load()
-	}
-	if s != nil {
-		for !s.Snapshot().State.Terminal() {
-			runtime.Gosched()
+	for s != nil && !s.Snapshot().State.Terminal() {
+		select {
+		case <-ch:
+		case <-e.cancelDone:
+			return
 		}
 	}
 }
@@ -494,14 +518,30 @@ func (k engineSignKey) Sign(data []byte) ([]byte, error) {
 	if k.ctx != nil && k.ctx.Err() != nil {
 		return nil, k.ctx.Err()
 	}
-	return k.PrivKey.Sign(data)
+	sig, err := k.PrivKey.Sign(data)
+	if err != nil {
+		return nil, err
+	}
+	if k.ctx != nil && k.ctx.Err() != nil {
+		clear(sig)
+		return nil, k.ctx.Err()
+	}
+	return sig, nil
 }
 
 func (k engineSignKey) Raw() ([]byte, error) {
 	if k.ctx != nil && k.ctx.Err() != nil {
 		return nil, k.ctx.Err()
 	}
-	return k.PrivKey.Raw()
+	raw, err := k.PrivKey.Raw()
+	if err != nil {
+		return nil, err
+	}
+	if k.ctx != nil && k.ctx.Err() != nil {
+		clear(raw)
+		return nil, k.ctx.Err()
+	}
+	return raw, nil
 }
 
 // historyRing retains a bounded FIFO set of recent pairing sessions by id.
@@ -575,9 +615,8 @@ type pairingManager struct {
 	wg     sync.WaitGroup
 
 	// testTimeouts overrides pairing session deadlines in tests when non-zero.
-	testTimeouts     pairing.Timeouts
-	now              func() time.Time
-	filteredWarnOnce sync.Once
+	testTimeouts pairing.Timeouts
+	now          func() time.Time
 
 	mu              sync.Mutex
 	stopped         bool
@@ -590,19 +629,12 @@ type pairingManager struct {
 	cooldownUntil   time.Time
 }
 
-func (pm *pairingManager) warnFilteredRelays() {
-	pm.filteredWarnOnce.Do(func() {
-		pairLog.Warn("device pairing disabled: configured p2p.global.relayUrls carry credentials, query, or fragment unusable for pairing")
-	})
-}
-
 func (pm *pairingManager) resolvePairingRelays() ([]string, error) {
 	relays := pm.d.cfg.P2P.PairingRelayURLs()
 	if len(relays) > 0 {
 		return relays, nil
 	}
 	if pm.d.cfg.P2P.HasFilteredOnlyPairingRelays() {
-		pm.warnFilteredRelays()
 		return nil, errPairDisabledFiltered
 	}
 	return nil, pairing.ErrDisabled
@@ -1202,6 +1234,14 @@ func (pm *pairingManager) collectHoldersToAbortLocked(match *engine) []*holderEn
 	return out
 }
 
+func (pm *pairingManager) pruneDrainingHolder(target *holderEntry) {
+	pm.mu.Lock()
+	pm.drainingHolders = slices.DeleteFunc(pm.drainingHolders, func(entry *holderEntry) bool {
+		return entry == target
+	})
+	pm.mu.Unlock()
+}
+
 func (pm *pairingManager) finishAbortedHolders(victims []*holderEntry, waitComplete bool) {
 	if len(victims) == 0 {
 		return
@@ -1301,8 +1341,8 @@ func (d *deps) pairingMgr() *pairingManager {
 func (d *deps) beginShutdown() {
 	d.authMu.Lock()
 	d.shuttingDown = true
+	d.flushAndClearTornWallets()
 	d.authMu.Unlock()
-	d.clearTornWallets()
 }
 
 func (d *deps) stopPairing() {
@@ -1383,7 +1423,7 @@ func newPairingManager(d *deps) *pairingManager {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	pm := &pairingManager{
+	return &pairingManager{
 		d:             d,
 		ctx:           ctx,
 		cancel:        cancel,
@@ -1391,10 +1431,6 @@ func newPairingManager(d *deps) *pairingManager {
 		joinerHistory: newHistoryRing[*joinerEntry](),
 		holderHistory: newHistoryRing[*holderEntry](),
 	}
-	if d.cfg.P2P.HasFilteredOnlyPairingRelays() {
-		pm.warnFilteredRelays()
-	}
-	return pm
 }
 
 func mintPairID() string {
@@ -1539,7 +1575,7 @@ func mapPairingHTTPError(err error) pairHTTPError {
 	case errors.Is(err, errPairAlreadyAuth):
 		return pairHTTPError{status: http.StatusConflict, code: "auth.already_authorized", message: "server already runs an account"}
 	case errors.Is(err, errPairDisabledFiltered):
-		return pairHTTPError{status: http.StatusConflict, code: "pair.disabled", message: "pairing is disabled (configured p2p.global.relayUrls carry credentials, query, or fragment unusable for pairing)"}
+		return pairHTTPError{status: http.StatusConflict, code: "pair.disabled", message: "pairing is disabled (none of the configured p2p.global.relayUrls are compatible with pairing)"}
 	case errors.Is(err, pairing.ErrDisabled):
 		return pairHTTPError{status: http.StatusConflict, code: "pair.disabled", message: "pairing is disabled (no relay URLs configured or P2P disabled)"}
 	case errors.Is(err, pairing.ErrBadPayload):

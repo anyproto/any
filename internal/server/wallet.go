@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -119,12 +120,26 @@ func (d *deps) putTornWallet(path string, raw []byte) {
 	d.tornWallets[path] = raw
 }
 
-func (d *deps) clearTornWallets() {
+func (d *deps) deleteTornWallet(path string) {
 	d.tornWalletsMu.Lock()
 	defer d.tornWalletsMu.Unlock()
-	for k, v := range d.tornWallets {
-		clear(v)
-		delete(d.tornWallets, k)
+	if saved, ok := d.tornWallets[path]; ok {
+		clear(saved)
+		delete(d.tornWallets, path)
+	}
+}
+
+func (d *deps) flushAndClearTornWallets() {
+	d.tornWalletsMu.Lock()
+	defer d.tornWalletsMu.Unlock()
+	for path, saved := range d.tornWallets {
+		if len(saved) > 0 {
+			if disk, readErr := os.ReadFile(path); readErr == nil && !json.Valid(disk) {
+				_ = restoreWalletInPlace(path, saved)
+			}
+		}
+		clear(saved)
+		delete(d.tornWallets, path)
 	}
 }
 
@@ -133,7 +148,8 @@ func (d *deps) clearTornWallets() {
 // while a phrase upgrade write is in flight.
 func (d *deps) openStandaloneWalletWithRecovery(path, passkey string, seed walletSeed) (provider *auth.FileProvider, firstRun bool, err error) {
 	if saved := d.takeTornWallet(path); len(saved) > 0 {
-		if disk, readErr := os.ReadFile(path); readErr == nil && !json.Valid(disk) {
+		disk, readErr := os.ReadFile(path)
+		if errors.Is(readErr, os.ErrNotExist) || (readErr == nil && !json.Valid(disk)) {
 			if restoreErr := restoreWalletInPlace(path, saved); restoreErr != nil {
 				d.putTornWallet(path, saved)
 				return nil, false, fmt.Errorf("restore torn wallet: %w", restoreErr)
@@ -162,7 +178,7 @@ func (d *deps) openStandaloneWalletWithRecovery(path, passkey string, seed walle
 }
 
 func restoreWalletInPlace(path string, body []byte) (err error) {
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}

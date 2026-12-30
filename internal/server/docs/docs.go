@@ -8081,16 +8081,6 @@ const docTemplate = `{
                         },
                         "description": "Conflict"
                     },
-                    "429": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
-                                }
-                            }
-                        },
-                        "description": "Too Many Requests"
-                    },
                     "503": {
                         "content": {
                             "application/json": {

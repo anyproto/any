@@ -1,14 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/labstack/echo/v4"
 
@@ -22,19 +25,15 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
+const authRequestHint = "modes: {} generates a new account, {\"mnemonic\": …[, \"index\": N]} restores, {\"accountKey\": …} logs in with a 32-byte seed, {\"accountId\": …} selects a local wallet; \"replace\": true switches a managed server to the named account"
+
 var (
 	authLog            = logger.NewNamed("auth")
 	errAccountNotFound = errors.New("account wallet not found")
 )
 
-type authRequestWire struct {
-	Mnemonic   *string `json:"mnemonic"`
-	AccountKey *string `json:"accountKey"`
-	AccountId  *string `json:"accountId"`
-	Index      *uint32 `json:"index"`
-	Replace    bool    `json:"replace"`
-}
-
+// parsedAuthRequest holds a validated POST /v1/auth body with its derived
+// account target and raw key material ready for boot or running-account sync.
 type parsedAuthRequest struct {
 	mnemonic   string
 	accountKey string
@@ -46,6 +45,13 @@ type parsedAuthRequest struct {
 	replace    bool
 }
 
+func (p *parsedAuthRequest) clear() {
+	clear(p.derivedKey)
+	clear(p.seedBytes)
+}
+
+// authBootPlan holds the resolved identity, credential opener, and one-time
+// generated mnemonic for booting an engine from POST /v1/auth.
 type authBootPlan struct {
 	identity  *Identity
 	open      credential
@@ -53,9 +59,25 @@ type authBootPlan struct {
 	created   bool
 }
 
-func (p *parsedAuthRequest) clear() {
-	clear(p.derivedKey)
-	clear(p.seedBytes)
+// runningWalletError wraps a wallet verification or upgrade failure observed
+// while verifying the on-disk wallet of an already-running standalone account.
+type runningWalletError struct {
+	err error
+}
+
+func (e *runningWalletError) Error() string { return e.err.Error() }
+
+func (e *runningWalletError) Unwrap() error { return e.err }
+
+// bootErrorMapping maps an internal auth or engine-boot error onto the HTTP
+// status, API error envelope, and server logging level.
+type bootErrorMapping struct {
+	details map[string]any
+	code    string
+	message string
+	status  int
+	warn    bool
+	logErr  bool
 }
 
 func registerAuthRoutes(g *echo.Group, d *deps) {
@@ -210,9 +232,9 @@ func (d *deps) authDerive(c echo.Context) error {
 //	@Failure	507	{object}	api.ErrorEnvelope
 //	@Router		/auth [post]
 func (d *deps) authorize(c echo.Context) error {
-	parsed, ok, respErr := d.parseAuthRequest(c)
+	parsed, ok := d.parseAuthRequest(c)
 	if !ok {
-		return respErr
+		return nil
 	}
 	defer parsed.clear()
 
@@ -232,9 +254,9 @@ func (d *deps) authorize(c echo.Context) error {
 		}
 	}
 
-	plan, ok, respErr := d.prepareAuthBoot(c, &parsed)
+	plan, ok := d.prepareAuthBoot(c, &parsed)
 	if !ok {
-		return respErr
+		return nil
 	}
 	if plan.identity != nil && plan.identity.DeviceName == "" {
 		if name := d.claimedPairingDeviceName(plan.identity.Account); name != "" {
@@ -282,140 +304,103 @@ func (d *deps) authorize(c echo.Context) error {
 	})
 }
 
-func (d *deps) parseAuthRequest(c echo.Context) (parsed parsedAuthRequest, ok bool, respErr error) {
-	wire, bound := bindBodyStrict[authRequestWire](c, "modes: {} generates a new account, {\"mnemonic\": …[, \"index\": N]} restores, {\"accountKey\": …} logs in with a 32-byte seed, {\"accountId\": …} selects a local wallet; \"replace\": true switches a managed server to the named account")
-	if !bound {
-		return parsedAuthRequest{}, false, nil
+func (d *deps) parseAuthRequest(c echo.Context) (parsedAuthRequest, bool) {
+	req, explicitEmptyField, ok := bindAuthRequest(c)
+	if !ok {
+		return parsedAuthRequest{}, false
 	}
-	if wire.Mnemonic != nil {
-		parsed.mnemonic = *wire.Mnemonic
+	parsed := parsedAuthRequest{
+		mnemonic:   req.Mnemonic,
+		accountKey: req.AccountKey,
+		accountId:  req.AccountId,
+		index:      auth.DefaultAccountIndex,
+		replace:    req.Replace,
 	}
-	if wire.AccountKey != nil {
-		parsed.accountKey = *wire.AccountKey
-	}
-	if wire.AccountId != nil {
-		parsed.accountId = *wire.AccountId
-	}
-	parsed.replace = wire.Replace
-
-	modesSet := 0
-	if parsed.mnemonic != "" {
-		modesSet++
-	}
-	if parsed.accountKey != "" {
-		modesSet++
-	}
-	if parsed.accountId != "" {
-		modesSet++
-	}
-	if modesSet > 1 {
-		return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"mnemonic, accountKey and accountId are mutually exclusive", nil)
-	}
-	if modesSet == 0 {
-		for _, field := range []struct {
-			name string
-			ptr  *string
-		}{
-			{"mnemonic", wire.Mnemonic},
-			{"accountKey", wire.AccountKey},
-			{"accountId", wire.AccountId},
-		} {
-			if field.ptr != nil && *field.ptr == "" {
-				return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-					field.name+" must not be empty", map[string]any{"field": field.name})
-			}
-		}
-	}
-	if wire.Index != nil && parsed.mnemonic == "" {
-		return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"index applies only to mnemonic", nil)
-	}
-	if parsed.replace && modesSet == 0 {
-		return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"replace needs a credential — a fresh account is never a replacement", nil)
-	}
-	if d.cfg.Managed() && parsed.accountId != "" {
-		return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"managed server keeps no local wallets — supply mnemonic or accountKey", nil)
+	if req.Index != nil {
+		parsed.index = *req.Index
 	}
 
-	parsed.index = auth.DefaultAccountIndex
-	if wire.Index != nil {
-		parsed.index = *wire.Index
-	}
-	parsed.target = parsed.accountId
-
+	modesSet := countNonEmpty(parsed.mnemonic, parsed.accountKey, parsed.accountId)
 	switch {
-	case parsed.mnemonic != "":
-		id, key, err := auth.DeriveAccount(parsed.mnemonic, parsed.index)
-		if err != nil {
-			if errors.Is(err, auth.ErrInvalidMnemonic) {
-				return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
-			}
-			return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "request.invalid_field",
-				"invalid derivation index", map[string]any{"field": "index"})
-		}
-		parsed.target, parsed.derivedKey = id, key
-	case parsed.accountKey != "":
-		rawSeed, err := base64.StdEncoding.DecodeString(parsed.accountKey)
-		if err != nil || len(rawSeed) != ed25519.SeedSize || isAllZero(rawSeed) {
-			clear(rawSeed)
-			return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "auth.bad_account_key",
-				"accountKey must be base64 of a 32-byte Ed25519 account seed", nil)
-		}
-		id, key, err := auth.AccountFromSeed(rawSeed)
-		if err != nil {
-			clear(rawSeed)
-			return parsedAuthRequest{}, false, writeError(c, http.StatusBadRequest, "auth.bad_account_key", "invalid account key", nil)
-		}
-		parsed.target, parsed.derivedKey, parsed.seedBytes = id, key, rawSeed
+	case modesSet > 1:
+		_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"mnemonic, accountKey and accountId are mutually exclusive", nil)
+		return parsedAuthRequest{}, false
+	case modesSet == 0 && explicitEmptyField != "":
+		_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+			explicitEmptyField+" must not be empty", map[string]any{"field": explicitEmptyField})
+		return parsedAuthRequest{}, false
+	case req.Index != nil && parsed.mnemonic == "":
+		_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"index applies only to mnemonic", nil)
+		return parsedAuthRequest{}, false
+	case parsed.replace && modesSet == 0:
+		_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"replace needs a credential — a fresh account is never a replacement", nil)
+		return parsedAuthRequest{}, false
+	case d.cfg.Managed() && parsed.accountId != "":
+		_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"managed server keeps no local wallets — supply mnemonic or accountKey", nil)
+		return parsedAuthRequest{}, false
 	}
-	return parsed, true, nil
+
+	if !deriveAuthTarget(c, &parsed) {
+		return parsedAuthRequest{}, false
+	}
+	return parsed, true
 }
 
-func (d *deps) prepareAuthBoot(c echo.Context, parsed *parsedAuthRequest) (plan authBootPlan, ok bool, respErr error) {
+func (d *deps) prepareAuthBoot(c echo.Context, parsed *parsedAuthRequest) (authBootPlan, bool) {
 	ctx := c.Request().Context()
 	switch {
 	case parsed.mnemonic != "":
 		id, open, created := d.credentialFor(ctx, parsed.target, parsed.mnemonic, parsed.derivedKey, parsed.index)
-		return authBootPlan{identity: id, open: loginCredential(id.Dir, id.keyPath(), open), created: created}, true, nil
+		return authBootPlan{identity: id, open: loginCredential(id.Dir, id.keyPath(), open), created: created}, true
 
 	case parsed.accountKey != "":
 		seedClone := slices.Clone(parsed.seedBytes)
 		id, open, created := d.credentialForSeed(ctx, parsed.target, seedClone, parsed.derivedKey)
-		return authBootPlan{identity: id, open: loginCredential(id.Dir, id.keyPath(), open), created: created}, true, nil
+		return authBootPlan{identity: id, open: loginCredential(id.Dir, id.keyPath(), open), created: created}, true
 
 	case parsed.accountId != "":
 		id := d.identityForAccountID(ctx, parsed.accountId)
 		if !d.hasTornWallet(id.WalletPath) {
 			if _, err := os.Stat(id.WalletPath); err != nil {
-				return authBootPlan{}, false, writeError(c, http.StatusNotFound, "auth.account_not_found",
+				_ = writeError(c, http.StatusNotFound, "auth.account_not_found",
 					"no local wallet for account "+parsed.accountId, nil)
+				return authBootPlan{}, false
 			}
 		}
-		return authBootPlan{identity: id, open: d.fileCredentialWithRecovery(id.WalletPath, walletSeed{})}, true, nil
+		return authBootPlan{identity: id, open: d.fileCredentialWithRecovery(id.WalletPath, walletSeed{})}, true
 
 	default:
 		m, err := auth.GenerateMnemonic()
 		if err != nil {
 			authLog.Error("generate mnemonic", zap.Error(err))
-			return authBootPlan{}, false, writeError(c, http.StatusInternalServerError, "internal", "generate mnemonic", nil)
+			_ = writeError(c, http.StatusInternalServerError, "internal", "generate mnemonic", nil)
+			return authBootPlan{}, false
 		}
 		id, key, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
 		if err != nil {
 			authLog.Error("derive account id", zap.Error(err))
-			return authBootPlan{}, false, writeError(c, http.StatusInternalServerError, "internal", "derive account id", nil)
+			_ = writeError(c, http.StatusInternalServerError, "internal", "derive account id", nil)
+			return authBootPlan{}, false
 		}
 		clear(parsed.derivedKey)
 		parsed.derivedKey = key
 		identity, open, created := d.credentialFor(ctx, id, m, key, auth.DefaultAccountIndex)
-		return authBootPlan{identity: identity, open: open, created: created, generated: m}, true, nil
+		return authBootPlan{identity: identity, open: open, created: created, generated: m}, true
 	}
 }
 
 func (d *deps) syncRunningAccount(ctx context.Context, accountId string, parsed parsedAuthRequest) (handled bool, err error) {
 	if d.cfg.Managed() {
+		d.authMu.Lock()
+		down := d.shuttingDown
+		d.authMu.Unlock()
+		if down {
+			return false, errServerShuttingDown
+		}
 		return true, nil
 	}
 	return d.syncRunningStandaloneWallet(ctx, accountId, parsed)
@@ -443,13 +428,13 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 			if errors.Is(statErr, os.ErrNotExist) && parsed.accountId != "" {
 				return true, errAccountNotFound
 			}
-			return true, fmt.Errorf("wallet unavailable: %w", statErr)
+			return true, &runningWalletError{err: fmt.Errorf("wallet unavailable: %w", statErr)}
 		}
 	}
 
 	passkey, err := config.ResolvePasskey(d.cfg, false)
 	if err != nil {
-		return true, err
+		return true, &runningWalletError{err: err}
 	}
 	var seed walletSeed
 	switch {
@@ -461,12 +446,12 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 	}
 	prov, _, err := d.openStandaloneWalletWithRecovery(walletPath, passkey, seed)
 	if err != nil {
-		return true, err
+		return true, &runningWalletError{err: err}
 	}
 	if parsed.accountId != "" {
 		gotID, err := AccountID(ctx, prov)
 		if err != nil {
-			return true, err
+			return true, &runningWalletError{err: err}
 		}
 		if gotID != accountId {
 			return true, auth.ErrAccountSeedMismatch
@@ -591,31 +576,119 @@ func (d *deps) identityForAccountID(ctx context.Context, id string) *Identity {
 	return &Identity{Account: id, Dir: dir, WalletPath: walletPath}
 }
 
-// authBootError maps engine-boot failures onto the auth error surface.
+// authBootError maps engine-boot and running-wallet failures onto the auth error surface.
 func (d *deps) authBootError(c echo.Context, err error) error {
 	m := classifyBootError(err)
+	op := "boot account"
+	var rwErr *runningWalletError
+	if errors.As(err, &rwErr) {
+		op = "verify running account wallet"
+	}
 	switch {
 	case m.warn:
-		authLog.Warn("boot account", zap.Error(err))
+		authLog.Warn(op, zap.Error(err))
 	case m.logErr:
-		authLog.Error("boot account", zap.Error(err))
+		authLog.Error(op, zap.Error(err))
 	}
 	return writeError(c, m.status, m.code, m.message, m.details)
 }
 
-type bootErrorMapping struct {
-	details map[string]any
-	code    string
-	message string
-	status  int
-	warn    bool
-	logErr  bool
+func bindAuthRequest(c echo.Context) (req *api.AuthRequest, explicitField string, ok bool) {
+	body, err := readBody(c)
+	if err != nil {
+		_ = writeError(c, http.StatusBadRequest, "request.bad_json", "read body: "+err.Error(), nil)
+		return nil, "", false
+	}
+	req, ok = decodeBodyBytes[api.AuthRequest](c, body, true, authRequestHint)
+	if !ok {
+		return nil, "", false
+	}
+	return req, findExplicitCredentialField(body), true
+}
+
+func findExplicitCredentialField(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&fields); err != nil {
+		return ""
+	}
+	var sawMnemonic, sawAccountKey, sawAccountId bool
+	for key := range fields {
+		switch {
+		case strings.EqualFold(key, "mnemonic"):
+			sawMnemonic = true
+		case strings.EqualFold(key, "accountKey"):
+			sawAccountKey = true
+		case strings.EqualFold(key, "accountId"):
+			sawAccountId = true
+		}
+	}
+	switch {
+	case sawMnemonic:
+		return "mnemonic"
+	case sawAccountKey:
+		return "accountKey"
+	case sawAccountId:
+		return "accountId"
+	default:
+		return ""
+	}
+}
+
+func countNonEmpty(vals ...string) int {
+	n := 0
+	for _, v := range vals {
+		if v != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func deriveAuthTarget(c echo.Context, parsed *parsedAuthRequest) bool {
+	parsed.target = parsed.accountId
+	switch {
+	case parsed.mnemonic != "":
+		id, key, err := auth.DeriveAccount(parsed.mnemonic, parsed.index)
+		if err != nil {
+			if errors.Is(err, auth.ErrInvalidMnemonic) {
+				_ = writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+				return false
+			}
+			_ = writeError(c, http.StatusBadRequest, "request.invalid_field",
+				"invalid derivation index", map[string]any{"field": "index"})
+			return false
+		}
+		parsed.target, parsed.derivedKey = id, key
+	case parsed.accountKey != "":
+		rawSeed, err := base64.StdEncoding.DecodeString(parsed.accountKey)
+		if err != nil || len(rawSeed) != ed25519.SeedSize || isAllZero(rawSeed) {
+			clear(rawSeed)
+			_ = writeError(c, http.StatusBadRequest, "auth.bad_account_key",
+				"accountKey must be base64 of a 32-byte Ed25519 account seed", nil)
+			return false
+		}
+		id, key, err := auth.AccountFromSeed(rawSeed)
+		if err != nil {
+			clear(rawSeed)
+			_ = writeError(c, http.StatusBadRequest, "auth.bad_account_key", "invalid account key", nil)
+			return false
+		}
+		parsed.target, parsed.derivedKey, parsed.seedBytes = id, key, rawSeed
+	}
+	return true
 }
 
 func classifyBootError(err error) bootErrorMapping {
+	if m, ok := classifyCredentialError(err); ok {
+		return m
+	}
 	var (
 		locked   *ErrLocked
 		mismatch *ErrNetworkMismatch
+		rwErr    *runningWalletError
 	)
 	switch {
 	case errors.As(err, &mismatch):
@@ -644,12 +717,6 @@ func classifyBootError(err error) bootErrorMapping {
 			message: "account is already served by another process",
 			details: map[string]any{"pid": locked.PID},
 		}
-	case errors.Is(err, errAccountNotFound):
-		return bootErrorMapping{
-			status:  http.StatusNotFound,
-			code:    "auth.account_not_found",
-			message: "no local wallet for account",
-		}
 	case errors.Is(err, errServerShuttingDown):
 		return bootErrorMapping{
 			status:  http.StatusServiceUnavailable,
@@ -661,36 +728,6 @@ func classifyBootError(err error) bootErrorMapping {
 			status:  http.StatusConflict,
 			code:    "auth.account_in_use",
 			message: "account is still held by an unfinished request of its previous session; retry later",
-		}
-	case errors.Is(err, auth.ErrInvalidMnemonic):
-		return bootErrorMapping{
-			status:  http.StatusBadRequest,
-			code:    "auth.bad_mnemonic",
-			message: "invalid mnemonic",
-		}
-	case errors.Is(err, auth.ErrInvalidAccountSeed):
-		return bootErrorMapping{
-			status:  http.StatusBadRequest,
-			code:    "auth.bad_account_key",
-			message: "invalid account key",
-		}
-	case errors.Is(err, auth.ErrMnemonicMismatch):
-		return bootErrorMapping{
-			status:  http.StatusConflict,
-			code:    "auth.mnemonic_mismatch",
-			message: "existing wallet for this account was created from a different mnemonic/index",
-		}
-	case errors.Is(err, auth.ErrAccountSeedMismatch):
-		return bootErrorMapping{
-			status:  http.StatusConflict,
-			code:    "auth.account_key_mismatch",
-			message: "existing wallet for this account was created from a different account seed",
-		}
-	case errors.Is(err, auth.ErrPasskeyRequired), errors.Is(err, auth.ErrWrongPasskey):
-		return bootErrorMapping{
-			status:  http.StatusBadRequest,
-			code:    "auth.passkey_required",
-			message: "wallet is encrypted — provide the passkey via the configured passkey env",
 		}
 	case errors.Is(err, space.ErrCRDTVersionNewer):
 		return bootErrorMapping{
@@ -720,6 +757,17 @@ func classifyBootError(err error) bootErrorMapping {
 			message: "permission denied accessing account storage",
 			logErr:  true,
 		}
+	case errors.As(err, &rwErr):
+		msg := "wallet for the running account is unreadable or damaged"
+		if errors.Is(err, os.ErrNotExist) {
+			msg = "wallet for the running account is missing on disk"
+		}
+		return bootErrorMapping{
+			status:  http.StatusInternalServerError,
+			code:    "internal",
+			message: msg,
+			logErr:  true,
+		}
 	default:
 		return bootErrorMapping{
 			status:  http.StatusInternalServerError,
@@ -727,6 +775,49 @@ func classifyBootError(err error) bootErrorMapping {
 			message: "account boot failed",
 			logErr:  true,
 		}
+	}
+}
+
+func classifyCredentialError(err error) (bootErrorMapping, bool) {
+	switch {
+	case errors.Is(err, errAccountNotFound):
+		return bootErrorMapping{
+			status:  http.StatusNotFound,
+			code:    "auth.account_not_found",
+			message: "no local wallet for account",
+		}, true
+	case errors.Is(err, auth.ErrInvalidMnemonic):
+		return bootErrorMapping{
+			status:  http.StatusBadRequest,
+			code:    "auth.bad_mnemonic",
+			message: "invalid mnemonic",
+		}, true
+	case errors.Is(err, auth.ErrInvalidAccountSeed):
+		return bootErrorMapping{
+			status:  http.StatusBadRequest,
+			code:    "auth.bad_account_key",
+			message: "invalid account key",
+		}, true
+	case errors.Is(err, auth.ErrMnemonicMismatch):
+		return bootErrorMapping{
+			status:  http.StatusConflict,
+			code:    "auth.mnemonic_mismatch",
+			message: "existing wallet for this account was created from a different mnemonic/index",
+		}, true
+	case errors.Is(err, auth.ErrAccountSeedMismatch):
+		return bootErrorMapping{
+			status:  http.StatusConflict,
+			code:    "auth.account_key_mismatch",
+			message: "existing wallet for this account was created from a different account seed",
+		}, true
+	case errors.Is(err, auth.ErrPasskeyRequired), errors.Is(err, auth.ErrWrongPasskey):
+		return bootErrorMapping{
+			status:  http.StatusBadRequest,
+			code:    "auth.passkey_required",
+			message: "wallet is encrypted — provide the passkey via the configured passkey env",
+		}, true
+	default:
+		return bootErrorMapping{}, false
 	}
 }
 

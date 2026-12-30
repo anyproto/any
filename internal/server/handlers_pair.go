@@ -352,7 +352,6 @@ func (d *deps) devicePairSubscribe(c echo.Context) error {
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	404					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
-//	@Failure	429					{object}	api.ErrorEnvelope
 //	@Failure	503					{object}	api.ErrorEnvelope
 //	@Router		/devices/pair/{id}/confirm [post]
 func (d *deps) devicePairConfirm(c echo.Context) error {
@@ -367,9 +366,6 @@ func (d *deps) devicePairConfirm(c echo.Context) error {
 	}
 	if sess.Snapshot().State != pairing.HolderStateAwaitingApproval {
 		return writePairingError(c, pairing.ErrInvalidState)
-	}
-	if rem := pm.cooldownRemaining(); rem > 0 {
-		return writePairingError(c, &pairCooldownError{retryAfter: rem})
 	}
 	code, err := sess.Approve()
 	if err != nil {
@@ -440,11 +436,94 @@ func writePairingError(c echo.Context, err error) error {
 	return writeError(c, e.status, e.code, e.message, e.details)
 }
 
+// pairingSSEConfig wires a pairing session's snapshot reader, wakeup channel,
+// and close-reason callback into streamPairingSSE.
 type pairingSSEConfig struct {
 	sessionCtx  context.Context
 	notifyCh    <-chan struct{}
 	readSnap    func() (payload any, terminal bool)
 	closeReason func() string
+}
+
+// pairingSSEWriter serializes deduplicated snapshot, keepalive, and terminal
+// closed frames onto an HTTP SSE response.
+type pairingSSEWriter struct {
+	w        *echo.Response
+	cfg      pairingSSEConfig
+	mu       sync.Mutex
+	done     bool
+	lastData []byte
+}
+
+func (sw *pairingSSEWriter) finish() {
+	sw.mu.Lock()
+	sw.done = true
+	sw.mu.Unlock()
+}
+
+func (sw *pairingSSEWriter) writeSnap(payload any) error {
+	buf, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(buf, sw.lastData) {
+		return nil
+	}
+	sw.lastData = buf
+	sw.mu.Lock()
+	err = writeSSEData(sw.w, "snapshot", "", buf)
+	if err == nil {
+		flush(sw.w)
+	}
+	sw.mu.Unlock()
+	return err
+}
+
+func (sw *pairingSSEWriter) emitSnap() (terminal bool, err error) {
+	payload, term := sw.cfg.readSnap()
+	return term, sw.writeSnap(payload)
+}
+
+func (sw *pairingSSEWriter) writeClosed(reason string) error {
+	if reason != api.SubscribeClosedSessionEnded {
+		// Flush a final keySent:true snapshot so holder clients always warn
+		// when shutdown or logout arrives right after the seed left.
+		if payload, _ := sw.cfg.readSnap(); payload != nil {
+			if ds, ok := payload.(api.DevicePairSnapshot); ok && ds.KeySent {
+				_ = sw.writeSnap(ds)
+			}
+		}
+	}
+	sw.mu.Lock()
+	_ = writeSSEEvent(sw.w, "closed", "", api.SubscribeClosed{Reason: reason})
+	flush(sw.w)
+	sw.mu.Unlock()
+	return nil
+}
+
+func (sw *pairingSSEWriter) runKeepalive(ctx context.Context) {
+	t := time.NewTicker(keepaliveInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			sw.mu.Lock()
+			if sw.done {
+				sw.mu.Unlock()
+				return
+			}
+			_, err := sw.w.Write([]byte(": keepalive\n\n"))
+			if err == nil {
+				flush(sw.w)
+			}
+			sw.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}
 }
 
 func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
@@ -463,108 +542,34 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 	waitCtx, cancelWait := mergeCtx(c.Request().Context(), cfg.sessionCtx)
 	defer cancelWait()
 
-	var (
-		writeMu  sync.Mutex
-		done     bool
-		lastData []byte
-	)
-	defer func() {
-		writeMu.Lock()
-		done = true
-		writeMu.Unlock()
-	}()
-
-	writeSnap := func(payload any) error {
-		buf, err := json.Marshal(payload)
-		if err != nil {
-			return err
-		}
-		if bytes.Equal(buf, lastData) {
-			return nil
-		}
-		lastData = buf
-		writeMu.Lock()
-		err = writeSSEData(w, "snapshot", "", buf)
-		if err == nil {
-			flush(w)
-		}
-		writeMu.Unlock()
-		return err
-	}
-
-	emitSnap := func() (terminal bool, err error) {
-		payload, term := cfg.readSnap()
-		return term, writeSnap(payload)
-	}
-
-	writeClosed := func(reason string) error {
-		if reason != api.SubscribeClosedSessionEnded {
-			// Flush a final keySent:true snapshot so holder clients always warn
-			// when shutdown or logout arrives right after the seed left.
-			if payload, _ := cfg.readSnap(); payload != nil {
-				if ds, ok := payload.(api.DevicePairSnapshot); ok && ds.KeySent {
-					_ = writeSnap(ds)
-				}
-			}
-		}
-		writeMu.Lock()
-		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
-		flush(w)
-		writeMu.Unlock()
-		return nil
-	}
+	sw := &pairingSSEWriter{w: w, cfg: cfg}
+	defer sw.finish()
 
 	if reason := cfg.closeReason(); reason != "" {
-		return writeClosed(reason)
+		return sw.writeClosed(reason)
 	}
-
-	if terminal, err := emitSnap(); err != nil {
+	if terminal, err := sw.emitSnap(); err != nil {
 		return nil
 	} else if terminal {
-		return writeClosed(api.SubscribeClosedSessionEnded)
+		return sw.writeClosed(api.SubscribeClosedSessionEnded)
 	}
 
-	go func() {
-		t := time.NewTicker(keepaliveInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-waitCtx.Done():
-				return
-			case <-t.C:
-				writeMu.Lock()
-				if done {
-					writeMu.Unlock()
-					return
-				}
-				_, err := w.Write([]byte(": keepalive\n\n"))
-				if err == nil {
-					flush(w)
-				}
-				writeMu.Unlock()
-				if err != nil {
-					return
-				}
-			}
-		}
-	}()
+	go sw.runKeepalive(waitCtx)
 
 	for {
 		select {
 		case <-cfg.notifyCh:
 			if reason := cfg.closeReason(); reason != "" {
-				return writeClosed(reason)
+				return sw.writeClosed(reason)
 			}
-			terminal, err := emitSnap()
-			if err != nil {
+			if terminal, err := sw.emitSnap(); err != nil {
 				return nil
-			}
-			if terminal {
-				return writeClosed(api.SubscribeClosedSessionEnded)
+			} else if terminal {
+				return sw.writeClosed(api.SubscribeClosedSessionEnded)
 			}
 		case <-waitCtx.Done():
 			if reason := cfg.closeReason(); reason != "" {
-				return writeClosed(reason)
+				return sw.writeClosed(reason)
 			}
 			return nil
 		}

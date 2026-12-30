@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,14 +18,14 @@ import (
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync-sdk/pairing"
 	"github.com/anyproto/any-sync/app/logger"
+	"github.com/anyproto/any-sync/util/crypto"
+	"github.com/anyproto/any/internal/api"
+	"github.com/anyproto/any/internal/client"
+	"github.com/anyproto/any/internal/config"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tmc/go-iroh/relayserver"
-
-	"github.com/anyproto/any/internal/api"
-	"github.com/anyproto/any/internal/client"
-	"github.com/anyproto/any/internal/config"
 )
 
 func newPairTestDeps(t *testing.T, relayURL string, managed bool) *deps {
@@ -496,10 +496,12 @@ func TestPair_ErrorsCooldownAndLogoutInvalidation(t *testing.T) {
 	assert.Equal(t, "pair.bad_payload", srvErr.API.Code)
 	require.NoError(t, clHolder.DevicePairCancel(ctx, hDisp.PairingId))
 
-	// 3-strike holder wrong-code cooldown -> 429 pair.cooldown with Retry-After header.
+	// 3-strike holder wrong-code cooldown -> 429 pair.cooldown on start (confirm on ended session stays 409).
+	var lastFailedID string
 	for range pairCooldownStrikes {
 		hs, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
 		require.NoError(t, err)
+		lastFailedID = hs.PairingId
 		js, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hs.Payload})
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -535,6 +537,11 @@ func TestPair_ErrorsCooldownAndLogoutInvalidation(t *testing.T) {
 	retryAfter, err := strconv.Atoi(rec.Header().Get(echo.HeaderRetryAfter))
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, retryAfter, 1)
+
+	confirmRec := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair/"+lastFailedID+"/confirm", "", "",
+		map[string]string{api.ControlTokenHeader: dHolder.controlToken})
+	assert.Equal(t, http.StatusConflict, confirmRec.Code, confirmRec.Body.String())
+	assert.Equal(t, "pair.invalid_state", errCode(t, confirmRec.Body.Bytes()))
 
 	// Advance manager clock past cooldown, start a holder session, tear down engine,
 	// re-boot, and verify old holder session returns 404 pair.not_found.
@@ -1402,94 +1409,6 @@ func TestPair_HolderSSEShutdownEmitsServerShutdownWithoutRejected(t *testing.T) 
 	}
 }
 
-func TestPair_CooldownBlocksHolderConfirmAndStart(t *testing.T) {
-	relaySrv := httptest.NewServer(relayserver.New())
-	defer relaySrv.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	var nowMu sync.Mutex
-	curNow := time.Now()
-	clock := func() time.Time {
-		nowMu.Lock()
-		defer nowMu.Unlock()
-		return curNow
-	}
-
-	dHolder := newPairTestDeps(t, relaySrv.URL, true)
-	dHolder.pairingMgr().now = clock
-	bootTestAccount(t, dHolder)
-	srvH, clHolder := startPairHTTPServer(t, dHolder)
-
-	dJoiner := newPairTestDeps(t, relaySrv.URL, true)
-	_, clJoiner := startPairHTTPServer(t, dJoiner)
-
-	// Start a holder session and advance to awaiting_approval.
-	hStart, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
-	require.NoError(t, err)
-	jStart, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart.Payload})
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		snap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
-		return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
-	}, 5*time.Second, 15*time.Millisecond)
-
-	// Trigger wrong-code cooldown while session is awaiting_approval.
-	pm := dHolder.pairingMgr()
-	for range 3 {
-		pm.recordWrongCode()
-	}
-
-	// Confirm on unknown or non-awaiting-approval session returns 404/409 even during cooldown.
-	eHolder := buildEcho(dHolder)
-	hdrs := map[string]string{api.ControlTokenHeader: dHolder.controlToken}
-	recUnknown := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair/unknown/confirm", "", "", hdrs)
-	assert.Equal(t, http.StatusNotFound, recUnknown.Code)
-	assert.Equal(t, "pair.not_found", errCode(t, recUnknown.Body.Bytes()))
-
-	// Both confirm (on awaiting_approval) and start return 429 pair.cooldown with Retry-After.
-	for _, tc := range []struct {
-		path string
-		body string
-	}{
-		{"/v1/devices/pair/" + hStart.PairingId + "/confirm", ""},
-		{"/v1/devices/pair", `{"mode":"display"}`},
-	} {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srvH.URL+tc.path, strings.NewReader(tc.body))
-		require.NoError(t, err)
-		req.Header.Set("X-Any-Control-Token", dHolder.controlToken)
-		if tc.body != "" {
-			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		}
-		resp, err := srvH.Client().Do(req)
-		require.NoError(t, err)
-		raw, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "%s: %s", tc.path, raw)
-		assert.NotEmpty(t, resp.Header.Get(echo.HeaderRetryAfter), tc.path)
-		assert.Equal(t, "pair.cooldown", errCode(t, raw), tc.path)
-	}
-
-	// Advancing past the 60s cooldown unblocks confirm on the waiting session.
-	nowMu.Lock()
-	curNow = curNow.Add(61 * time.Second)
-	nowMu.Unlock()
-
-	cResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
-	require.NoError(t, err)
-	assert.Len(t, cResp.Code, 6)
-
-	// Confirm on a session already past awaiting_approval returns 409 pair.invalid_state even under cooldown.
-	for range 3 {
-		pm.recordWrongCode()
-	}
-	recWrongState := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair/"+hStart.PairingId+"/confirm", "", "", hdrs)
-	assert.Equal(t, http.StatusConflict, recWrongState.Code)
-	assert.Equal(t, "pair.invalid_state", errCode(t, recWrongState.Body.Bytes()))
-	_ = clJoiner.AuthPairCancel(ctx, jStart.PairingId)
-}
-
 func TestPair_FilteredOnlyRelaysReturnSpecificDisabledMessage(t *testing.T) {
 	dH := newPairTestDeps(t, "", false)
 	bootTestAccount(t, dH)
@@ -1520,8 +1439,55 @@ func TestPair_FilteredOnlyRelaysReturnSpecificDisabledMessage(t *testing.T) {
 		rec := doJSONWithHost(t, e, http.MethodPost, tc.path, "", `{"mode":"display"}`, hdrs)
 		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 		assert.Equal(t, "pair.disabled", errCode(t, rec.Body.Bytes()))
-		assert.Contains(t, rec.Body.String(), "credentials, query, or fragment")
+		assert.Contains(t, rec.Body.String(), "compatible with pairing")
 		assert.NotContains(t, rec.Body.String(), "S3cr3tPW")
+	}
+}
+
+func TestPair_MixedRelaysFilterBeforeSDKInBothRoles(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	mixed := []string{"http://user:S3cr3tPW@127.0.0.1:1", relaySrv.URL, "http://127.0.0.1:1?token=S3cr3tPW"}
+	for _, holderDisplays := range []bool{true, false} {
+		name := "joiner_displays"
+		if holderDisplays {
+			name = "holder_displays"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+
+			dH := newPairTestDeps(t, relaySrv.URL, true)
+			dH.cfg.P2P.Global.RelayUrls = append([]string(nil), mixed...)
+			bootTestAccount(t, dH)
+			_, clH := startPairHTTPServer(t, dH)
+
+			dJ := newPairTestDeps(t, relaySrv.URL, true)
+			dJ.cfg.P2P.Global.RelayUrls = append([]string(nil), mixed...)
+			_, clJ := startPairHTTPServer(t, dJ)
+
+			var hID, jID string
+			if holderDisplays {
+				hs, err := clH.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+				require.NoError(t, err)
+				js, err := clJ.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hs.Payload})
+				require.NoError(t, err)
+				hID, jID = hs.PairingId, js.PairingId
+			} else {
+				js, err := clJ.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display"})
+				require.NoError(t, err)
+				hs, err := clH.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "scan", Payload: js.Payload})
+				require.NoError(t, err)
+				hID, jID = hs.PairingId, js.PairingId
+			}
+			require.Eventually(t, func() bool {
+				s, err := clH.DevicePairGet(ctx, hID)
+				return err == nil && s.State == string(pairing.HolderStateAwaitingApproval)
+			}, 5*time.Second, 20*time.Millisecond)
+			require.NoError(t, clH.DevicePairCancel(ctx, hID))
+			require.NoError(t, clJ.AuthPairCancel(ctx, jID))
+		})
 	}
 }
 
@@ -1567,15 +1533,38 @@ func TestPair_HolderKeySentFlushedBeforeShutdownClosedFrame(t *testing.T) {
 	require.Greater(t, closedIdx, keySentIdx, "expected closed after keySent:true snapshot: %q", body)
 }
 
-func TestPair_EngineSignKeyGuardsRawAndClearHolderWaitsSynchronously(t *testing.T) {
-	relaySrv := httptest.NewServer(relayserver.New())
-	defer relaySrv.Close()
+type cancellingSignKey struct {
+	crypto.PrivKey
+	cancel func()
+	buf    []byte
+}
 
-	dH := newPairTestDeps(t, relaySrv.URL, true)
+func (k *cancellingSignKey) Raw() ([]byte, error) {
+	raw, err := k.PrivKey.Raw()
+	if err != nil {
+		return nil, err
+	}
+	k.buf = raw
+	k.cancel()
+	return raw, nil
+}
+
+func (k *cancellingSignKey) Sign(data []byte) ([]byte, error) {
+	sig, err := k.PrivKey.Sign(data)
+	if err != nil {
+		return nil, err
+	}
+	k.buf = sig
+	k.cancel()
+	return sig, nil
+}
+
+func TestPair_EngineSignKeyGuardsContextBeforeAndAfterRead(t *testing.T) {
+	dH := newPairTestDeps(t, "", true)
 	bootTestAccount(t, dH)
 	eng := dH.eng
 
-	// engineSignKey refuses both Sign and Raw once engine context is cancelled.
+	// Pre-read check refuses both Sign and Raw once engine context is cancelled.
 	cancelCtx, cancelEng := context.WithCancel(context.Background())
 	guarded := engineSignKey{PrivKey: eng.signKey, ctx: cancelCtx}
 	rawOK, err := guarded.Raw()
@@ -1587,7 +1576,30 @@ func TestPair_EngineSignKeyGuardsRawAndClearHolderWaitsSynchronously(t *testing.
 	_, err = guarded.Sign([]byte("test"))
 	require.ErrorIs(t, err, context.Canceled)
 
-	// clearPairingForEngine waits until the holder SDK session is terminal before returning.
+	// Post-read check rejects and zeros material if context cancels mid-call.
+	ctxRaw, cancelRaw := context.WithCancel(context.Background())
+	midRaw := &cancellingSignKey{PrivKey: eng.signKey, cancel: cancelRaw}
+	gotRaw, err := (engineSignKey{PrivKey: midRaw, ctx: ctxRaw}).Raw()
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, gotRaw)
+	assert.True(t, isAllZero(midRaw.buf), "post-read cancellation must zero raw key buffer")
+
+	ctxSign, cancelSign := context.WithCancel(context.Background())
+	midSign := &cancellingSignKey{PrivKey: eng.signKey, cancel: cancelSign}
+	gotSig, err := (engineSignKey{PrivKey: midSign, ctx: ctxSign}).Sign([]byte("payload"))
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, gotSig)
+	assert.True(t, isAllZero(midSign.buf), "post-read cancellation must zero signature buffer")
+}
+
+func TestPair_ClearHolderEngineTerminatesAndFreesDrainingHolder(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	dH := newPairTestDeps(t, relaySrv.URL, true)
+	bootTestAccount(t, dH)
+	eng := dH.eng
+
 	h, err := dH.pairingMgr().startHolder(context.Background(), eng, api.DevicePairStartRequest{Mode: "display"})
 	require.NoError(t, err)
 	sess := h.sess.Load()
@@ -1595,30 +1607,99 @@ func TestPair_EngineSignKeyGuardsRawAndClearHolderWaitsSynchronously(t *testing.
 	eng.cancel()
 	dH.clearPairingForEngine(eng)
 	assert.True(t, sess.Snapshot().State.Terminal(), "holder SDK session must be terminal when clearPairingForEngine returns")
+	_, err = dH.pairingMgr().getHolder(eng, h.id)
+	assert.ErrorIs(t, err, errPairNotFound)
+	require.Eventually(t, func() bool {
+		pm := dH.pairingMgr()
+		pm.mu.Lock()
+		defer pm.mu.Unlock()
+		return len(pm.drainingHolders) == 0
+	}, 5*time.Second, 15*time.Millisecond, "drainingHolders must drop finished entries so closed engines are freed")
 }
 
-func TestPair_PublishCommittedBlocksLateDeleteAndStopCancelsCompletedSDKSession(t *testing.T) {
+func TestPair_LateDeleteDuringStandalonePublishPreservesBoot(t *testing.T) {
 	relaySrv := httptest.NewServer(relayserver.New())
 	defer relaySrv.Close()
 
-	// 1. publishCommitted prevents a DELETE arriving during publishEngine from marking pair.rejected.
-	e := newJoinerEntry("p-commit", pairing.ModeDisplay, "", time.Now)
-	e.mu.Lock()
-	e.bootInFlight = true
-	e.publishCommitted = true
-	e.mu.Unlock()
-	e.cancel()
-	snap := e.snapshot(false)
-	assert.Equal(t, string(pairing.JoinerStateGranted), snap.State, "cancel must not flip publishCommitted entry to failed")
-	assert.Nil(t, snap.Error)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-	// 2. stopPairing cancels the underlying SDK session even after completedFallback is recorded.
+	dH := newPairTestDeps(t, relaySrv.URL, true)
+	accountID := bootTestAccount(t, dH)
+	_, clH := startPairHTTPServer(t, dH)
+
+	dJ := newPairTestDeps(t, relaySrv.URL, false)
+	_, clJ := startPairHTTPServer(t, dJ)
+
+	// Pre-mark login complete so publishEngine enters openEngine and acquires dJ.openMu.
+	acctDir := config.AccountDir(dJ.root, accountID)
+	require.NoError(t, os.MkdirAll(acctDir, 0o700))
+	require.NoError(t, writeLoginState(acctDir, loginStateComplete))
+
+	jStart, err := clJ.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display", DeviceName: "CommitProbe"})
+	require.NoError(t, err)
+	hStart, err := clH.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "scan", Payload: jStart.Payload})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		s, err := clH.DevicePairGet(ctx, hStart.PairingId)
+		return err == nil && s.State == string(pairing.HolderStateAwaitingApproval)
+	}, 5*time.Second, 15*time.Millisecond)
+	conf, err := clH.DevicePairConfirm(ctx, hStart.PairingId)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		s, err := clJ.AuthPairGet(ctx, jStart.PairingId)
+		return err == nil && s.State == string(pairing.JoinerStateAwaitingCode)
+	}, 5*time.Second, 15*time.Millisecond)
+	require.NoError(t, clJ.AuthPairSubmitCode(ctx, jStart.PairingId, conf.Code))
+	require.Eventually(t, func() bool {
+		s, err := clJ.AuthPairGet(ctx, jStart.PairingId)
+		return err == nil && s.State == string(pairing.JoinerStateOffered)
+	}, 5*time.Second, 15*time.Millisecond)
+
+	// Hold dJ.openMu across ConfirmOffer -> publishEngine so DELETE arrives after
+	// prePublish committed and before postPublish marks completed.
+	dJ.openMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			dJ.openMu.Unlock()
+		}
+	}()
+	require.NoError(t, clJ.AuthPairConfirm(ctx, jStart.PairingId))
+	require.Eventually(t, func() bool {
+		return recordedLoginDeviceName(acctDir) == "CommitProbe"
+	}, 10*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, clJ.AuthPairCancel(ctx, jStart.PairingId))
+	dJ.openMu.Unlock()
+	locked = false
+
+	require.Eventually(t, func() bool {
+		s, err := clJ.AuthPairGet(ctx, jStart.PairingId)
+		return err == nil && (s.State == "completed" || s.State == "failed")
+	}, 10*time.Second, 15*time.Millisecond)
+	snap, err := clJ.AuthPairGet(ctx, jStart.PairingId)
+	require.NoError(t, err)
+	assert.Equal(t, string(pairing.JoinerStateCompleted), snap.State, "late DELETE after publish commit must not mark failed")
+	assert.Nil(t, snap.Error)
+	st, err := clJ.AuthStatus(ctx)
+	require.NoError(t, err)
+	assert.True(t, st.Authorized)
+	assert.Equal(t, accountID, st.AccountId)
+}
+
+func TestPair_StopCancelsCompletedFallbackSDKSession(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	dH := newPairTestDeps(t, relaySrv.URL, true)
 	bootTestAccount(t, dH)
 	_, clH := startPairHTTPServer(t, dH)
 	dJ := newPairTestDeps(t, relaySrv.URL, true)
+	est := time.FixedZone("EST", -5*3600)
+	dJ.pairingMgr().now = func() time.Time { return time.Now().In(est) }
 	_, clJ := startPairHTTPServer(t, dJ)
 
 	res := driveToManagedClaim(t, ctx, managedClaimSetup{
@@ -1629,6 +1710,7 @@ func TestPair_PublishCommittedBlocksLateDeleteAndStopCancelsCompletedSDKSession(
 	})
 	je, err := dJ.pairingMgr().getJoiner(res.jID)
 	require.NoError(t, err)
+	assert.Equal(t, time.UTC, je.snapshot(false).ExpiresAt.Location(), "claimed joiner expiresAt must be UTC")
 	require.True(t, je.completeClaimedBoot(res.claimed.AccountId, "12D3KooWTest"))
 
 	dJ.beginShutdown()

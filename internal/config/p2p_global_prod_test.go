@@ -366,11 +366,11 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 		} {
 			dir := t.TempDir()
 			cfgPath := filepath.Join(dir, "config.yml")
-			body := "p2p:\n  global:\n    enabled: false\n    relayUrls: [" + `"` + tc.raw + `"` + "]\n"
+			body := "p2p:\n  global:\n    enabled: false\n    relayUrls: [\"https://ok.example\", " + `"` + tc.raw + `"` + "]\n"
 			require.NoError(t, os.WriteFile(cfgPath, []byte(body), 0o600))
 			_, err := Load(Flags{DataDir: dir, ConfigPath: cfgPath})
 			require.Error(t, err, tc.raw)
-			assert.Contains(t, err.Error(), "p2p.global.relayUrls[0]", tc.raw)
+			assert.Contains(t, err.Error(), "p2p.global.relayUrls[1]", tc.raw)
 			assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
 			assert.NotContains(t, err.Error(), secret, tc.raw)
 		}
@@ -387,10 +387,10 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 			cfg := Defaults()
 			cfg.Network = Network{NodeconfPath: "staging.yml"}
 			cfg.P2P.Global.RelayUrls = []string{"https://relay.example"}
-			cfg.P2P.Global.PkarrRelayUrls = []string{tc.raw}
+			cfg.P2P.Global.PkarrRelayUrls = []string{"https://ok-pkarr.example", tc.raw}
 			err := validateGlobalP2P(&cfg)
 			require.Error(t, err, tc.raw)
-			assert.Contains(t, err.Error(), "p2p.global.pkarrRelayUrls[0]", tc.raw)
+			assert.Contains(t, err.Error(), "p2p.global.pkarrRelayUrls[1]", tc.raw)
 			assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
 			assert.NotContains(t, err.Error(), secret, tc.raw)
 		}
