@@ -146,3 +146,47 @@ func TestRenderTerminal_RelayLengthsUseAlphanumericModeAndFinders(t *testing.T) 
 	_, err = RenderTerminal(strings.Repeat("A", 5000))
 	require.Error(t, err)
 }
+
+func TestRenderTerminalForTheme_AndDetectLightTerminal(t *testing.T) {
+	assert.True(t, DetectLightTerminal("0;15"))
+	assert.True(t, DetectLightTerminal("0;default;15"))
+	assert.True(t, DetectLightTerminal("0;7"))
+	assert.False(t, DetectLightTerminal("15;0"))
+	assert.False(t, DetectLightTerminal("7;0"))
+	assert.False(t, DetectLightTerminal(""))
+	assert.False(t, DetectLightTerminal("invalid"))
+
+	token := "ANYPAIR1" + strings.Repeat("ABCDEFGH23456789", 8)
+	darkArt, err := RenderTerminalForTheme(token, false)
+	require.NoError(t, err)
+	lightArt, err := RenderTerminalForTheme(token, true)
+	require.NoError(t, err)
+	assert.NotEqual(t, darkArt, lightArt)
+
+	// On a light terminal, foreground ink paints dark modules and spaces leave
+	// the light background; every cell is the exact complement of dark mode.
+	want, err := rscqr.Encode(strings.ToUpper(token), rscqr.L)
+	require.NoError(t, err)
+	total := want.Size + 2*quietZoneModules
+	lines := strings.Split(strings.TrimSuffix(lightArt, "\n"), "\n")
+	require.Equal(t, (total+1)/2, len(lines))
+	for rowIdx, line := range lines {
+		runes := []rune(line)
+		require.Len(t, runes, total)
+		yTop, yBot := rowIdx*2, rowIdx*2+1
+		for x, r := range runes {
+			topDark := r == '█' || r == '▀'
+			botDark := r == '█' || r == '▄'
+			mx, myTop := x-quietZoneModules, yTop-quietZoneModules
+			wantTop := mx >= 0 && myTop >= 0 && mx < want.Size && myTop < want.Size && want.Black(mx, myTop)
+			assert.Equal(t, wantTop, topDark, "(%d,%d)", x, yTop)
+			if yBot < total {
+				myBot := yBot - quietZoneModules
+				wantBot := mx >= 0 && myBot >= 0 && mx < want.Size && myBot < want.Size && want.Black(mx, myBot)
+				assert.Equal(t, wantBot, botDark, "(%d,%d)", x, yBot)
+			} else {
+				assert.False(t, botDark, "padding row below light-theme QR must be background")
+			}
+		}
+	}
+}

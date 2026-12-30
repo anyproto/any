@@ -2,11 +2,8 @@ package cli
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -77,7 +74,11 @@ func discoverAddr() string {
 // uploads, downloads).
 func newClient(timeout time.Duration) *client.Client {
 	addr := cmp.Or(flags.Addr, api.DefaultListenAddr)
-	return client.New(addr, timeout).WithControlToken(controlToken()).WithToken(bearerToken(addr))
+	cl := client.New(addr, timeout)
+	if timeout <= 0 {
+		cl.WithoutTimeout()
+	}
+	return cl.WithControlToken(controlToken()).WithToken(bearerToken(addr))
 }
 
 // bearerToken resolves the token for the server at addr: the flag, the
@@ -192,10 +193,8 @@ then every 'any <cmd>' that works on its data makes HTTP calls to it.
 
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	root := newRootCmd()
-	err := root.ExecuteContext(ctx)
+	err := root.Execute()
 	if err == nil {
 		return 0
 	}

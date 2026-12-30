@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
 	"time"
@@ -24,9 +26,10 @@ import (
 )
 
 const (
-	pairCancelTimeout  = 3 * time.Second
-	maxPairDisplayID   = 128
-	pairSSEBufferDepth = 16
+	pairCancelTimeout    = 3 * time.Second
+	pairStartCancelGrace = 150 * time.Millisecond
+	maxPairDisplayID     = 128
+	pairSSEBufferDepth   = 16
 )
 
 type authPairOpts struct {
@@ -35,13 +38,15 @@ type authPairOpts struct {
 	replace    bool
 	yes        bool
 	noQR       bool
+	invertQR   bool
 }
 
 type devicePairOpts struct {
-	display bool
-	scan    bool
-	yes     bool
-	noQR    bool
+	display  bool
+	scan     bool
+	yes      bool
+	noQR     bool
+	invertQR bool
 }
 
 // authPairCLIOutput extends AuthPairSnapshot with AccountKey when the CLI
@@ -161,6 +166,516 @@ type promptOutcome[T any] struct {
 	fromSSE bool
 }
 
+type pairStreamPrompt[T any] struct {
+	ctx        context.Context
+	outErr     *pairStderr
+	lr         *lineReader
+	ch         <-chan pairSSEItem[T]
+	isTerminal func(T) bool
+	onSnap     func(T)
+}
+
+func (p *pairStreamPrompt[T]) readLine(prompt string, skipEmpty bool) promptOutcome[T] {
+	p.outErr.print(prompt)
+	for {
+		select {
+		case <-p.ctx.Done():
+			p.outErr.println("")
+			return promptOutcome[T]{err: p.ctx.Err()}
+		case item := <-p.ch:
+			if item.done || (item.hasSnap && p.isTerminal(item.snap)) {
+				p.outErr.println("")
+				return promptOutcome[T]{sseItem: item, fromSSE: true}
+			}
+			if item.hasSnap {
+				p.onSnap(item.snap)
+			}
+		case res := <-p.lr.next():
+			if res.err != nil {
+				p.outErr.println("")
+				return promptOutcome[T]{err: res.err}
+			}
+			if skipEmpty && res.line == "" {
+				continue
+			}
+			return promptOutcome[T]{line: res.line}
+		}
+	}
+}
+
+type authPairRunner struct {
+	parentCtx      context.Context
+	ctx            context.Context
+	opts           authPairOpts
+	stdout         io.Writer
+	outErr         *pairStderr
+	lr             *lineReader
+	cl             *client.Client
+	streamCl       *client.Client
+	ch             <-chan pairSSEItem[api.AuthPairSnapshot]
+	stopStream     context.CancelFunc
+	pairingID      string
+	mode           string
+	managed        bool
+	connectedShown bool
+	codeSubmitted  bool
+	offerConfirmed bool
+	grantHandled   bool
+	claimedAccount string
+	claimedKey     string
+	lastSnap       api.AuthPairSnapshot
+	haveSnap       bool
+	outputPrinted  bool
+}
+
+func (r *authPairRunner) run() (err error) {
+	defer func() {
+		r.emitClaimedKeyIfUnprinted()
+		err = normalizePairExitErr(r.parentCtx, r.ctx, err)
+	}()
+
+	authStatus, err := r.cl.AuthStatus(r.ctx)
+	if err != nil {
+		return err
+	}
+	r.managed = authStatus.Mode == config.ModeManaged
+	if r.managed && (authStatus.Authorized || authStatus.Login != nil) && !r.opts.replace {
+		return errors.New("server already runs an account; pass --replace to switch")
+	}
+
+	req := api.AuthPairStartRequest{
+		Mode:       "display",
+		DeviceName: r.opts.deviceName,
+	}
+	if r.opts.scan {
+		req.Mode = "scan"
+		tok, err := promptInitialLine(r.ctx, r.outErr, r.lr, "Paste pairing token: ")
+		if err != nil {
+			return fmt.Errorf("read pairing token: %w", err)
+		}
+		if tok == "" {
+			return errors.New("pairing token is empty")
+		}
+		req.Payload = tok
+	}
+	r.mode = req.Mode
+
+	postCtx, stopPost := pairStartContext(r.ctx)
+	start, err := r.cl.AuthPairStart(postCtx, req)
+	stopPost()
+	if err != nil {
+		return err
+	}
+	r.pairingID = start.PairingId
+	if r.ctx.Err() != nil {
+		r.cancelSession()
+		return r.ctx.Err()
+	}
+
+	if start.Payload != "" {
+		if err := printPairToken(r.outErr, start.Payload, r.opts.noQR, r.opts.invertQR); err != nil {
+			r.cancelSession()
+			return err
+		}
+		r.outErr.printStatus("Waiting for the other device to scan...")
+	}
+
+	r.ch, r.stopStream = startPairStream[api.AuthPairSnapshot](r.ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
+		return r.streamCl.StreamAuthPairSubscribe(sctx, r.pairingID, fn)
+	})
+	defer r.stopStream()
+
+	for {
+		if r.ctx.Err() != nil {
+			if r.claimedKey == "" {
+				r.cancelSession()
+			}
+			return r.ctx.Err()
+		}
+		select {
+		case <-r.ctx.Done():
+			if r.claimedKey == "" {
+				r.cancelSession()
+			}
+			return r.ctx.Err()
+		case item := <-r.ch:
+			if item.done {
+				return r.finishItem(item)
+			}
+			done, err := r.handleSnapshot(item)
+			if done || err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (r *authPairRunner) handleSnapshot(item pairSSEItem[api.AuthPairSnapshot]) (done bool, err error) {
+	snap := item.snap
+	r.lastSnap, r.haveSnap = snap, true
+
+	switch snap.State {
+	case "connected":
+		if !r.connectedShown {
+			r.connectedShown = true
+			r.outErr.println("Peer connected — approve this device on the account holder...")
+		}
+	case "awaiting_code":
+		if r.codeSubmitted {
+			return false, nil
+		}
+		return r.promptCode()
+	case "offered":
+		if r.offerConfirmed {
+			return false, nil
+		}
+		r.offerConfirmed = true
+		return r.promptOffer(snap)
+	case "granted":
+		if r.grantHandled {
+			return false, nil
+		}
+		r.grantHandled = true
+		return r.handleGrant()
+	case "completed", "failed":
+		return true, r.finishItem(item)
+	}
+	return false, nil
+}
+
+func (r *authPairRunner) promptCode() (done bool, err error) {
+	p := pairStreamPrompt[api.AuthPairSnapshot]{
+		ctx:        r.ctx,
+		outErr:     r.outErr,
+		lr:         r.lr,
+		ch:         r.ch,
+		isTerminal: isJoinerTerminal,
+		onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
+	}
+	for {
+		out := p.readLine("Enter 6-digit verification code: ", false)
+		if out.fromSSE {
+			return true, r.finishItem(out.sseItem)
+		}
+		if out.err != nil {
+			r.cancelSession()
+			return true, fmt.Errorf("read verification code: %w", out.err)
+		}
+		if err := pairing.ValidateCode(out.line); err != nil {
+			r.outErr.println("Code must be 6 digits.")
+			continue
+		}
+		if err := r.cl.AuthPairSubmitCode(r.ctx, r.pairingID, out.line); err != nil {
+			var srvErr *client.ServerError
+			if errors.As(err, &srvErr) && srvErr.API.Code == "pair.bad_code" {
+				r.outErr.println("Code must be 6 digits.")
+				continue
+			}
+			r.cancelSession()
+			return true, err
+		}
+		r.codeSubmitted = true
+		return false, nil
+	}
+}
+
+func (r *authPairRunner) promptOffer(snap api.AuthPairSnapshot) (done bool, err error) {
+	if snap.Offer != nil {
+		o := sanitizePairOffer(*snap.Offer)
+		r.outErr.printf("Account offer: account=%q name=%q network=%q\n", o.AccountId, o.AccountName, o.NetworkId)
+	}
+	if !r.opts.yes {
+		p := pairStreamPrompt[api.AuthPairSnapshot]{
+			ctx:        r.ctx,
+			outErr:     r.outErr,
+			lr:         r.lr,
+			ch:         r.ch,
+			isTerminal: isJoinerTerminal,
+			onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
+		}
+		out := p.readLine("Accept this account? [y/N]: ", true)
+		if out.fromSSE {
+			return true, r.finishItem(out.sseItem)
+		}
+		if out.err != nil {
+			r.cancelSession()
+			return true, fmt.Errorf("read confirmation: %w", out.err)
+		}
+		if !isYesAnswer(out.line) {
+			r.cancelSession()
+			return true, errors.New("pairing rejected by user")
+		}
+	}
+	if err := r.cl.AuthPairConfirm(r.ctx, r.pairingID); err != nil {
+		r.cancelSession()
+		return true, err
+	}
+	return false, nil
+}
+
+func (r *authPairRunner) handleGrant() (done bool, err error) {
+	if !r.managed {
+		r.outErr.println("Account key received — booting account...")
+		return false, nil
+	}
+	claimed, err := r.cl.AuthPairClaim(r.ctx, r.pairingID)
+	if err != nil {
+		r.cancelSession()
+		return true, err
+	}
+	r.claimedAccount = claimed.AccountId
+	r.claimedKey = claimed.AccountKey
+	if _, err := r.streamCl.Authorize(r.ctx, api.AuthRequest{
+		AccountKey: claimed.AccountKey,
+		Replace:    r.opts.replace,
+	}); err != nil {
+		var srvErr *client.ServerError
+		if errors.As(err, &srvErr) {
+			r.cancelSession()
+		}
+		return true, err
+	}
+	return false, nil
+}
+
+func (r *authPairRunner) finishItem(item pairSSEItem[api.AuthPairSnapshot]) error {
+	if item.hasSnap {
+		r.lastSnap, r.haveSnap = item.snap, true
+	}
+	if r.haveSnap && r.lastSnap.State == "completed" {
+		r.stopStream()
+		r.outputPrinted = true
+		return writeIndentedJSON(r.stdout, authPairCLIOutput{
+			AuthPairSnapshot: sanitizeAuthPairSnapshot(r.lastSnap),
+			AccountKey:       r.claimedKey,
+		})
+	}
+	if r.haveSnap && r.lastSnap.State == "failed" {
+		r.stopStream()
+		return pairSnapshotFailure(r.lastSnap.Error)
+	}
+	cancelFn := r.cancelSession
+	if r.claimedKey != "" {
+		cancelFn = func() {}
+	}
+	return handleStreamDone(r.ctx, item.err, item.closedReason, cancelFn)
+}
+
+func (r *authPairRunner) cancelSession() {
+	if r.pairingID == "" {
+		return
+	}
+	cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
+	defer cancel()
+	warnCancelFailure(r.outErr, r.cl.AuthPairCancel(cctx, r.pairingID))
+}
+
+func (r *authPairRunner) emitClaimedKeyIfUnprinted() {
+	if r.claimedKey == "" || r.outputPrinted {
+		return
+	}
+	snap := r.lastSnap
+	if !r.haveSnap {
+		snap = api.AuthPairSnapshot{
+			PairingId: r.pairingID,
+			Mode:      r.mode,
+			State:     "granted",
+		}
+	}
+	if snap.AccountId == "" {
+		snap.AccountId = r.claimedAccount
+	}
+	r.outputPrinted = true
+	_ = writeIndentedJSON(r.stdout, authPairCLIOutput{
+		AuthPairSnapshot: sanitizeAuthPairSnapshot(snap),
+		AccountKey:       r.claimedKey,
+	})
+}
+
+type devicePairRunner struct {
+	parentCtx    context.Context
+	ctx          context.Context
+	opts         devicePairOpts
+	stdout       io.Writer
+	outErr       *pairStderr
+	lr           *lineReader
+	cl           *client.Client
+	streamCl     *client.Client
+	ch           <-chan pairSSEItem[api.DevicePairSnapshot]
+	stopStream   context.CancelFunc
+	pairingID    string
+	approved     bool
+	acceptShown  bool
+	grantedShown bool
+	sawKeySent   bool
+	completed    bool
+	lastSnap     api.DevicePairSnapshot
+	haveSnap     bool
+}
+
+func (r *devicePairRunner) run() (err error) {
+	defer func() {
+		if r.sawKeySent && !r.completed {
+			warnKeySent(r.outErr)
+		}
+		err = normalizePairExitErr(r.parentCtx, r.ctx, err)
+	}()
+
+	req := api.DevicePairStartRequest{Mode: "scan"}
+	if r.opts.display {
+		req.Mode = "display"
+	} else {
+		tok, err := promptInitialLine(r.ctx, r.outErr, r.lr, "Paste pairing token: ")
+		if err != nil {
+			return fmt.Errorf("read pairing token: %w", err)
+		}
+		if tok == "" {
+			return errors.New("pairing token is empty")
+		}
+		req.Payload = tok
+	}
+
+	postCtx, stopPost := pairStartContext(r.ctx)
+	start, err := r.cl.DevicePairStart(postCtx, req)
+	stopPost()
+	if err != nil {
+		return err
+	}
+	r.pairingID = start.PairingId
+	if r.ctx.Err() != nil {
+		r.cancelSession()
+		return r.ctx.Err()
+	}
+
+	if start.Payload != "" {
+		if err := printPairToken(r.outErr, start.Payload, r.opts.noQR, r.opts.invertQR); err != nil {
+			r.cancelSession()
+			return err
+		}
+		r.outErr.printStatus("Waiting for the joining device to connect...")
+	}
+
+	r.ch, r.stopStream = startPairStream[api.DevicePairSnapshot](r.ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
+		return r.streamCl.StreamDevicePairSubscribe(sctx, r.pairingID, fn)
+	})
+	defer r.stopStream()
+
+	for {
+		if r.ctx.Err() != nil {
+			r.cancelSession()
+			return r.ctx.Err()
+		}
+		select {
+		case <-r.ctx.Done():
+			r.cancelSession()
+			return r.ctx.Err()
+		case item := <-r.ch:
+			if item.done {
+				return r.finishItem(item)
+			}
+			done, err := r.handleSnapshot(item)
+			if done || err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (r *devicePairRunner) noteSnap(snap api.DevicePairSnapshot) {
+	r.lastSnap, r.haveSnap = snap, true
+	if snap.KeySent || snap.State == "granted" {
+		r.sawKeySent = true
+	}
+}
+
+func (r *devicePairRunner) handleSnapshot(item pairSSEItem[api.DevicePairSnapshot]) (done bool, err error) {
+	snap := item.snap
+	r.noteSnap(snap)
+
+	switch snap.State {
+	case "awaiting_approval":
+		if r.approved {
+			return false, nil
+		}
+		r.approved = true
+		return r.promptApproval(snap)
+	case "awaiting_accept":
+		if !r.acceptShown {
+			r.acceptShown = true
+			r.outErr.println("Code verified — waiting for the joining device to accept the account...")
+		}
+	case "granted":
+		if !r.grantedShown {
+			r.grantedShown = true
+			r.outErr.println("Account key sent — waiting for the joining device to finish booting...")
+		}
+	case "completed", "failed":
+		return true, r.finishItem(item)
+	}
+	return false, nil
+}
+
+func (r *devicePairRunner) promptApproval(snap api.DevicePairSnapshot) (done bool, err error) {
+	if snap.Peer != nil {
+		p := sanitizePairPeerInfo(*snap.Peer)
+		r.outErr.printf("Joining device [self-reported]: name=%q os=%q version=%q\n", p.Name, p.OS, p.Version)
+	}
+	if !r.opts.yes {
+		p := pairStreamPrompt[api.DevicePairSnapshot]{
+			ctx:        r.ctx,
+			outErr:     r.outErr,
+			lr:         r.lr,
+			ch:         r.ch,
+			isTerminal: isHolderTerminal,
+			onSnap:     r.noteSnap,
+		}
+		out := p.readLine("Approve this device? [y/N]: ", true)
+		if out.fromSSE {
+			return true, r.finishItem(out.sseItem)
+		}
+		if out.err != nil {
+			r.cancelSession()
+			return true, fmt.Errorf("read approval: %w", out.err)
+		}
+		if !isYesAnswer(out.line) {
+			r.cancelSession()
+			return true, errors.New("pairing rejected by user")
+		}
+	}
+	confirmResp, err := r.cl.DevicePairConfirm(r.ctx, r.pairingID)
+	if err != nil {
+		r.cancelSession()
+		return true, err
+	}
+	r.outErr.printf("Verification code: %s\n", confirmResp.Code)
+	return false, nil
+}
+
+func (r *devicePairRunner) finishItem(item pairSSEItem[api.DevicePairSnapshot]) error {
+	if item.hasSnap {
+		r.noteSnap(item.snap)
+	}
+	if r.haveSnap && r.lastSnap.State == "completed" {
+		r.stopStream()
+		r.completed = true
+		return writeIndentedJSON(r.stdout, sanitizeDevicePairSnapshot(r.lastSnap))
+	}
+	if r.haveSnap && r.lastSnap.State == "failed" {
+		r.stopStream()
+		return pairSnapshotFailure(r.lastSnap.Error)
+	}
+	return handleStreamDone(r.ctx, item.err, item.closedReason, r.cancelSession)
+}
+
+func (r *devicePairRunner) cancelSession() {
+	if r.pairingID == "" {
+		return
+	}
+	cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
+	defer cancel()
+	warnCancelFailure(r.outErr, r.cl.DevicePairCancel(cctx, r.pairingID))
+}
+
 func newAuthPairCmd() *cobra.Command {
 	var opts authPairOpts
 	cmd := &cobra.Command{
@@ -172,6 +687,9 @@ func newAuthPairCmd() *cobra.Command {
 			"Tokens are never accepted as positional arguments.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !cmd.Flags().Changed("invert-qr") {
+				opts.invertQR = qr.DetectLightTerminal(os.Getenv("COLORFGBG"))
+			}
 			return runAuthPair(cmd, opts)
 		},
 	}
@@ -180,6 +698,7 @@ func newAuthPairCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.replace, "replace", false, "on a managed server, pass replace:true to POST /v1/auth after claiming the key")
 	cmd.Flags().BoolVar(&opts.yes, "yes", false, "accept the offered account without prompting")
 	cmd.Flags().BoolVar(&opts.noQR, "no-qr", false, "suppress terminal QR code output in display mode")
+	cmd.Flags().BoolVar(&opts.invertQR, "invert-qr", false, "render QR code for light-background terminals (auto-detected from COLORFGBG)")
 	return cmd
 }
 
@@ -194,6 +713,9 @@ func newDevicesPairCmd() *cobra.Command {
 			"stderr instead. Tokens are never accepted as positional arguments.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !cmd.Flags().Changed("invert-qr") {
+				opts.invertQR = qr.DetectLightTerminal(os.Getenv("COLORFGBG"))
+			}
 			return runDevicePair(cmd, opts)
 		},
 	}
@@ -201,223 +723,31 @@ func newDevicesPairCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.scan, "scan", false, "read the joining device's ANYPAIR1 token from stdin (default)")
 	cmd.Flags().BoolVar(&opts.yes, "yes", false, "approve the connected joining device without prompting")
 	cmd.Flags().BoolVar(&opts.noQR, "no-qr", false, "suppress terminal QR code output in --display mode")
+	cmd.Flags().BoolVar(&opts.invertQR, "invert-qr", false, "render QR code for light-background terminals (auto-detected from COLORFGBG)")
 	return cmd
 }
 
 func runAuthPair(cmd *cobra.Command, opts authPairOpts) error {
-	ctx := cmd.Context()
+	parentCtx := cmd.Context()
+	sigCtx, stopSig := signal.NotifyContext(parentCtx, pairSignals()...)
+	defer stopSig()
+
 	outErr := &pairStderr{w: cmd.ErrOrStderr()}
 	defer outErr.finishLine()
 	lr := newLineReader(cmd.InOrStdin())
 	defer lr.close()
 
-	cl := newClient(flags.Timeout)
-	streamCl := newClient(0)
-
-	authStatus, err := cl.AuthStatus(ctx)
-	if err != nil {
-		return err
+	r := &authPairRunner{
+		parentCtx: parentCtx,
+		ctx:       sigCtx,
+		opts:      opts,
+		stdout:    cmd.OutOrStdout(),
+		outErr:    outErr,
+		lr:        lr,
+		cl:        newClient(flags.Timeout),
+		streamCl:  newClient(0),
 	}
-	managed := authStatus.Mode == config.ModeManaged
-	if managed && (authStatus.Authorized || authStatus.Login != nil) && !opts.replace {
-		return errors.New("server already runs an account; pass --replace to switch")
-	}
-
-	req := api.AuthPairStartRequest{
-		Mode:       "display",
-		DeviceName: opts.deviceName,
-	}
-	if opts.scan {
-		req.Mode = "scan"
-		tok, err := promptInitialLine(ctx, outErr, lr, "Paste pairing token: ")
-		if err != nil {
-			return fmt.Errorf("read pairing token: %w", err)
-		}
-		if tok == "" {
-			return errors.New("pairing token is empty")
-		}
-		req.Payload = tok
-	}
-
-	start, err := cl.AuthPairStart(ctx, req)
-	if err != nil {
-		return err
-	}
-
-	cancelSession := func() {
-		cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
-		defer cancel()
-		_ = cl.AuthPairCancel(cctx, start.PairingId)
-	}
-
-	if start.Payload != "" {
-		if err := printPairToken(outErr, start.Payload, opts.noQR); err != nil {
-			cancelSession()
-			return err
-		}
-		outErr.printStatus("Waiting for the other device to scan...")
-	}
-
-	ch, stopStream := startPairStream[api.AuthPairSnapshot](ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
-		return streamCl.StreamAuthPairSubscribe(sctx, start.PairingId, fn)
-	})
-	defer stopStream()
-
-	var (
-		connectedShown bool
-		codeSubmitted  bool
-		offerConfirmed bool
-		grantHandled   bool
-		claimedKey     string
-		lastSnap       api.AuthPairSnapshot
-		haveSnap       bool
-	)
-
-	finishItem := func(item pairSSEItem[api.AuthPairSnapshot]) error {
-		if item.hasSnap {
-			lastSnap, haveSnap = item.snap, true
-		}
-		if haveSnap && lastSnap.State == "completed" {
-			stopStream()
-			return writeIndentedJSON(cmd.OutOrStdout(), authPairCLIOutput{
-				AuthPairSnapshot: sanitizeAuthPairSnapshot(lastSnap),
-				AccountKey:       claimedKey,
-			})
-		}
-		if haveSnap && lastSnap.State == "failed" {
-			stopStream()
-			return pairSnapshotFailure(lastSnap.Error)
-		}
-		cancelIfSafe := cancelSession
-		if claimedKey != "" {
-			cancelIfSafe = func() {}
-		}
-		return handleStreamDone(ctx, item.err, item.closedReason, cancelIfSafe)
-	}
-
-	for {
-		if ctx.Err() != nil {
-			if claimedKey == "" {
-				cancelSession()
-			}
-			return ctx.Err()
-		}
-		select {
-		case <-ctx.Done():
-			if claimedKey == "" {
-				cancelSession()
-			}
-			return ctx.Err()
-		case item := <-ch:
-			if item.done {
-				return finishItem(item)
-			}
-
-			snap := item.snap
-			lastSnap, haveSnap = snap, true
-
-			switch snap.State {
-			case "connected":
-				if !connectedShown {
-					connectedShown = true
-					outErr.println("Peer connected — approve this device on the account holder...")
-				}
-
-			case "awaiting_code":
-				if codeSubmitted {
-					continue
-				}
-				for {
-					out := promptWhileStreaming(ctx, outErr, lr, ch, isJoinerTerminal, func(s api.AuthPairSnapshot) {
-						lastSnap, haveSnap = s, true
-					}, "Enter 6-digit verification code: ")
-					if out.fromSSE {
-						return finishItem(out.sseItem)
-					}
-					if out.err != nil {
-						cancelSession()
-						return fmt.Errorf("read verification code: %w", out.err)
-					}
-					if err := pairing.ValidateCode(out.line); err != nil {
-						outErr.println("Code must be 6 digits.")
-						continue
-					}
-					if err := cl.AuthPairSubmitCode(ctx, start.PairingId, out.line); err != nil {
-						var srvErr *client.ServerError
-						if errors.As(err, &srvErr) && srvErr.API.Code == "pair.bad_code" {
-							outErr.println("Code must be 6 digits.")
-							continue
-						}
-						cancelSession()
-						return err
-					}
-					codeSubmitted = true
-					break
-				}
-
-			case "offered":
-				if offerConfirmed {
-					continue
-				}
-				offerConfirmed = true
-				if snap.Offer != nil {
-					o := sanitizePairOffer(*snap.Offer)
-					outErr.printf("Account offer: account=%q name=%q network=%q\n", o.AccountId, o.AccountName, o.NetworkId)
-				}
-				if !opts.yes {
-					out := promptWhileStreaming(ctx, outErr, lr, ch, isJoinerTerminal, func(s api.AuthPairSnapshot) {
-						lastSnap, haveSnap = s, true
-					}, "Accept this account? [y/N]: ")
-					if out.fromSSE {
-						return finishItem(out.sseItem)
-					}
-					if out.err != nil {
-						cancelSession()
-						return fmt.Errorf("read confirmation: %w", out.err)
-					}
-					if !isYesAnswer(out.line) {
-						cancelSession()
-						return errors.New("pairing rejected by user")
-					}
-				}
-				if err := cl.AuthPairConfirm(ctx, start.PairingId); err != nil {
-					cancelSession()
-					return err
-				}
-
-			case "granted":
-				if grantHandled {
-					continue
-				}
-				grantHandled = true
-				if managed {
-					claimed, err := cl.AuthPairClaim(ctx, start.PairingId)
-					if err != nil {
-						cancelSession()
-						return err
-					}
-					claimedKey = claimed.AccountKey
-					// Use streamCl (no per-RPC --timeout) so a slow initial boot is not
-					// aborted; ctx still cancels on Ctrl-C.
-					if _, err := streamCl.Authorize(ctx, api.AuthRequest{
-						AccountKey: claimed.AccountKey,
-						Replace:    opts.replace,
-					}); err != nil {
-						var srvErr *client.ServerError
-						if errors.As(err, &srvErr) {
-							cancelSession()
-						}
-						return err
-					}
-				} else {
-					outErr.println("Account key received — booting account...")
-				}
-
-			case "completed", "failed":
-				return finishItem(item)
-			}
-		}
-	}
+	return r.run()
 }
 
 func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
@@ -425,144 +755,63 @@ func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
 		return errors.New("--display and --scan are mutually exclusive")
 	}
 
-	ctx := cmd.Context()
+	parentCtx := cmd.Context()
+	sigCtx, stopSig := signal.NotifyContext(parentCtx, pairSignals()...)
+	defer stopSig()
+
 	outErr := &pairStderr{w: cmd.ErrOrStderr()}
 	defer outErr.finishLine()
 	lr := newLineReader(cmd.InOrStdin())
 	defer lr.close()
 
-	cl := newClient(flags.Timeout)
-	streamCl := newClient(0)
-
-	req := api.DevicePairStartRequest{Mode: "scan"}
-	if opts.display {
-		req.Mode = "display"
-	} else {
-		tok, err := promptInitialLine(ctx, outErr, lr, "Paste pairing token: ")
-		if err != nil {
-			return fmt.Errorf("read pairing token: %w", err)
-		}
-		if tok == "" {
-			return errors.New("pairing token is empty")
-		}
-		req.Payload = tok
+	r := &devicePairRunner{
+		parentCtx: parentCtx,
+		ctx:       sigCtx,
+		opts:      opts,
+		stdout:    cmd.OutOrStdout(),
+		outErr:    outErr,
+		lr:        lr,
+		cl:        newClient(flags.Timeout),
+		streamCl:  newClient(0),
 	}
+	return r.run()
+}
 
-	start, err := cl.DevicePairStart(ctx, req)
-	if err != nil {
-		return err
-	}
-
-	cancelSession := func() {
-		cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
-		defer cancel()
-		_ = cl.DevicePairCancel(cctx, start.PairingId)
-	}
-
-	if start.Payload != "" {
-		if err := printPairToken(outErr, start.Payload, opts.noQR); err != nil {
-			cancelSession()
-			return err
-		}
-		outErr.printStatus("Waiting for the joining device to connect...")
-	}
-
-	ch, stopStream := startPairStream[api.DevicePairSnapshot](ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
-		return streamCl.StreamDevicePairSubscribe(sctx, start.PairingId, fn)
-	})
-	defer stopStream()
-
+func pairStartContext(sigCtx context.Context) (context.Context, func()) {
+	postCtx, postCancel := context.WithCancel(context.Background())
 	var (
-		approved     bool
-		acceptShown  bool
-		grantedShown bool
-		lastSnap     api.DevicePairSnapshot
-		haveSnap     bool
+		mu    sync.Mutex
+		timer *time.Timer
 	)
-
-	finishItem := func(item pairSSEItem[api.DevicePairSnapshot]) error {
-		if item.hasSnap {
-			lastSnap, haveSnap = item.snap, true
+	stopWatch := context.AfterFunc(sigCtx, func() {
+		mu.Lock()
+		if postCtx.Err() == nil {
+			timer = time.AfterFunc(pairStartCancelGrace, postCancel)
 		}
-		if haveSnap && lastSnap.State == "completed" {
-			stopStream()
-			return writeIndentedJSON(cmd.OutOrStdout(), sanitizeDevicePairSnapshot(lastSnap))
+		mu.Unlock()
+	})
+	return postCtx, func() {
+		stopWatch()
+		mu.Lock()
+		if timer != nil {
+			timer.Stop()
 		}
-		if haveSnap && lastSnap.State == "failed" {
-			stopStream()
-			warnIfKeySent(outErr, lastSnap)
-			return pairSnapshotFailure(lastSnap.Error)
-		}
-		return handleStreamDone(ctx, item.err, item.closedReason, cancelSession)
+		mu.Unlock()
+		postCancel()
 	}
+}
 
-	for {
-		if ctx.Err() != nil {
-			cancelSession()
-			return ctx.Err()
-		}
-		select {
-		case <-ctx.Done():
-			cancelSession()
-			return ctx.Err()
-		case item := <-ch:
-			if item.done {
-				return finishItem(item)
-			}
-
-			snap := item.snap
-			lastSnap, haveSnap = snap, true
-
-			switch snap.State {
-			case "awaiting_approval":
-				if approved {
-					continue
-				}
-				approved = true
-				if snap.Peer != nil {
-					p := sanitizePairPeerInfo(*snap.Peer)
-					outErr.printf("Joining device [self-reported]: name=%q os=%q version=%q\n", p.Name, p.OS, p.Version)
-				}
-				if !opts.yes {
-					out := promptWhileStreaming(ctx, outErr, lr, ch, isHolderTerminal, func(s api.DevicePairSnapshot) {
-						lastSnap, haveSnap = s, true
-					}, "Approve this device? [y/N]: ")
-					if out.fromSSE {
-						return finishItem(out.sseItem)
-					}
-					if out.err != nil {
-						cancelSession()
-						return fmt.Errorf("read approval: %w", out.err)
-					}
-					if !isYesAnswer(out.line) {
-						cancelSession()
-						return errors.New("pairing rejected by user")
-					}
-				}
-				confirmResp, err := cl.DevicePairConfirm(ctx, start.PairingId)
-				if err != nil {
-					cancelSession()
-					return err
-				}
-				outErr.printf("Verification code: %s\n", confirmResp.Code)
-
-			case "awaiting_accept":
-				if !acceptShown {
-					acceptShown = true
-					outErr.println("Code verified — waiting for the joining device to accept the account...")
-				}
-
-			case "granted":
-				if !grantedShown {
-					grantedShown = true
-					outErr.println("Account key sent — waiting for the joining device to finish booting...")
-				}
-
-			case "completed", "failed":
-				return finishItem(item)
-			}
-		}
+func normalizePairExitErr(parentCtx, sigCtx context.Context, err error) error {
+	if err == nil {
+		return nil
 	}
+	if sigCtx.Err() != nil && parentCtx.Err() == nil {
+		return errors.New("pairing interrupted by signal")
+	}
+	if parentCtx.Err() != nil {
+		return parentCtx.Err()
+	}
+	return err
 }
 
 func startPairStream[T any](
@@ -613,39 +862,6 @@ func promptInitialLine(ctx context.Context, outErr *pairStderr, lr *lineReader, 
 	}
 }
 
-func promptWhileStreaming[T any](
-	ctx context.Context,
-	outErr *pairStderr,
-	lr *lineReader,
-	ch <-chan pairSSEItem[T],
-	isTerminal func(T) bool,
-	onSnap func(T),
-	prompt string,
-) promptOutcome[T] {
-	outErr.print(prompt)
-	for {
-		select {
-		case <-ctx.Done():
-			outErr.println("")
-			return promptOutcome[T]{err: ctx.Err()}
-		case item := <-ch:
-			if item.done || (item.hasSnap && isTerminal(item.snap)) {
-				outErr.println("")
-				return promptOutcome[T]{sseItem: item, fromSSE: true}
-			}
-			if item.hasSnap {
-				onSnap(item.snap)
-			}
-		case res := <-lr.next():
-			if res.err != nil {
-				outErr.println("")
-				return promptOutcome[T]{err: res.err}
-			}
-			return promptOutcome[T]{line: res.line}
-		}
-	}
-}
-
 func handleStreamDone(
 	ctx context.Context,
 	itemErr error,
@@ -688,10 +904,10 @@ func isYesAnswer(ans string) bool {
 	return ans == "y" || ans == "yes"
 }
 
-func printPairToken(outErr *pairStderr, token string, noQR bool) error {
+func printPairToken(outErr *pairStderr, token string, noQR, invertQR bool) error {
 	outErr.finishLine()
 	if !noQR {
-		art, err := qr.RenderTerminal(token)
+		art, err := qr.RenderTerminalForTheme(token, invertQR)
 		if err != nil {
 			return err
 		}
@@ -703,10 +919,18 @@ func printPairToken(outErr *pairStderr, token string, noQR bool) error {
 	return err
 }
 
-func warnIfKeySent(outErr *pairStderr, snap api.DevicePairSnapshot) {
-	if !snap.KeySent {
+func warnCancelFailure(outErr *pairStderr, err error) {
+	if err == nil {
 		return
 	}
+	var srvErr *client.ServerError
+	if errors.As(err, &srvErr) && (srvErr.Status == http.StatusNotFound || srvErr.Status == http.StatusConflict) {
+		return
+	}
+	outErr.printf("WARNING: failed to cancel pairing session on server (%v); the pairing code may remain valid until it expires (up to 120s).\n", err)
+}
+
+func warnKeySent(outErr *pairStderr) {
 	outErr.println("WARNING: account key was already sent to the joining device before pairing ended; the other device may still boot this account.")
 }
 
@@ -798,10 +1022,7 @@ func isServerFailureCode(code string) bool {
 }
 
 func writeIndentedJSON(w io.Writer, v any) error {
-	buf, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(w, string(buf))
-	return err
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }

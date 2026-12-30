@@ -3,6 +3,7 @@ package qr
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	rscqr "rsc.io/qr"
@@ -10,11 +11,33 @@ import (
 
 const quietZoneModules = 2
 
+// DetectLightTerminal reports whether a COLORFGBG value (such as "0;15" or
+// "0;default;15") indicates a light terminal background (ANSI colors 7 or 15).
+func DetectLightTerminal(colorfgbg string) bool {
+	parts := strings.Split(colorfgbg, ";")
+	if len(parts) < 2 {
+		return false
+	}
+	bg, err := strconv.Atoi(strings.TrimSpace(parts[len(parts)-1]))
+	if err != nil {
+		return false
+	}
+	return bg == 7 || bg == 15
+}
+
 // RenderTerminal encodes text in uppercase QR Alphanumeric-compatible form
 // (error-correction level L) with a 2-module quiet zone and packs two rows per
 // terminal line using UTF-8 half-block glyphs. Light modules and the quiet zone
 // use the terminal foreground color so dark terminals remain scannable.
 func RenderTerminal(text string) (string, error) {
+	return RenderTerminalForTheme(text, false)
+}
+
+// RenderTerminalForTheme renders a compact half-block QR code. When invert is
+// false (dark terminal), foreground glyphs paint light modules and the quiet
+// zone; when invert is true (light terminal), foreground glyphs paint dark
+// modules and spaces leave the light background as the quiet zone.
+func RenderTerminalForTheme(text string, invert bool) (string, error) {
 	if text == "" {
 		return "", errors.New("qr: text is required")
 	}
@@ -23,12 +46,13 @@ func RenderTerminal(text string) (string, error) {
 		return "", err
 	}
 	total := code.Size + 2*quietZoneModules
-	isLight := func(x, y int) bool {
+	fgPixel := func(x, y int) bool {
 		mx, my := x-quietZoneModules, y-quietZoneModules
-		if mx < 0 || my < 0 || mx >= code.Size || my >= code.Size {
-			return true
+		isDark := mx >= 0 && my >= 0 && mx < code.Size && my < code.Size && code.Black(mx, my)
+		if invert {
+			return isDark
 		}
-		return !code.Black(mx, my)
+		return !isDark
 	}
 
 	var b strings.Builder
@@ -36,10 +60,10 @@ func RenderTerminal(text string) (string, error) {
 	b.Grow(rows * (total*3 + 1))
 	for y := 0; y < total; y += 2 {
 		for x := range total {
-			top := isLight(x, y)
-			bot := true
+			top := fgPixel(x, y)
+			bot := !invert
 			if y+1 < total {
-				bot = isLight(x, y+1)
+				bot = fgPixel(x, y+1)
 			}
 			switch {
 			case top && bot:

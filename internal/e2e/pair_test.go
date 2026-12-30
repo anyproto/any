@@ -8,10 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -399,6 +402,24 @@ func (c *pairCLIProc) waitExit(t *testing.T) int {
 	}
 }
 
+func buildPairBinary(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "any")
+	if runtime.GOOS == "windows" {
+		out += ".exe"
+	}
+	args := []string{"build"}
+	if raceEnabled {
+		args = append(args, "-race")
+	}
+	args = append(args, "-o", out, "github.com/anyproto/any/cmd/any")
+	cmd := exec.Command("go", args...)
+	b, err := cmd.CombinedOutput()
+	require.NoError(t, err, "go build failed:\n%s", b)
+	return out
+}
+
 // TestE2E_Pair exercises relay-only device pairing end to end against real
 // compiled `any` binaries, an unreachable any-sync nodeconf, and in-process
 // iroh relay and pkarr servers. Every subtest is self-contained.
@@ -413,7 +434,7 @@ func TestE2E_Pair(t *testing.T) {
 	defer pkarrSrv.Close()
 
 	env := &pairEnv{
-		bin:          buildBinary(t),
+		bin:          buildPairBinary(t),
 		nodeconfPath: writeDeadNodeconf(t),
 		relayURL:     relaySrv.URL,
 		pkarrURL:     pkarrSrv.URL,
@@ -434,7 +455,7 @@ func TestE2E_Pair(t *testing.T) {
 	require.NotEmpty(t, selfA)
 
 	clA := client.New(devA.addr, 30*time.Second)
-	streamA := client.New(devA.addr, 0)
+	streamA := client.New(devA.addr, 0).WithoutTimeout()
 
 	// 1. Standalone Joiner displays / Holder scans + phrase upgrade on running seed-only server.
 	t.Run("standalone_joiner_displays_and_phrase_upgrade", func(t *testing.T) {
@@ -443,7 +464,7 @@ func TestE2E_Pair(t *testing.T) {
 			holderClient:   clA,
 			holderStreamCl: streamA,
 			joinerClient:   client.New(devB.addr, 30*time.Second),
-			joinerStreamCl: client.New(devB.addr, 0),
+			joinerStreamCl: client.New(devB.addr, 0).WithoutTimeout(),
 			deviceName:     "SSH Box",
 			wantAccountID:  created.AccountId,
 			joinerDisplays: true,
@@ -483,7 +504,7 @@ func TestE2E_Pair(t *testing.T) {
 	t.Run("holder_displays_managed_joiner_and_repair", func(t *testing.T) {
 		devM, tokM := env.startManaged(t, "devM")
 		clM := client.New(devM.addr, 30*time.Second).WithControlToken(tokM)
-		streamM := client.New(devM.addr, 0).WithControlToken(tokM)
+		streamM := client.New(devM.addr, 0).WithoutTimeout().WithControlToken(tokM)
 
 		res := runPairExchange(t, pairExchangeOpts{
 			holderClient:   clA,
@@ -534,7 +555,7 @@ func TestE2E_Pair(t *testing.T) {
 			holderClient:   clA,
 			holderStreamCl: streamA,
 			joinerClient:   client.New(devB.addr, 30*time.Second),
-			joinerStreamCl: client.New(devB.addr, 0),
+			joinerStreamCl: client.New(devB.addr, 0).WithoutTimeout(),
 			deviceName:     "Chain Middle",
 			wantAccountID:  created.AccountId,
 			joinerDisplays: true,
@@ -545,9 +566,9 @@ func TestE2E_Pair(t *testing.T) {
 		devC := env.startStandalone(t, "devC-chain")
 		res := runPairExchange(t, pairExchangeOpts{
 			holderClient:   client.New(devB.addr, 30*time.Second),
-			holderStreamCl: client.New(devB.addr, 0),
+			holderStreamCl: client.New(devB.addr, 0).WithoutTimeout(),
 			joinerClient:   client.New(devC.addr, 30*time.Second),
-			joinerStreamCl: client.New(devC.addr, 0),
+			joinerStreamCl: client.New(devC.addr, 0).WithoutTimeout(),
 			deviceName:     "Chained Box",
 			wantAccountID:  created.AccountId,
 			joinerDisplays: true,
@@ -592,5 +613,128 @@ func TestE2E_Pair(t *testing.T) {
 		assert.True(t, hOut.KeySent)
 		assert.Empty(t, hOut.Code)
 		assert.Empty(t, hOut.Payload)
+	})
+
+	// 5. Managed CLI post-claim POST /v1/auth failure still prints accountKey on stdout,
+	//    and holder warns that the account key was already sent.
+	t.Run("managed_cli_post_claim_failure_prints_account_key", func(t *testing.T) {
+		devM, tokM := env.startManaged(t, "devM-custody")
+		target, err := url.Parse(devM.base)
+		require.NoError(t, err)
+		rp := httputil.NewSingleHostReverseProxy(target)
+		rp.FlushInterval = -1
+		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/auth" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, `{"error":{"code":"internal","message":"injected boot failure"}}`)
+				return
+			}
+			rp.ServeHTTP(w, r)
+		}))
+		t.Cleanup(proxy.Close)
+
+		proxyPeer := &peer{name: "devM-proxy", addr: proxy.Listener.Addr().String(), dataDir: devM.dataDir, base: proxy.URL}
+		jCLI := env.runCLI(t, proxyPeer, tokM, "auth", "pair", "--no-qr")
+		tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+
+		hCLI := env.runCLI(t, devA, "", "devices", "pair", "--yes")
+		_, _ = io.WriteString(hCLI.stdin, tok+"\n")
+		code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
+		_, _ = io.WriteString(jCLI.stdin, code+"\ny\n")
+
+		assert.Equal(t, 2, jCLI.waitExit(t), jCLI.stderr.String())
+		assert.Equal(t, 1, hCLI.waitExit(t), hCLI.stderr.String())
+
+		var jOut struct {
+			AccountId  string `json:"accountId"`
+			AccountKey string `json:"accountKey"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(jCLI.stdout.String()), &jOut), "stdout=%q", jCLI.stdout.String())
+		assert.Equal(t, created.AccountId, jOut.AccountId)
+		assert.NotEmpty(t, jOut.AccountKey)
+		assert.Contains(t, hCLI.stderr.String(), "WARNING: account key was already sent")
+	})
+
+	// 6. SIGHUP cancels an active holder CLI session cleanly so the next holder session starts without 409 pair.busy.
+	t.Run("holder_sighup_cancels_cleanly", func(t *testing.T) {
+		hCLI := env.runCLI(t, devA, "", "devices", "pair", "--display", "--no-qr")
+		_ = hCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+		require.NoError(t, hCLI.cmd.Process.Signal(pairHangupSignal))
+		assert.Equal(t, 1, hCLI.waitExit(t), hCLI.stderr.String())
+
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		next, err := clA.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		require.NoError(t, clA.DevicePairCancel(ctx, next.PairingId))
+	})
+
+	// 7. Network-pin mismatch fails joiner with pair.network_mismatch, and 3 wrong codes trigger 429 pair.cooldown.
+	t.Run("network_mismatch_and_wrong_code_cooldown", func(t *testing.T) {
+		devPin := env.startStandalone(t, "devPin")
+		pinDir := config.AccountDir(devPin.dataDir, created.AccountId)
+		require.NoError(t, os.MkdirAll(pinDir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(pinDir, "network.json"), []byte(`{"version":1,"networkId":"N_OTHER_NETWORK_PIN"}`), 0o600))
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		clPin := client.New(devPin.addr, 30*time.Second)
+
+		hStart, err := clA.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		jStart, err := clPin.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart.Payload})
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			snap, err := clA.DevicePairGet(ctx, hStart.PairingId)
+			return err == nil && snap.State == "awaiting_approval"
+		}, 10*time.Second, 25*time.Millisecond)
+		confirmResp, err := clA.DevicePairConfirm(ctx, hStart.PairingId)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			snap, err := clPin.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && snap.State == "awaiting_code"
+		}, 10*time.Second, 25*time.Millisecond)
+		require.NoError(t, clPin.AuthPairSubmitCode(ctx, jStart.PairingId, confirmResp.Code))
+		require.Eventually(t, func() bool {
+			snap, err := clPin.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && snap.State == "failed" && snap.Error != nil && snap.Error.Code == "pair.network_mismatch"
+		}, 10*time.Second, 25*time.Millisecond)
+		_ = clA.DevicePairCancel(ctx, hStart.PairingId)
+
+		// Three wrong codes trigger 429 pair.cooldown with Retry-After on holder start.
+		for range 3 {
+			h, err := clA.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+			require.NoError(t, err)
+			j, err := clPin.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: h.Payload})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				snap, err := clA.DevicePairGet(ctx, h.PairingId)
+				return err == nil && snap.State == "awaiting_approval"
+			}, 10*time.Second, 25*time.Millisecond)
+			cResp, err := clA.DevicePairConfirm(ctx, h.PairingId)
+			require.NoError(t, err)
+			wrong := "000000"
+			if cResp.Code == wrong {
+				wrong = "999999"
+			}
+			require.Eventually(t, func() bool {
+				snap, err := clPin.AuthPairGet(ctx, j.PairingId)
+				return err == nil && snap.State == "awaiting_code"
+			}, 10*time.Second, 25*time.Millisecond)
+			require.NoError(t, clPin.AuthPairSubmitCode(ctx, j.PairingId, wrong))
+			require.Eventually(t, func() bool {
+				snap, err := clA.DevicePairGet(ctx, h.PairingId)
+				return err == nil && snap.State == "failed" && snap.Error != nil && snap.Error.Code == "pair.wrong_code"
+			}, 10*time.Second, 25*time.Millisecond)
+		}
+
+		resp, raw := doRequest(t, http.MethodPost, devA.base+"/v1/devices/pair", `{"mode":"display"}`)
+		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, string(raw))
+		assert.NotEmpty(t, resp.Header.Get("Retry-After"))
+		var envErr api.ErrorEnvelope
+		require.NoError(t, json.Unmarshal(raw, &envErr))
+		assert.Equal(t, "pair.cooldown", envErr.Error.Code)
 	})
 }
