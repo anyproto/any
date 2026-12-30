@@ -556,22 +556,30 @@ func TestRelayUrlsEnablesPairingCapabilityAndRejectsInvalid(t *testing.T) {
 	resetState(t)
 	defer resetState(t)
 
-	for _, bad := range []string{
-		"http://plaintext-relay.example.com",
-		"https://user:S3cr3tPW@relay.example",
-		"https://user:S3cr3tPW/x@relay.example",
-		"https://relay.example?token=S3cr3tPW",
-		"https://relay.example,https://user:S3cr3tPW@relay-2.example",
+	for _, tc := range []struct {
+		raw     string
+		wantSub string
+	}{
+		{raw: "http://plaintext-relay.example.com", wantSub: "must use https://"},
+		{raw: "https://user:S3cr3tPW@relay.example", wantSub: "credentials, query, or fragment"},
+		{raw: "https://user:S3cr3tPW/x@relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://relay.example?token=S3cr3tPW", wantSub: "credentials, query, or fragment"},
+		{raw: "https://relay.example,https://user:S3cr3tPW@relay-2.example", wantSub: "credentials, query, or fragment"},
+		{raw: "https://r\u00e9lay.example", wantSub: "ASCII host"},
+		{raw: "https://[fe80::1%25eth0]", wantSub: "ASCII host"},
+		{raw: "https://relay.example/" + strings.Repeat("a", 255), wantSub: "exceeds 255 bytes"},
+		{raw: "https://relay.example/a\u200bb", wantSub: "control or invisible"},
 	} {
 		_, err := Start(Options{
 			DataDir:      t.TempDir(),
 			ListenAddr:   loopbackEphemeral,
 			NodeconfYAML: nodeconfFixture(t),
-			RelayUrls:    bad,
+			RelayUrls:    tc.raw,
 		})
-		require.ErrorIs(t, err, ErrBadOptions, bad)
-		assert.Equal(t, CodeBadOptions, Code(err), bad)
-		assert.NotContains(t, err.Error(), "S3cr3tPW", bad)
+		require.ErrorIs(t, err, ErrBadOptions, tc.raw)
+		assert.Equal(t, CodeBadOptions, Code(err), tc.raw)
+		assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
+		assert.NotContains(t, err.Error(), "S3cr3tPW", tc.raw)
 		assert.Empty(t, Address())
 	}
 

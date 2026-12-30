@@ -151,6 +151,7 @@ func (d *deps) authPairSubscribe(c echo.Context) error {
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope
 //	@Router		/auth/pair/{id}/code [post]
 func (d *deps) authPairCode(c echo.Context) error {
 	req, ok := bindBodyStrict[api.PairCodeRequest](c, "")
@@ -177,10 +178,12 @@ func (d *deps) authPairCode(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	204
+//	@Failure	400	{object}	api.ErrorEnvelope
 //	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope
 //	@Router		/auth/pair/{id}/confirm [post]
 func (d *deps) authPairConfirm(c echo.Context) error {
 	entry, err := d.pairingMgr().getJoiner(c.Param("id"))
@@ -252,6 +255,7 @@ func (d *deps) authPairCancel(c echo.Context) error {
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
 //	@Failure	429					{object}	api.ErrorEnvelope
+//	@Header		429					{integer}	Retry-After	"Seconds to wait before retrying after wrong-code cooldown"
 //	@Failure	503					{object}	api.ErrorEnvelope
 //	@Router		/devices/pair [post]
 func (d *deps) devicePairStart(c echo.Context) error {
@@ -363,9 +367,6 @@ func (d *deps) devicePairConfirm(c echo.Context) error {
 	sess := entry.sess.Load()
 	if sess == nil {
 		return writePairingError(c, errPairNotFound)
-	}
-	if sess.Snapshot().State != pairing.HolderStateAwaitingApproval {
-		return writePairingError(c, pairing.ErrInvalidState)
 	}
 	code, err := sess.Approve()
 	if err != nil {

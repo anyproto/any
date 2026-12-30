@@ -36,6 +36,7 @@ const (
 	pairRetainHistory      = 8
 	pairCompleteWait       = 250 * time.Millisecond
 	pairFilteredRelaysWarn = "device pairing disabled: none of the configured p2p.global.relayUrls are compatible with pairing"
+	pairSkippedRelaysWarn  = "some configured p2p.global.relayUrls are incompatible with device pairing and were skipped"
 )
 
 var (
@@ -1053,16 +1054,6 @@ func (pm *pairingManager) completeJoinerSession(sess *pairing.JoinerSession, pee
 	case <-timer.C:
 	case <-pm.ctx.Done():
 	}
-}
-
-func (pm *pairingManager) cooldownRemaining() time.Duration {
-	now := pm.now()
-	pm.mu.Lock()
-	defer pm.mu.Unlock()
-	if now.Before(pm.cooldownUntil) {
-		return pm.cooldownUntil.Sub(now)
-	}
-	return 0
 }
 
 func (pm *pairingManager) startHolder(ctx context.Context, eng *engine, req api.DevicePairStartRequest) (*holderEntry, error) {

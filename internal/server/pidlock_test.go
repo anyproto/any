@@ -4,7 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/config"
 )
@@ -135,20 +140,17 @@ func TestAcquire_StalePIDFileDoesNotBlock(t *testing.T) {
 }
 
 func TestAcquire_ReadOnlyLockFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows O_CREATE refuses read-only files")
+	}
 	dir := t.TempDir()
 	lockPath := config.LockPath(dir)
-	if err := os.WriteFile(lockPath, nil, 0o400); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(lockPath, nil, 0o400))
 	t.Cleanup(func() { _ = os.Chmod(lockPath, 0o600) })
 
 	lock, err := Acquire(dir)
-	if err != nil {
-		t.Fatalf("Acquire on 0400 server.lock must succeed: %v", err)
-	}
-	if err := lock.Release(); err != nil {
-		t.Fatalf("release: %v", err)
-	}
+	require.NoError(t, err, "Acquire on 0400 server.lock must succeed")
+	require.NoError(t, lock.Release())
 }
 
 // Acquire verifies the locked inode matches server.lock after TryLock, so a
@@ -157,9 +159,7 @@ func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
 	for range 20 {
 		dir := t.TempDir()
 		first, err := Acquire(dir)
-		if err != nil {
-			t.Fatalf("first acquire: %v", err)
-		}
+		require.NoError(t, err)
 
 		done := make(chan *Lock, 2)
 		for range 2 {
@@ -184,8 +184,27 @@ func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
 		for _, w := range winners {
 			_ = w.Release()
 		}
-		if len(winners) > 1 {
-			t.Fatalf("expected at most 1 lock winner after unlink+release, got %d", len(winners))
-		}
+		assert.LessOrEqual(t, len(winners), 1, "expected at most 1 lock winner after unlink+release")
 	}
+}
+
+func TestLockedFileMatchesPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow unlinking an open lock file")
+	}
+	dir := t.TempDir()
+	lockPath := config.LockPath(dir)
+	fl := flock.New(lockPath)
+	ok, err := fl.TryLock()
+	require.NoError(t, err)
+	require.True(t, ok)
+	defer func() { _ = fl.Unlock() }()
+
+	assert.True(t, lockedFileMatchesPath(fl, lockPath))
+
+	require.NoError(t, os.Remove(lockPath))
+	assert.False(t, lockedFileMatchesPath(fl, lockPath), "unlinked lock path must not match open inode")
+
+	require.NoError(t, os.WriteFile(lockPath, nil, 0o600))
+	assert.False(t, lockedFileMatchesPath(fl, lockPath), "recreated file at lock path must not match old inode")
 }

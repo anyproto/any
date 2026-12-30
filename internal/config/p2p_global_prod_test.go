@@ -308,6 +308,7 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 			assert.Equal(t, []string{"https://relay.example"}, cfg.P2P.PairingRelayURLs(), raw)
 			assert.True(t, cfg.P2P.PairingEnabled(), raw)
 			assert.False(t, cfg.P2P.HasFilteredOnlyPairingRelays(), raw)
+			assert.False(t, cfg.P2P.HasSkippedPairingRelays(), raw)
 		}
 
 		// Mixed list keeps pairing-compatible URLs in first-seen order without duplicates.
@@ -328,8 +329,9 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 		}, cfg.P2P.PairingRelayURLs())
 		assert.True(t, cfg.P2P.PairingEnabled())
 		assert.False(t, cfg.P2P.HasFilteredOnlyPairingRelays())
+		assert.True(t, cfg.P2P.HasSkippedPairingRelays())
 
-		// Filtered-only list sets HasFilteredOnlyPairingRelays.
+		// Filtered-only list sets HasFilteredOnlyPairingRelays and HasSkippedPairingRelays.
 		filteredCfg := Defaults()
 		filteredCfg.Network = Network{NodeconfPath: "staging.yml"}
 		filteredCfg.P2P.Global.RelayUrls = []string{
@@ -340,6 +342,13 @@ func TestValidateGlobalP2P_RelayURLCompatibilityAndErrors(t *testing.T) {
 		assert.Empty(t, filteredCfg.P2P.PairingRelayURLs())
 		assert.False(t, filteredCfg.P2P.PairingEnabled())
 		assert.True(t, filteredCfg.P2P.HasFilteredOnlyPairingRelays())
+		assert.True(t, filteredCfg.P2P.HasSkippedPairingRelays())
+
+		// Disabled pairing (both LAN and global opted out) does not report skipped pairing relays.
+		disabledCfg := filteredCfg
+		disabledCfg.P2P.Enabled = new(false)
+		disabledCfg.P2P.Global.Enabled = new(false)
+		assert.False(t, disabledCfg.P2P.HasSkippedPairingRelays())
 	})
 
 	t.Run("invalid_urls_rejected_without_echoing_secrets", func(t *testing.T) {

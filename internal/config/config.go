@@ -205,6 +205,20 @@ func (p P2P) HasFilteredOnlyPairingRelays() bool {
 	return p.pairingRelaysConfigured() && len(p.PairingRelayURLs()) == 0
 }
 
+// HasSkippedPairingRelays reports whether pairing-eligible relayUrls are
+// configured and at least one entry was skipped as incompatible with pairing.
+func (p P2P) HasSkippedPairingRelays() bool {
+	if !p.pairingRelaysConfigured() {
+		return false
+	}
+	for _, raw := range p.Global.RelayUrls {
+		if _, err := pairing.NormalizeRelayURL(raw, p.Global.InsecureRelay); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (p P2P) pairingRelaysConfigured() bool {
 	if len(p.Global.RelayUrls) == 0 {
 		return false

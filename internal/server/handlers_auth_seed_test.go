@@ -21,6 +21,9 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/client"
@@ -999,4 +1002,129 @@ func TestAuth_InProcessTornSeedUpgradeRecoversDeviceKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, dev0, dev1, "clean shutdown must flush torn wallet backup to disk")
 	})
+}
+
+func TestAuth_TrailingGarbageAfterEmptyCredentialDoesNotMint(t *testing.T) {
+	for _, body := range []string{`{"mnemonic":""}xx`, `{"accountKey":""}xx`, `{"accountId":""}xx`} {
+		t.Run(body, func(t *testing.T) {
+			d := newOfflineUnauthorizedDeps(t)
+			e := buildEcho(d)
+			rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", body, nil)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Empty(t, d.accountID())
+			dirs, err := filepath.Glob(filepath.Join(d.root, "A*"))
+			require.NoError(t, err)
+			assert.Empty(t, dirs)
+		})
+	}
+}
+
+func TestAuth_SyncRunningAccountRefusesShutdownTeardown(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+
+	e := buildEcho(d)
+	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	d.beginShutdown()
+	handled, err := d.syncRunningAccount(context.Background(), id, parsedAuthRequest{accountId: id, target: id})
+	assert.False(t, handled)
+	assert.ErrorIs(t, err, errServerShuttingDown)
+}
+
+func TestBootEngine_ContextCancelledAfterBootCleansOrphanDir(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+
+	bootCtx, cancelBoot := context.WithCancel(context.Background())
+	d.onDeviceState = func(*anysyncsdk.SDK, anysyncsdk.DeviceState, bool) {
+		cancelBoot()
+	}
+	d.deviceStateSet = true
+
+	identity, open, _ := d.credentialForSeed(bootCtx, id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+	_, err = d.bootAccountWithCommit(bootCtx, identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{})
+	require.ErrorIs(t, err, context.Canceled)
+	_, statErr := os.Lstat(identity.Dir)
+	assert.True(t, errors.Is(statErr, os.ErrNotExist), "post-boot context cancellation must remove orphan account dir")
+}
+
+func TestPair_BootRelayWarningsLoggedOnceAtBoot(t *testing.T) {
+	const secret = "S3cr3tRelayPW"
+	for _, tc := range []struct {
+		name     string
+		relays   []string
+		wantWarn string
+	}{
+		{
+			name:   "all_usable_no_warning",
+			relays: []string{"https://relay.example"},
+		},
+		{
+			name:     "mixed_skipped_logs_once",
+			relays:   []string{"https://relay.example", "https://user:" + secret + "@relay2.example"},
+			wantWarn: pairSkippedRelaysWarn,
+		},
+		{
+			name:     "filtered_only_logs_once",
+			relays:   []string{"https://user:" + secret + "@relay2.example", "https://relay.example?tok=" + secret},
+			wantWarn: pairFilteredRelaysWarn,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.WarnLevel)
+			prev := pairLog
+			pairLog = logger.CtxLogger{Logger: zap.New(core)}
+			t.Cleanup(func() { pairLog = prev })
+
+			cfg := config.Defaults()
+			cfg.DataDir = t.TempDir()
+			cfg.Listen.Addr = "127.0.0.1:0"
+			cfg.Network.Nodeconf = string(config.NodeconfPlaceholder())
+			cfg.Index.Enabled = false
+			cfg.P2P.Global.RelayUrls = tc.relays
+
+			ctx, cancel := context.WithCancel(context.Background())
+			ready := make(chan string, 1)
+			runErr := make(chan error, 1)
+			go func() {
+				runErr <- RunWith(ctx, cfg, RunOptions{Ready: func(addr string) { ready <- addr }})
+			}()
+			var addr string
+			select {
+			case addr = <-ready:
+			case err := <-runErr:
+				require.NoError(t, err)
+			case <-time.After(10 * time.Second):
+				cancel()
+				require.FailNow(t, "RunWith did not bind")
+			}
+
+			bootCount := logs.Len()
+			if tc.wantWarn == "" {
+				assert.Zero(t, bootCount)
+			} else {
+				require.Equal(t, 1, bootCount)
+				assert.Equal(t, tc.wantWarn, logs.All()[0].Message)
+				assert.NotContains(t, logs.All()[0].Message, secret)
+			}
+
+			// Pairing HTTP calls must not emit additional per-request warnings.
+			resp, err := http.Post("http://"+addr+"/v1/auth/pair", "application/json", strings.NewReader(`{"mode":"display"}`))
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			assert.Equal(t, bootCount, logs.Len(), "relay warning must be logged once at boot, not per request")
+
+			cancel()
+			require.NoError(t, <-runErr)
+		})
+	}
 }

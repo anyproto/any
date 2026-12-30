@@ -250,7 +250,7 @@ func validateOptions(opts Options) error {
 	}
 	for i, raw := range splitAddrs(opts.RelayUrls) {
 		if _, err := pairing.NormalizeRelayURL(raw, false); err != nil {
-			return fmt.Errorf("%w: relayUrls[%d]: must be an https:// relay URL without credentials, query, or fragment", ErrBadOptions, i)
+			return fmt.Errorf("%w: relayUrls[%d]: %s", ErrBadOptions, i, relayURLRefusalReason(err))
 		}
 	}
 	assembled := assembleConfig(opts)
@@ -258,6 +258,34 @@ func validateOptions(opts Options) error {
 		return fmt.Errorf("%w: globalP2P requires relayUrls on a custom network", ErrBadOptions)
 	}
 	return nil
+}
+
+// relayURLRefusalReason translates pairing.NormalizeRelayURL failures into
+// fixed, secret-free descriptions so raw URLs never appear in error messages.
+func relayURLRefusalReason(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "empty or padded"):
+		return "must not be empty or padded"
+	case strings.Contains(msg, "invalid utf-8"):
+		return "contains invalid UTF-8"
+	case strings.Contains(msg, "exceeds"):
+		return "exceeds 255 bytes"
+	case strings.Contains(msg, "disallowed"):
+		return "contains disallowed control or invisible characters"
+	case strings.Contains(msg, "userinfo, query, or fragment"):
+		return "must not contain credentials, query, or fragment"
+	case strings.Contains(msg, "must use https"), strings.Contains(msg, "unsupported relay url scheme"):
+		return "must use https://"
+	case strings.Contains(msg, "missing host"):
+		return "must include a host"
+	case strings.Contains(msg, "host must be ascii"):
+		return "must use an ASCII host without IPv6 zone IDs"
+	case strings.Contains(msg, "invalid relay port"):
+		return "has an invalid port"
+	default:
+		return "is not a valid https:// relay URL"
+	}
 }
 
 // assembleConfig builds the embedded boot config from validated Options.

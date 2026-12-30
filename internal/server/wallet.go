@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync/util/crypto"
+	"go.uber.org/zap"
 
 	"github.com/anyproto/any/internal/config"
 )
@@ -102,12 +104,10 @@ func (d *deps) hasTornWallet(path string) bool {
 	return len(d.tornWallets[path]) > 0
 }
 
-func (d *deps) takeTornWallet(path string) []byte {
+func (d *deps) peekTornWallet(path string) []byte {
 	d.tornWalletsMu.Lock()
 	defer d.tornWalletsMu.Unlock()
-	saved := d.tornWallets[path]
-	delete(d.tornWallets, path)
-	return saved
+	return slices.Clone(d.tornWallets[path])
 }
 
 func (d *deps) putTornWallet(path string, raw []byte) {
@@ -133,9 +133,9 @@ func (d *deps) flushAndClearTornWallets() {
 	d.tornWalletsMu.Lock()
 	defer d.tornWalletsMu.Unlock()
 	for path, saved := range d.tornWallets {
-		if len(saved) > 0 {
-			if disk, readErr := os.ReadFile(path); readErr == nil && !json.Valid(disk) {
-				_ = restoreWalletInPlace(path, saved)
+		if len(saved) > 0 && inspectTornWalletTarget(path) {
+			if err := restoreWalletInPlace(path, saved); err != nil {
+				authLog.Warn("restore torn wallet on shutdown failed", zap.Error(err))
 			}
 		}
 		clear(saved)
@@ -143,38 +143,98 @@ func (d *deps) flushAndClearTornWallets() {
 	}
 }
 
+// maybeRestoreTornWallet restores a saved pre-upgrade wallet copy when path is
+// missing inside an existing directory or is a torn regular JSON file, clearing
+// the backup once restored.
+func (d *deps) maybeRestoreTornWallet(path string) error {
+	saved := d.peekTornWallet(path)
+	if len(saved) == 0 {
+		return nil
+	}
+	defer clear(saved)
+	if !inspectTornWalletTarget(path) {
+		return nil
+	}
+	if err := restoreWalletInPlace(path, saved); err != nil {
+		return fmt.Errorf("restore torn wallet: %w", err)
+	}
+	d.deleteTornWallet(path)
+	return nil
+}
+
 // openStandaloneWalletWithRecovery restores a wallet torn by an earlier
 // in-process seed-to-phrase upgrade write and captures pre-upgrade bytes only
 // while a phrase upgrade write is in flight.
 func (d *deps) openStandaloneWalletWithRecovery(path, passkey string, seed walletSeed) (provider *auth.FileProvider, firstRun bool, err error) {
-	if saved := d.takeTornWallet(path); len(saved) > 0 {
-		disk, readErr := os.ReadFile(path)
-		if errors.Is(readErr, os.ErrNotExist) || (readErr == nil && !json.Valid(disk)) {
-			if restoreErr := restoreWalletInPlace(path, saved); restoreErr != nil {
-				d.putTornWallet(path, saved)
-				return nil, false, fmt.Errorf("restore torn wallet: %w", restoreErr)
-			}
+	if err := d.maybeRestoreTornWallet(path); err != nil {
+		return nil, false, err
+	}
+	if seed.mnemonic == "" && len(seed.accountSeed) == 0 {
+		if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
+			return nil, false, errAccountNotFound
 		}
-		clear(saved)
 	}
 
 	var prev []byte
 	if seed.mnemonic != "" {
-		if raw, readErr := os.ReadFile(path); readErr == nil && json.Valid(raw) {
+		if raw, ok := readRegularFile(path); ok && json.Valid(raw) {
 			prev = raw
 			defer clear(prev)
 		}
 	}
 
 	p, created, err := openWalletWithSeed(path, passkey, seed)
-	if err != nil && len(prev) > 0 {
-		if after, readErr := os.ReadFile(path); readErr == nil && !bytes.Equal(after, prev) && !json.Valid(after) {
+	if err == nil {
+		if seed.mnemonic != "" || len(seed.accountSeed) > 0 {
+			d.deleteTornWallet(path)
+		}
+		return p, created, nil
+	}
+	if len(prev) > 0 {
+		if after, ok := readRegularFile(path); ok && !bytes.Equal(after, prev) && isTornWalletBytes(after) {
 			if restoreErr := restoreWalletInPlace(path, prev); restoreErr != nil {
 				d.putTornWallet(path, slices.Clone(prev))
 			}
 		}
 	}
-	return p, created, err
+	return nil, false, err
+}
+
+// inspectTornWalletTarget reports whether path may safely receive a saved
+// pre-upgrade wallet copy: either the file is missing inside an existing
+// directory, or it is a regular file containing empty or truncated JSON.
+// Symlinks, directories, FIFOs, unreadable files, plain-text notes, and valid
+// JSON files are never touched or blocked on.
+func inspectTornWalletTarget(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		dirInfo, dirErr := os.Stat(filepath.Dir(path))
+		return dirErr == nil && dirInfo.IsDir()
+	}
+	if !fi.Mode().IsRegular() {
+		return false
+	}
+	disk, readErr := os.ReadFile(path)
+	return readErr == nil && isTornWalletBytes(disk)
+}
+
+func isTornWalletBytes(disk []byte) bool {
+	return len(disk) == 0 || (disk[0] == '{' && !json.Valid(disk))
+}
+
+func readRegularFile(path string) ([]byte, bool) {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	return raw, true
 }
 
 func restoreWalletInPlace(path string, body []byte) (err error) {

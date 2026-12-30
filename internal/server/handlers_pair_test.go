@@ -1719,3 +1719,61 @@ func TestPair_StopCancelsCompletedFallbackSDKSession(t *testing.T) {
 	assert.Equal(t, string(pairing.JoinerStateCompleted), je.snapshot(false).State, "entry snapshot remains completed")
 	assert.Equal(t, time.UTC, je.snapshot(false).ExpiresAt.Location(), "joiner expiresAt must be UTC")
 }
+
+func TestPair_StopWaitsForDrainingHolderAndAbortedHolderUnreachable(t *testing.T) {
+	t.Run("stop_waits_for_draining_holder_done", func(t *testing.T) {
+		d := newPairTestDeps(t, "", true)
+		pm := d.pairingMgr()
+		entry := &holderEntry{
+			id:         "draining-1",
+			startDone:  make(chan struct{}),
+			done:       make(chan struct{}),
+			cancelDone: make(chan struct{}),
+		}
+		close(entry.startDone)
+		entry.markDone()
+		// Mark cancel as already running so abortAndWaitFull must block on cancelDone
+		// past abortForTeardown's 50ms cap.
+		entry.cancelOnce.Do(func() {})
+		pm.mu.Lock()
+		pm.drainingHolders = append(pm.drainingHolders, entry)
+		pm.mu.Unlock()
+
+		stopDone := make(chan struct{})
+		go func() {
+			defer close(stopDone)
+			pm.stop()
+		}()
+		select {
+		case <-stopDone:
+			require.FailNow(t, "pm.stop returned before draining holder finished")
+		case <-time.After(150 * time.Millisecond):
+		}
+		close(entry.cancelDone)
+		select {
+		case <-stopDone:
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "pm.stop did not return after draining holder finished")
+		}
+	})
+
+	t.Run("aborted_holder_start_is_not_reachable", func(t *testing.T) {
+		relaySrv := httptest.NewServer(relayserver.New())
+		defer relaySrv.Close()
+
+		dH := newPairTestDeps(t, relaySrv.URL, true)
+		bootTestAccount(t, dH)
+		eng := dH.eng
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := dH.pairingMgr().startHolder(ctx, eng, api.DevicePairStartRequest{Mode: "display"})
+		require.Error(t, err)
+
+		pm := dH.pairingMgr()
+		pm.mu.Lock()
+		assert.Nil(t, pm.activeHolder)
+		assert.Empty(t, pm.holderHistory.values())
+		pm.mu.Unlock()
+	})
+}

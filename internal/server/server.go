@@ -148,9 +148,7 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		deps.deviceStateSeq = 1
 		deps.deviceStateInputSeq = opts.InitialDeviceState.Seq
 	}
-	if cfg.P2P.HasFilteredOnlyPairingRelays() {
-		pairLog.Warn(pairFilteredRelaysWarn)
-	}
+	logPairingRelayConfig(cfg)
 	// Covers every early return past a successful boot (a bind
 	// failure, for one): pairing stops first so no background boot
 	// races teardown, then the engine's goroutines are joined and its
@@ -272,4 +270,13 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	_ = ln.Close()
 	<-serveErr
 	return nil
+}
+
+func logPairingRelayConfig(cfg config.Config) {
+	switch {
+	case cfg.P2P.HasFilteredOnlyPairingRelays():
+		pairLog.Warn(pairFilteredRelaysWarn)
+	case cfg.P2P.HasSkippedPairingRelays():
+		pairLog.Warn(pairSkippedRelaysWarn)
+	}
 }

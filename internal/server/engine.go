@@ -60,7 +60,8 @@ type engine struct {
 	initialDeviceName string
 	// cleanupBoot removes only files or directories freshly created by this
 	// boot attempt if boot is aborted before publish.
-	cleanupBoot func()
+	cleanupBoot            func()
+	cleanupBootPostRelease func()
 	// derived is the derived-space registry resolved against this
 	// account (see derivedspaces.go).
 	derived []resolvedDerivedSpace
@@ -143,13 +144,17 @@ func (e *engine) closeResources(lg logger.CtxLogger) {
 }
 
 // abortBoot releases all engine resources, cleans up freshly created boot
-// artifacts while still holding the instance lock, and finally drops the lock.
+// artifacts while still holding the instance lock, drops the lock, and removes
+// any Windows orphan lock dir once the open handle is closed.
 func (e *engine) abortBoot(lg logger.CtxLogger) {
 	steps := e.closeResourcesKeepLock(lg)
 	if e.cleanupBoot != nil {
 		e.cleanupBoot()
 	}
 	steps.step("instance lock", e.lock.Release())
+	if e.cleanupBootPostRelease != nil {
+		e.cleanupBootPostRelease()
+	}
 	steps.done(nil)
 }
 
@@ -275,7 +280,17 @@ func (a bootArtifacts) cleanup() {
 	if !a.indexDirExisted {
 		_ = os.RemoveAll(a.indexDir)
 	}
-	if a.removeDir {
+	if a.removeDir && runtime.GOOS != "windows" {
+		removeDirIfOnlyLockFiles(a.dir)
+	}
+}
+
+// cleanupPostRelease finishes orphan account directory removal on Windows,
+// where server.lock cannot be unlinked while the handle is still open. Because
+// Go opens files without FILE_SHARE_DELETE on Windows, a concurrent winner's
+// open server.lock prevents os.Remove from disturbing it.
+func (a bootArtifacts) cleanupPostRelease() {
+	if a.removeDir && runtime.GOOS == "windows" {
 		removeDirIfOnlyLockFiles(a.dir)
 	}
 }
@@ -372,10 +387,14 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	// after stat belongs to another process.
 	pinned, err := checkNetworkPin(id.Dir, networkId)
 	if err != nil {
-		if !dirExisted && id.Dir != root {
+		canRemove := !dirExisted && id.Dir != root
+		if canRemove && runtime.GOOS != "windows" {
 			removeDirIfOnlyLockFiles(id.Dir)
 		}
 		_ = lock.Release()
+		if canRemove && runtime.GOOS == "windows" {
+			removeDirIfOnlyLockFiles(id.Dir)
+		}
 		return nil, err
 	}
 	steps.step("lock", nil)
@@ -385,6 +404,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	if err != nil {
 		artifacts.cleanup()
 		_ = lock.Release()
+		artifacts.cleanupPostRelease()
 		return nil, err
 	}
 
@@ -394,6 +414,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	eng.walletPath = id.WalletPath
 	eng.initialDeviceName = sanitizePlainText(id.DeviceName, pairing.MaxNameRunes)
 	eng.cleanupBoot = artifacts.cleanup
+	eng.cleanupBootPostRelease = artifacts.cleanupPostRelease
 	eng.chunkers = NewIndexRegistry()
 	eng.loginPending = loginPending(id.Dir)
 	// Everything opened from here belongs to the engine: on failure
@@ -745,6 +766,9 @@ func (d *deps) publishEngine(eng *engine) {
 	}
 	if eng.initialDeviceName != "" {
 		_ = saveLoginDeviceName(eng.dir, eng.initialDeviceName)
+	}
+	if eng.walletPath != "" {
+		d.deleteTornWallet(eng.walletPath)
 	}
 	resumePendingAccessRedeem(eng, time.Now())
 	if !eng.loginPending {

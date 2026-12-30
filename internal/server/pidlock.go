@@ -30,8 +30,10 @@ var pidLockLog = logger.NewNamed("pidlock")
 // Neither file is removed on normal release or on crash. Unlinking a
 // file under an OS lock lets the next process create a fresh inode and
 // lock THAT, so both would hold "the" lock. Only an aborted first boot
-// of a newly created account directory removes server.lock and
-// server.pid (with the empty directory) before releasing the lock.
+// of a newly created account directory (before Release on unix, or right
+// after Release on Windows where an open server.lock cannot be unlinked)
+// and DELETE /v1/auth/login (which removes the waiting login's account dir
+// after releasing the lock) remove server.lock and server.pid.
 //
 // The lock file is opened only here: on aix/solaris/illumos gofrs/flock
 // falls back to POSIX fcntl records, which any close of any descriptor
@@ -79,9 +81,7 @@ func Acquire(dir string) (*Lock, error) {
 		if ok {
 			// Verify the locked handle still matches the live directory entry;
 			// an aborting peer may have unlinked server.lock before releasing it.
-			stLocked, errLocked := fl.Stat()
-			stPath, errPath := os.Stat(lockPath)
-			if errLocked == nil && errPath == nil && os.SameFile(stLocked, stPath) {
+			if lockedFileMatchesPath(fl, lockPath) {
 				break
 			}
 			_ = fl.Unlock()
@@ -115,13 +115,18 @@ func Acquire(dir string) (*Lock, error) {
 
 // Release drops the OS lock and closes the lock file. Safe to call from
 // a defer — no-op on a nil Lock (the mobile build's bypass). Release
-// leaves the lock and pid files on disk; aborted first-boot cleanup
-// removes them only before Release runs.
+// itself leaves the lock and pid files on disk.
 func (l *Lock) Release() error {
 	if l == nil {
 		return nil
 	}
 	return l.fl.Unlock()
+}
+
+func lockedFileMatchesPath(fl *flock.Flock, lockPath string) bool {
+	stLocked, errLocked := fl.Stat()
+	stPath, errPath := os.Stat(lockPath)
+	return errLocked == nil && errPath == nil && os.SameFile(stLocked, stPath)
 }
 
 // ErrLocked is returned when Acquire finds another process holding the
