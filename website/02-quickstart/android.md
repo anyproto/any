@@ -26,7 +26,7 @@ dependencies {
 
 ## The surface
 
-The binding is deliberately flat — top-level functions over strings, plus one result type:
+The binding is deliberately flat — top-level functions over strings, plus `StartOptions` and `StartResult`:
 
 | Function | Purpose |
 |----------|---------|

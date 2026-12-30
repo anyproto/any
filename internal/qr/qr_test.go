@@ -1,6 +1,7 @@
 package qr
 
 import (
+	"encoding/base32"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	rscqr "rsc.io/qr"
+	"rsc.io/qr/coding"
 )
 
 func TestRenderTerminal_DimensionsAndModuleRoundTrip(t *testing.T) {
@@ -78,5 +80,69 @@ func TestRenderTerminal_DimensionsAndModuleRoundTrip(t *testing.T) {
 	}
 
 	_, err = RenderTerminal("")
+	require.Error(t, err)
+}
+
+func TestRenderTerminal_RelayLengthsUseAlphanumericModeAndFinders(t *testing.T) {
+	makeToken := func(relayLen int) string {
+		bin := make([]byte, 51+relayLen)
+		for i := range bin {
+			bin[i] = byte(i*37 + 11)
+		}
+		return "ANYPAIR1" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(bin)
+	}
+	fitVersion := func(enc coding.Encoding) int {
+		for v := coding.Version(coding.MinVersion); v <= coding.MaxVersion; v++ {
+			if enc.Bits(v) <= v.DataBytes(coding.L)*8 {
+				return int(v)
+			}
+		}
+		return -1
+	}
+
+	for _, relayLen := range []int{22, 29, 31, 32, 60, 100, 255} {
+		tok := makeToken(relayLen)
+		require.NoError(t, coding.Alpha(tok).Check())
+		code, err := rscqr.Encode(tok, rscqr.L)
+		require.NoError(t, err)
+		gotVer := (code.Size - 17) / 4
+		assert.Equal(t, fitVersion(coding.Alpha(tok)), gotVer, "relayLen=%d", relayLen)
+
+		art, err := RenderTerminal(tok)
+		require.NoError(t, err)
+		lines := strings.Split(strings.TrimSuffix(art, "\n"), "\n")
+		assert.Equal(t, (code.Size+2*quietZoneModules+1)/2, len(lines), "relayLen=%d", relayLen)
+		assert.Equal(t, code.Size+2*quietZoneModules, utf8.RuneCountInString(lines[0]), "relayLen=%d", relayLen)
+	}
+
+	// Verify finder patterns and 2-module quiet zone for a 29-byte relay URL (Version 5 = 37x37).
+	art, err := RenderTerminal(makeToken(29))
+	require.NoError(t, err)
+	var grid [][]bool
+	for _, line := range strings.Split(strings.TrimSuffix(art, "\n"), "\n") {
+		var top, bot []bool
+		for _, r := range line {
+			top = append(top, r == ' ' || r == '▄')
+			bot = append(bot, r == ' ' || r == '▀')
+		}
+		grid = append(grid, top, bot)
+	}
+	const size = 37
+	for _, corner := range [][2]int{{2, 2}, {2 + size - 7, 2}, {2, 2 + size - 7}} {
+		for y := range 7 {
+			for x := range 7 {
+				ring := max(max(3-x, x-3), max(3-y, y-3))
+				assert.Equal(t, ring != 2, grid[corner[1]+y][corner[0]+x])
+			}
+		}
+	}
+	for i := range size + 2*quietZoneModules {
+		for _, q := range []int{0, 1, size + quietZoneModules, size + quietZoneModules + 1} {
+			assert.False(t, grid[q][i])
+			assert.False(t, grid[i][q])
+		}
+	}
+
+	_, err = RenderTerminal(strings.Repeat("A", 5000))
 	require.Error(t, err)
 }

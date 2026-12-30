@@ -170,7 +170,7 @@ Neither boundary covers an inference request. A model provider reads the prompt 
 | Secret | Where | Notes |
 |---|---|---|
 | mnemonic | standalone: inside `wallet.key`; managed: memory only — the host supplies it over `POST /v1/auth` on every boot | printed once by `any init`; back it up, it is the account |
-| `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the mnemonic and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
+| `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the account credential (mnemonic or paired 32-byte seed) and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
 | `device.key` | `<account-dir>/device.key`, mode 0600 | managed; the device key only — the host supplies the account key on each boot and the server holds it in memory |
 | control token | printed once as `CONTROL_TOKEN <hex>` to the spawning host, or passed in-process | managed; never logged, never on disk; the CLI takes it from `ANY_CONTROL_TOKEN`; the key of [file links](#file-links) is made from it |
 | server token | `<root>/server-<ip>-<port>.token`, mode 0600 | standalone; opens everything on the server at that address; new on every start, removed when a clean shutdown starts; one left by a killed server opens nothing |

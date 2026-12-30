@@ -160,9 +160,10 @@ account is standalone-only — a managed login with its phrase lands in
    **A login waits for the account's first sync.** Creating an account
    and logging in to one are different paths. A created account
    (`any init`, `POST /v1/auth {}`) is open at once, with no network.
-   Logging in with a phrase on a device that holds nothing of the
-   account (`any init --mnemonic`, `POST /v1/auth {mnemonic}`) writes
-   `login.json` as `pending` in the account dir before the keys exist.
+   Logging in with a phrase or `accountKey` on a device that holds nothing
+   of the account (`any init --mnemonic`, `POST /v1/auth {mnemonic|accountKey}`,
+   or standalone pairing) writes `login.json` as `pending` in the account dir
+   before the keys exist.
    The engine then boots but stays closed: `GET /v1/auth` reads
    `authorized: false` with a `login` object, every guarded route but
    `DELETE /v1/account/deletion` and `POST /v1/account/access-code`

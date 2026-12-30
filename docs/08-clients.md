@@ -969,38 +969,39 @@ patterns matter more than the record shape.
   `{"$date": "<RFC 3339>"}`; a numeric decode target silently yields
   zero, and a filter literal needs the same shape.
 
-## 14. Auth: read the capability bits, hold the phrase, log in every launch
+## 14. Auth: read the capability bits, hold the credential, log in every launch
 
 The server's ownership mode (`02-server.md` § Modes) decides what an
 auth UI may offer. These rules are normative for every client:
 
 1. **Read `GET /v1/auth` before rendering any auth affordance.** Show
-   sign-out, account switching and quit only where the matching
+   sign-out, account switching, quit and pairing only where the matching
    `capabilities` bit is true. Never infer a capability from the `mode`
    string.
 2. **On a managed server the client owns the account list.** The server
    cannot enumerate keys it never stored; `accounts` is empty. Build the
    picker from your keystore.
-3. **Store the recovery phrase.** It is the portable identity
-   credential: it restores the account on any device and it is what
-   the user backs up. Show it once at generation. It carries no device
-   identity — the server caches the device key per account, so
-   replaying the phrase keeps the same peerId.
+3. **Store the account credential (`mnemonic` or 32-byte `accountKey`).**
+   Show a generated recovery phrase once at creation so the user can back
+   it up; paired devices hold only the 32-byte `accountKey` seed. Neither
+   carries a device identity — the server caches `device.key` per account,
+   so replaying the stored credential on every launch keeps the same
+   `peerId`.
 4. **Delete the stored credential on sign-out**, or the account is not
    actually signed out on that device. A keystore wrapper without a
    delete is incomplete.
 5. **Never write key material to a log, breadcrumb or crash report.**
 6. **Treat `200 {alreadyAuthorized: true}` as success**, not an error
-   path. On a **mnemonic** request it is also how you confirm a phrase
-   you hold belongs to the running account, so it is safe to persist
-   afterwards; an `accountId` request confirms only the id.
+   path. On a **mnemonic** or **`accountKey`** request it confirms the
+   credential belongs to the running account (and on standalone, a
+   matching `mnemonic` upgrades a seed-only `wallet.key` in place).
 7. **Pass `replace: true` only on a deliberate user-initiated switch.**
    It invalidates every subscription held against the old account
    (`closed{reason: deauthorized}`).
 8. **Handle `401 auth.required` at the transport layer**, not only at
    boot. A managed server can return to unauthorized mid-session; route
    back to the auth gate.
-9. **Create with `{}`, log in with the phrase, and show the wait.**
+9. **Create with `{}`, log in with `mnemonic` or `accountKey`, and show the wait.**
    Creating an account works with no network and opens at once.
    Logging in to an existing account on a device that holds nothing of
    it does not open until the account has synced once: the reply and
@@ -1478,30 +1479,27 @@ engine.
 
 ## 20. Device pairing and seed-based login (`accountKey`)
 
-A client UI or managed host pairs a second device without asking the user to
-re-type a 12-word phrase (`33-pairing.md`):
+Client contract for relay-only device pairing (protocol and HTTP details in
+`33-pairing.md`, relay enablement in `30-global-p2p.md`):
 
-- **Gate the UI on `GET /v1/auth` → `capabilities.pair`.** When `false`, no
-  relay is configured and pairing endpoints answer `409 pair.disabled`.
-- **Subscribe to the SSE stream before acting.** Open
-  `GET /v1/auth/pair/:id/subscribe` (joiner) or
-  `GET /v1/devices/pair/:id/subscribe` (holder) right after the `POST` start
-  call, and drive each prompt from `snapshot.state`. SSE `snapshot` frames
-  omit `payload` and `code`; read them from the start / `confirm` replies (or
-  from `GET` while the session is still active).
-- **Label peer metadata as self-reported.** On the holder's
-  `awaiting_approval` prompt, show `peer.name` / `peer.os` / `peer.version`
-  as self-reported by the joining device before calling `confirm`.
-- **Managed hosts claim and persist `accountKey`.** When a managed joiner
-  reaches `granted`, call `POST /v1/auth/pair/:id/claim` once, store the
-  returned 32-byte base64 `accountKey` in the host keystore, and call
-  `POST /v1/auth {"accountKey": …, "replace": …}`. Booting the account
-  (including `alreadyAuthorized: true`) completes the pairing session on both
-  devices. To migrate an existing mnemonic in a host keystore to a seed, call
-  `POST /v1/auth/derive {"mnemonic": …, "index": …}`.
-- **Handle `keySent` on failure.** If the holder ends in `failed` with
-  `keySent: true` (`pair.grant_unconfirmed`), tell the user the account key
-  was already transmitted and the other device may still finish booting.
+- **Gate the UI on `GET /v1/auth` → `capabilities.pair`.** When `false`,
+  pairing is disabled (`409 pair.disabled`; see `30-global-p2p.md`).
+- **Treat the `ANYPAIR1` token as a secret.** It carries the ephemeral tunnel
+  authentication secret; never log it or pass it in URLs or process arguments.
+- **Gate holder approval behind OS device unlock.** Label `peer.name` /
+  `peer.os` / `peer.version` as self-reported before calling
+  `POST /v1/devices/pair/:id/confirm`, and subscribe to SSE before acting
+  (SSE frames omit `payload` and `code`; read them from start / `confirm` or
+  `GET` while active).
+- **Managed hosts claim and persist `accountKey`.** In `granted`, call
+  `POST /v1/auth/pair/:id/claim` once, persist the 32-byte base64 `accountKey`
+  in the host keystore, and boot via `POST /v1/auth {"accountKey": …,
+  "replace": …}`. Use `POST /v1/auth/derive` to migrate a stored phrase to a
+  seed.
+- **Grants are irreversible once `keySent` is true.** If the holder fails
+  with `keySent: true` (`pair.grant_unconfirmed`), warn the user that the
+  joining device may still boot the account. Treat `peerId` in completed
+  snapshots as peer-reported until the device registry syncs.
 
 ## See also
 

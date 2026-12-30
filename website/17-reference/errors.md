@@ -78,11 +78,12 @@ Panics are converted to `500 internal` with a generic message.
 | `auth.login_pending` | 503 | a login waits for the account's first sync — follow `GET /v1/auth?wait=<revision>` |
 | `auth.already_authorized` | 409 | `{}` while an account runs (a fresh account is never minted in place), or `DELETE /v1/auth/login` on an open account |
 | `auth.login_not_discardable` | 409 | `DELETE /v1/auth/login`: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; `login.json` unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed |
-| `auth.not_managed` | 403 | standalone server: a different account on `POST`, or `DELETE` — switching means a restart |
+| `auth.not_managed` | 403 | standalone server: a different account on `POST /v1/auth`, `DELETE /v1/auth`, or `POST /v1/auth/pair/:id/claim` — switching means a restart |
 | `auth.account_mismatch` | 409 | managed server runs another account; pass `replace: true` to switch |
 | `auth.bad_mnemonic` | 400 | BIP-39 validation failed |
 | `auth.bad_account_key` | 400 | `accountKey` is not a valid base64-encoded 32-byte Ed25519 seed |
 | `auth.mnemonic_mismatch` | 409 | wallet on disk disagrees with the phrase/index |
+| `auth.account_key_mismatch` | 409 | wallet on disk disagrees with the supplied `accountKey` |
 | `auth.account_not_found` | 404 | `accountId` has no local wallet |
 | `auth.account_in_use` | 409 | another process holds the account's instance lock (`details.pid` when known), or a request of its previous session in this process still holds its resources |
 | `auth.passkey_required` | 400 | encrypted wallet; no or wrong passkey in the configured env var |
@@ -91,7 +92,7 @@ Panics are converted to `500 internal` with a generic message.
 | `auth.network_pin_corrupt` | 500 | the account's `network.json` is unreadable; it is never rewritten from config — remove it and start on the account's network |
 | `control.forbidden` | 403 | managed server: control token (`X-Any-Control-Token`) missing or wrong |
 | `shutdown.not_managed` | 403 | standalone server refuses `POST /v1/shutdown`; use `any stop` or a signal |
-| `pair.disabled` | 409 | pairing is disabled (no `p2p.global.relayUrls` configured, or packaged relays suppressed by `p2p.enabled: false`) |
+| `pair.disabled` | 409 | pairing is disabled (no relay URLs enabled for pairing; check `GET /v1/auth` → `capabilities.pair`) |
 | `pair.busy` | 409 / snapshot | another pairing session is active in this role, or the peer session is already claimed |
 | `pair.not_found` | 404 | unknown pairing session id |
 | `pair.bad_payload` | 400 | invalid `ANYPAIR1` pairing token or relay URL not in configured `p2p.global.relayUrls` |
@@ -102,14 +103,14 @@ Panics are converted to `500 internal` with a generic message.
 | `pair.cooldown` | 429 | holder hit the wrong-code cooldown (`Retry-After` header and `details.retryAfterSeconds`) |
 | `pair.relay_unreachable` | 503 / snapshot | no pairing relay could be reached |
 | `pair.peer_disconnected` | 503 / snapshot | peer disconnected before pairing finished |
-| `pair.expired` | snapshot | pairing session deadline elapsed |
-| `pair.rejected` | snapshot | pairing cancelled locally or rejected by the peer |
-| `pair.wrong_code` | snapshot | 6-digit CPace verification failed |
+| `pair.expired` | 409 / snapshot | pairing session deadline elapsed |
+| `pair.rejected` | 409 / snapshot | pairing cancelled locally or rejected by the peer |
+| `pair.wrong_code` | 400 / snapshot | 6-digit CPace verification failed |
 | `pair.network_mismatch` | snapshot | offered account belongs to another network than this server's nodeconf or `network.json` pin |
 | `pair.bad_offer` | snapshot | invalid or tampered signed account offer |
 | `pair.grant_unconfirmed` | snapshot | account seed was already sent (`keySent: true`), but the joining device did not confirm boot |
-| `pair.protocol_error` | snapshot | pairing wire protocol violation |
-| `pair.boot_failed` | snapshot | standalone joiner failed to boot after receiving the seed |
+| `pair.protocol_error` | 400 / snapshot | pairing wire protocol violation |
+| `pair.boot_failed` | snapshot | standalone joiner failed to boot after receiving the seed (a terminal snapshot may also carry boot codes such as `storage.no_space`, `auth.account_in_use`, `auth.account_key_mismatch`, `auth.network_mismatch`, `sdk.crdt_version_newer`, `sdk.store_corrupt`, `server.shutting_down`) |
 | `identity.not_found` | 404 | the identities directory has never seen this identity |
 | `identity.icon_not_found` | 404 | no usable avatar for this identity: unknown, its profile names none, or the object is over the avatar cap |
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |
@@ -324,6 +325,7 @@ Panics are converted to `500 internal` with a generic message.
 | `storage.no_space` | 507 | the device has no disk space left — `POST /v1/auth` could not create the account dir, write the device key or open a store; free space and retry |
 | `network.unreachable` | 503 | a call that needs an answer from the any-sync network reached no coordinator or node: the child-space routes, with nothing changed; on `retry-push` also a node that gave no answer about the child's own parent. Also `DELETE` of an organization the account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete: nothing is written on this device, and the deletion can be pending on the network when the coordinator took it and its answer was lost. Repeat the call: `204` says the delete is done, by this call or the one before, and another `503` that the coordinator still gave no answer. Also an ACL operation, a join, a cancel join or the delete of a joining space the network could not take; an ACL write may have landed, so read the state before retrying it |
 | `server.unavailable` | 503 | request cancelled / server shutting down; invite create, guest key or direct add, past the wait for the space's first push, when a request that publishes the record is not answered within 30 seconds or the call does not end within its one minute (the record may stand). A logout or a shutdown does not cancel such a call, and its reply can be lost |
+| `server.shutting_down` | 503 | server is shutting down (`POST /v1/auth`, `POST /v1/auth/pair`, `POST /v1/devices/pair`) |
 | `server.internal` | 500 | the embedded usecase catalog failed to compile — on the catalog routes and on every write the catalog handles gate (type and collection create, a bundle install, an `xkey` rename) |
 | `internal` | 500 | catch-all |
 

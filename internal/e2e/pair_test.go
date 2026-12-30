@@ -1,14 +1,18 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -330,9 +334,74 @@ func waitForDeviceName(t *testing.T, base, peerID, wantName string, d time.Durat
 	}), "device %s with name %q never converged on %s (got=%+v)", peerID, wantName, base, devicesOn(t, base).Devices)
 }
 
+type cliSyncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *cliSyncBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *cliSyncBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+type pairCLIProc struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout cliSyncBuf
+	stderr cliSyncBuf
+	done   chan int
+}
+
+func (e *pairEnv) runCLI(t *testing.T, p *peer, controlTok string, args ...string) *pairCLIProc {
+	t.Helper()
+	c := &pairCLIProc{done: make(chan int, 1)}
+	c.cmd = exec.Command(e.bin, append([]string{"--addr", p.addr}, args...)...)
+	c.cmd.Env = append(os.Environ(), "ANY_DATA_DIR="+p.dataDir, "ANY_CONTROL_TOKEN="+controlTok)
+	c.cmd.Stdout, c.cmd.Stderr = &c.stdout, &c.stderr
+	var err error
+	c.stdin, err = c.cmd.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, c.cmd.Start())
+	go func() {
+		_ = c.cmd.Wait()
+		c.done <- c.cmd.ProcessState.ExitCode()
+	}()
+	t.Cleanup(func() { _ = c.cmd.Process.Kill() })
+	return c
+}
+
+func (c *pairCLIProc) waitStderrMatch(t *testing.T, pattern string) string {
+	t.Helper()
+	rx := regexp.MustCompile(pattern)
+	var match []string
+	require.Eventually(t, func() bool {
+		match = rx.FindStringSubmatch(c.stderr.String())
+		return match != nil
+	}, 30*time.Second, 20*time.Millisecond, "missing %s", pattern)
+	return match[len(match)-1]
+}
+
+func (c *pairCLIProc) waitExit(t *testing.T) int {
+	t.Helper()
+	select {
+	case code := <-c.done:
+		return code
+	case <-time.After(60 * time.Second):
+		require.FailNowf(t, "CLI still running", "stderr=%s", c.stderr.String())
+		return 0
+	}
+}
+
 // TestE2E_Pair exercises relay-only device pairing end to end against real
 // compiled `any` binaries, an unreachable any-sync nodeconf, and in-process
-// iroh relay and pkarr servers.
+// iroh relay and pkarr servers. Every subtest is self-contained.
 func TestE2E_Pair(t *testing.T) {
 	if testing.Short() {
 		t.Skip("pairing e2e boots multiple real servers; rerun without -short")
@@ -350,7 +419,7 @@ func TestE2E_Pair(t *testing.T) {
 		pkarrURL:     pkarrSrv.URL,
 	}
 
-	// Device A: standalone holder with a fresh account and one space.
+	// Device A: shared read-only standalone holder with a fresh account and one space.
 	devA := env.startStandalone(t, "devA")
 	var created api.AuthResponse
 	mustJSON(t, http.MethodPost, devA.base+"/v1/auth", `{}`, http.StatusOK, &created)
@@ -367,16 +436,9 @@ func TestE2E_Pair(t *testing.T) {
 	clA := client.New(devA.addr, 30*time.Second)
 	streamA := client.New(devA.addr, 0)
 
-	var (
-		devB  *peer
-		selfB string
-	)
-
-	parentT := t
-
-	// 1. Standalone Joiner displays / Holder scans.
-	t.Run("standalone_joiner_displays_holder_scans", func(t *testing.T) {
-		devB = env.startStandalone(parentT, "devB")
+	// 1. Standalone Joiner displays / Holder scans + phrase upgrade on running seed-only server.
+	t.Run("standalone_joiner_displays_and_phrase_upgrade", func(t *testing.T) {
+		devB := env.startStandalone(t, "devB")
 		res := runPairExchange(t, pairExchangeOpts{
 			holderClient:   clA,
 			holderStreamCl: streamA,
@@ -391,30 +453,35 @@ func TestE2E_Pair(t *testing.T) {
 		assert.Equal(t, created.AccountId, stB.AccountId)
 		assert.True(t, stB.Capabilities.Pair)
 
-		selfB = devicesOn(t, devB.base).Self
+		selfB := devicesOn(t, devB.base).Self
 		require.NotEmpty(t, selfB)
 		assert.Equal(t, res.joinerSnap.PeerId, selfB)
 		assert.NotEqual(t, selfA, selfB)
 
-		// Verify seed-only wallet persisted on disk under devB's account dir.
-		acctDirB := config.AccountDir(devB.dataDir, created.AccountId)
-		_, err := os.Stat(config.WalletPath(config.Config{}, acctDirB))
-		require.NoError(t, err, "standalone paired joiner must persist wallet.key")
+		// Verify seed-only wallet.key contents on disk (accountSeed present, no mnemonic).
+		walletPath := config.WalletPath(config.Config{}, config.AccountDir(devB.dataDir, created.AccountId))
+		rawWallet, err := os.ReadFile(walletPath)
+		require.NoError(t, err)
+		assert.Contains(t, string(rawWallet), `"accountSeed"`)
+		assert.NotContains(t, string(rawWallet), `"mnemonic"`)
 
 		waitForSpace(t, devB.base, space.Id, 2*time.Minute)
 		waitForDeviceName(t, devB.base, selfB, "SSH Box", 2*time.Minute)
 		waitForDeviceName(t, devA.base, selfB, "SSH Box", 2*time.Minute)
+
+		// Phrase upgrade works in place on the running standalone seed-only server.
+		var upResp api.AuthResponse
+		mustJSON(t, http.MethodPost, devB.base+"/v1/auth", `{"mnemonic":"`+created.Mnemonic+`"}`, http.StatusOK, &upResp)
+		assert.True(t, upResp.AlreadyAuthorized)
+		rawUpgraded, err := os.ReadFile(walletPath)
+		require.NoError(t, err)
+		assert.Contains(t, string(rawUpgraded), `"mnemonic"`)
+		assert.Equal(t, selfB, devicesOn(t, devB.base).Self)
 	})
 
-	var (
-		devM  *peer
-		tokM  string
-		selfM string
-	)
-
-	// 2. Holder displays / Managed Joiner scans.
-	t.Run("holder_displays_managed_joiner_scans", func(t *testing.T) {
-		devM, tokM = env.startManaged(parentT, "devM")
+	// 2. Holder displays / Managed Joiner scans + idempotent re-pair on already-authorized managed server.
+	t.Run("holder_displays_managed_joiner_and_repair", func(t *testing.T) {
+		devM, tokM := env.startManaged(t, "devM")
 		clM := client.New(devM.addr, 30*time.Second).WithControlToken(tokM)
 		streamM := client.New(devM.addr, 0).WithControlToken(tokM)
 
@@ -432,30 +499,20 @@ func TestE2E_Pair(t *testing.T) {
 		stM := waitForAuthorized(t, devM.base, 2*time.Minute)
 		assert.Equal(t, created.AccountId, stM.AccountId)
 
-		// Managed mode must never write wallet.key to disk.
 		acctDirM := config.AccountDir(devM.dataDir, created.AccountId)
 		_, err := os.Stat(config.WalletPath(config.Config{}, acctDirM))
 		assert.True(t, os.IsNotExist(err), "managed joiner must not write wallet.key")
 
-		selfM = devicesOn(t, devM.base).Self
+		selfM := devicesOn(t, devM.base).Self
 		require.NotEmpty(t, selfM)
 		assert.Equal(t, res.joinerSnap.PeerId, selfM)
 		assert.NotEqual(t, selfA, selfM)
-		if selfB != "" {
-			assert.NotEqual(t, selfB, selfM)
-		}
 
 		waitForSpace(t, devM.base, space.Id, 2*time.Minute)
 		waitForDeviceName(t, devM.base, selfM, "Managed App", 2*time.Minute)
-	})
 
-	// 3. Managed alreadyAuthorized boot notification completes pairing.
-	t.Run("managed_already_authorized_completes_pairing", func(t *testing.T) {
-		require.NotNil(t, devM, "managed joiner from prior subtest required")
-		clM := client.New(devM.addr, 30*time.Second).WithControlToken(tokM)
-		streamM := client.New(devM.addr, 0).WithControlToken(tokM)
-
-		res := runPairExchange(t, pairExchangeOpts{
+		// Re-pairing the same account completes via alreadyAuthorized boot notification.
+		res2 := runPairExchange(t, pairExchangeOpts{
 			holderClient:    clA,
 			holderStreamCl:  streamA,
 			joinerClient:    clM,
@@ -466,15 +523,26 @@ func TestE2E_Pair(t *testing.T) {
 			managedJoiner:   true,
 			wantAlreadyAuth: true,
 		})
-		assert.Equal(t, selfM, res.joinerSnap.PeerId)
-		assert.Equal(t, selfM, res.holderSnap.PeerId)
+		assert.Equal(t, selfM, res2.joinerSnap.PeerId)
+		assert.Equal(t, selfM, res2.holderSnap.PeerId)
 	})
 
-	// 4. Chained pairing from seed-only holder (Device A -> Device B -> Device C).
+	// 3. Chained pairing from a seed-only holder (Device A -> Device B -> Device C).
 	t.Run("chained_pairing_from_seed_only_holder", func(t *testing.T) {
-		require.NotNil(t, devB, "seed-only holder from first subtest required")
-		devC := env.startStandalone(t, "devC")
+		devB := env.startStandalone(t, "devB-chain")
+		runPairExchange(t, pairExchangeOpts{
+			holderClient:   clA,
+			holderStreamCl: streamA,
+			joinerClient:   client.New(devB.addr, 30*time.Second),
+			joinerStreamCl: client.New(devB.addr, 0),
+			deviceName:     "Chain Middle",
+			wantAccountID:  created.AccountId,
+			joinerDisplays: true,
+		})
+		waitForAuthorized(t, devB.base, 2*time.Minute)
+		selfB := devicesOn(t, devB.base).Self
 
+		devC := env.startStandalone(t, "devC-chain")
 		res := runPairExchange(t, pairExchangeOpts{
 			holderClient:   client.New(devB.addr, 30*time.Second),
 			holderStreamCl: client.New(devB.addr, 0),
@@ -496,5 +564,33 @@ func TestE2E_Pair(t *testing.T) {
 
 		waitForSpace(t, devC.base, space.Id, 2*time.Minute)
 		waitForDeviceName(t, devC.base, selfC, "Chained Box", 2*time.Minute)
+	})
+
+	// 4. End-to-end CLI flow (`any auth pair` + `any devices pair`) against real servers.
+	t.Run("cli_both_sides", func(t *testing.T) {
+		devB := env.startStandalone(t, "devB-cli")
+		jCLI := env.runCLI(t, devB, "", "auth", "pair", "--device-name", "CLI Box")
+		tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+
+		hCLI := env.runCLI(t, devA, "", "devices", "pair")
+		_, _ = io.WriteString(hCLI.stdin, " "+strings.ToLower(tok)+" \r\ny\n")
+		code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
+		_, _ = io.WriteString(jCLI.stdin, code+"\ny\n")
+
+		require.Equal(t, 0, jCLI.waitExit(t), jCLI.stderr.String())
+		require.Equal(t, 0, hCLI.waitExit(t), hCLI.stderr.String())
+
+		var jOut api.AuthPairSnapshot
+		require.NoError(t, json.Unmarshal([]byte(jCLI.stdout.String()), &jOut))
+		assert.Equal(t, "completed", jOut.State)
+		assert.Equal(t, created.AccountId, jOut.AccountId)
+		assert.Empty(t, jOut.Payload)
+
+		var hOut api.DevicePairSnapshot
+		require.NoError(t, json.Unmarshal([]byte(hCLI.stdout.String()), &hOut))
+		assert.Equal(t, "completed", hOut.State)
+		assert.True(t, hOut.KeySent)
+		assert.Empty(t, hOut.Code)
+		assert.Empty(t, hOut.Payload)
 	})
 }

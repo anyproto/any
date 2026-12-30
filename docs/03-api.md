@@ -376,11 +376,12 @@ follow a login, read `GET /v1/auth`, then repeat
 above 25 s. A change between two calls is never lost: the next call
 answers at once.
 
-A managed server reports every capability `true` and an empty
-`accounts` list: it holds no keys, so the client owns the account list
-(build the picker from its keystore). Clients read this before rendering
-any sign-out / switch / quit affordance and show each only where its bit
-is true.
+A managed server reports `deauthorize`, `switchAccount` and `shutdown`
+`true` (`pair` follows `30-global-p2p.md`) and an empty `accounts` list:
+it holds no keys, so the client owns the account list (build the picker
+from its keystore). Clients read this before rendering any sign-out /
+switch / quit / pairing affordance and show each only where its bit is
+true.
 
 ```json
 // POST /v1/auth — mnemonic, accountKey and accountId are mutually exclusive:
@@ -6272,8 +6273,9 @@ keeps the QUIC listener down.
   of `32-local-auth.md` § Requiring tokens have it.
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
   on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,
-  `/v1/openapi.json`, `/v1/local-discovery` and `/v1/auth` until an
-  account is booted — it gates server state, not the caller.
+  `/v1/openapi.json`, `/v1/local-discovery`, `/v1/auth`,
+  `/v1/auth/derive` and `/v1/auth/pair*` until an account is booted — it
+  gates server state, not the caller.
 - **Tech-space guard**: a per-space route naming the tech space that is
   not on its allowlist answers `405 space.unsupported` (§ Bundles →
   Tech-space bundles).
