@@ -372,19 +372,22 @@ func (c *pairCLIChild) waitStderr(t *testing.T, sub string) {
 }
 
 type fakePairServer struct {
-	mu        sync.Mutex
-	calls     []string
-	bodies    map[string]string
-	snaps     chan any
-	mode      string
-	accountId string
-	code      string
-	startErr  int
-	deleteErr int
-	startFn   func(w http.ResponseWriter, r *http.Request)
-	authFn    func(w http.ResponseWriter, r *http.Request)
-	onCode    func(string)
-	onConfirm func()
+	mu            sync.Mutex
+	calls         []string
+	bodies        map[string]string
+	snaps         chan any
+	mode          string
+	accountId     string
+	loginPending  bool
+	code          string
+	startErr      int
+	deleteErr     int
+	holderGetSnap *api.DevicePairSnapshot
+	startFn       func(w http.ResponseWriter, r *http.Request)
+	claimFn       func(w http.ResponseWriter, r *http.Request)
+	authFn        func(w http.ResponseWriter, r *http.Request)
+	onCode        func(string)
+	onConfirm     func()
 }
 
 func newFakePairServer() *fakePairServer {
@@ -420,11 +423,15 @@ func (f *fakePairServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case key == "GET /v1/auth":
-		_ = json.NewEncoder(w).Encode(api.AuthStatusResponse{
+		resp := api.AuthStatusResponse{
 			Mode:       f.mode,
 			AccountId:  f.accountId,
 			Authorized: f.accountId != "",
-		})
+		}
+		if f.loginPending {
+			resp.Login = &api.LoginState{AccountId: "Apending", Sync: "offline"}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	case key == "POST /v1/auth":
 		f.authFn(w, r)
 	case key == "POST /v1/auth/pair", key == "POST /v1/devices/pair":
@@ -479,7 +486,17 @@ func (f *fakePairServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	case strings.HasSuffix(key, "/claim"):
+		if f.claimFn != nil {
+			f.claimFn(w, r)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(api.AuthPairClaimResponse{AccountId: "Aacc", AccountKey: "SEEDSEEDSEED"})
+	case key == "GET /v1/devices/pair/p1":
+		if f.holderGetSnap != nil {
+			_ = json.NewEncoder(w).Encode(f.holderGetSnap)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.DevicePairSnapshot{PairingId: "p1", Mode: "display", State: "failed"})
 	case key == "POST /v1/devices/pair/p1/confirm":
 		_ = json.NewEncoder(w).Encode(api.DevicePairConfirmResponse{Code: f.code})
 		if f.onConfirm != nil {
@@ -561,7 +578,12 @@ func TestPairCLI_PromptEOFAndBadCodeReprompt(t *testing.T) {
 		require.NoError(t, c2.stdin.Close())
 		assert.Equal(t, 1, c2.waitExit(t))
 		assert.NotContains(t, c2.stderr.String(), "rejected by user")
-		assert.True(t, f2.hasCall(holdDel))
+		f3 := newFakePairServer()
+		f3.snaps <- api.AuthPairSnapshot{State: "offered", Offer: &api.PairOffer{AccountId: "Aacc", NetworkId: "N"}}
+		c3 := startPairCLIChild(t, startFakePairHTTP(t, f3), "auth", "pair", "--no-qr")
+		require.NoError(t, c3.stdin.Close())
+		assert.Equal(t, 1, c3.waitExit(t))
+		assert.True(t, f3.hasCall(joinDel))
 	})
 
 	t.Run("five_digit_code_reprompts_without_cancel", func(t *testing.T) {
@@ -569,6 +591,7 @@ func TestPairCLI_PromptEOFAndBadCodeReprompt(t *testing.T) {
 		var gotCode string
 		f.onCode = func(code string) {
 			gotCode = code
+			f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
 			f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}
 			f.snaps <- api.SubscribeClosedSessionEnded
 		}
@@ -578,36 +601,29 @@ func TestPairCLI_PromptEOFAndBadCodeReprompt(t *testing.T) {
 		assert.Equal(t, 0, c.waitExit(t), c.stderr.String())
 		assert.Equal(t, "493201", gotCode)
 		assert.False(t, f.hasCall(joinDel))
+		assert.False(t, f.hasCall("POST /v1/auth/pair/p1/claim"), "standalone joiner must never call /claim")
 		assert.Contains(t, c.stderr.String(), "Code must be 6 digits.")
 		assert.NotContains(t, c.stdout.String(), "accountKey")
 	})
 
-	t.Run("empty_line_ignored_at_yes_no_prompts", func(t *testing.T) {
-		// Holder approve prompt: trailing empty line after token does not reject.
-		fH := newFakePairServer()
-		fH.onConfirm = func() {
-			fH.snaps <- api.DevicePairSnapshot{State: "completed", KeySent: true, PeerId: "12D3KooW"}
-			fH.snaps <- api.SubscribeClosedSessionEnded
-		}
-		fH.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: &api.PairPeerInfo{Name: "x"}}
-		cH := startPairCLIChild(t, startFakePairHTTP(t, fH), "devices", "pair")
-		_, _ = io.WriteString(cH.stdin, "ANYPAIR1TOK\n\n\ny\n")
-		assert.Equal(t, 0, cH.waitExit(t), cH.stderr.String())
-		assert.True(t, fH.hasCall("POST /v1/devices/pair/p1/confirm"))
-		assert.False(t, fH.hasCall(holdDel))
+	t.Run("empty_line_and_decline_at_yes_no_cancel", func(t *testing.T) {
+		for _, ans := range []string{"\n", "n\n", "maybe\n"} {
+			fH := newFakePairServer()
+			fH.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: &api.PairPeerInfo{Name: "x"}}
+			cH := startPairCLIChild(t, startFakePairHTTP(t, fH), "devices", "pair", "--display", "--no-qr")
+			_, _ = io.WriteString(cH.stdin, ans)
+			assert.Equal(t, 1, cH.waitExit(t), "holder ans=%q stderr=%s", ans, cH.stderr.String())
+			assert.False(t, fH.hasCall("POST /v1/devices/pair/p1/confirm"), "holder ans=%q", ans)
+			assert.True(t, fH.hasCall(holdDel), "holder ans=%q", ans)
 
-		// Joiner offer prompt: empty line before "y" does not reject.
-		fJ := newFakePairServer()
-		fJ.onConfirm = func() {
-			fJ.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}
-			fJ.snaps <- api.SubscribeClosedSessionEnded
+			fJ := newFakePairServer()
+			fJ.snaps <- api.AuthPairSnapshot{State: "offered", Offer: &api.PairOffer{AccountId: "Aacc", NetworkId: "N"}}
+			cJ := startPairCLIChild(t, startFakePairHTTP(t, fJ), "auth", "pair", "--no-qr")
+			_, _ = io.WriteString(cJ.stdin, ans)
+			assert.Equal(t, 1, cJ.waitExit(t), "joiner ans=%q stderr=%s", ans, cJ.stderr.String())
+			assert.False(t, fJ.hasCall("POST /v1/auth/pair/p1/confirm"), "joiner ans=%q", ans)
+			assert.True(t, fJ.hasCall(joinDel), "joiner ans=%q", ans)
 		}
-		fJ.snaps <- api.AuthPairSnapshot{State: "offered", Offer: &api.PairOffer{AccountId: "Aacc", NetworkId: "N"}}
-		cJ := startPairCLIChild(t, startFakePairHTTP(t, fJ), "auth", "pair", "--no-qr")
-		_, _ = io.WriteString(cJ.stdin, "\n   \ny\n")
-		assert.Equal(t, 0, cJ.waitExit(t), cJ.stderr.String())
-		assert.True(t, fJ.hasCall("POST /v1/auth/pair/p1/confirm"))
-		assert.False(t, fJ.hasCall(joinDel))
 	})
 
 	t.Run("session_ends_while_waiting_at_prompt", func(t *testing.T) {
@@ -641,6 +657,22 @@ func TestPairCLI_HostileServerStringsAndExitCodes(t *testing.T) {
 			}
 		}
 		assert.Less(t, len(c.stderr.String()), 1024)
+
+		// Holder peer metadata is also sanitized in both stderr and stdout JSON.
+		fH := newFakePairServer()
+		peer := &api.PairPeerInfo{Name: hostile, OS: "linux\x1b[31m", Version: "1.0\u202e"}
+		fH.onConfirm = func() {
+			fH.snaps <- api.DevicePairSnapshot{State: "completed", Peer: peer, PeerId: "12D3KooW\x1b[0m", KeySent: true}
+			fH.snaps <- api.SubscribeClosedSessionEnded
+		}
+		fH.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: peer}
+		cH := startPairCLIChild(t, startFakePairHTTP(t, fH), "devices", "pair", "--display", "--no-qr", "--yes")
+		require.Equal(t, 0, cH.waitExit(t), cH.stderr.String())
+		for name, s := range map[string]string{"stderr": cH.stderr.String(), "stdout": cH.stdout.String()} {
+			for _, bad := range []string{"\x1b", "\u202e", "\u009b", "\r"} {
+				assert.NotContains(t, s, bad, "holder %s carries %q", name, bad)
+			}
+		}
 	})
 
 	t.Run("exit_codes_and_stream_close_reasons", func(t *testing.T) {
@@ -686,12 +718,23 @@ func TestPairCLI_ManagedPrecheckAndSlowBoot(t *testing.T) {
 	const joinDel = "DELETE /v1/auth/pair/p1"
 
 	t.Run("managed_preflight_no_replace", func(t *testing.T) {
-		f := newFakePairServer()
-		f.mode, f.accountId = "managed", "Aother"
-		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr", "--yes")
-		assert.Equal(t, 1, c.waitExit(t))
-		assert.False(t, f.hasCall("POST /v1/auth/pair"))
-		assert.Contains(t, c.stderr.String(), "--replace")
+		for _, tc := range []struct {
+			name    string
+			acctID  string
+			pending bool
+		}{
+			{"authorized", "Aother", false},
+			{"login_pending", "", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFakePairServer()
+				f.mode, f.accountId, f.loginPending = "managed", tc.acctID, tc.pending
+				c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr", "--yes")
+				assert.Equal(t, 1, c.waitExit(t))
+				assert.False(t, f.hasCall("POST /v1/auth/pair"))
+				assert.Contains(t, c.stderr.String(), "--replace")
+			})
+		}
 	})
 
 	t.Run("slow_boot_ignores_default_http_timeout", func(t *testing.T) {
@@ -766,13 +809,41 @@ func TestPairCLI_ManagedPrecheckAndSlowBoot(t *testing.T) {
 				require.NoError(t, json.Unmarshal([]byte(c.stdout.String()), &out), "stdout=%q", c.stdout.String())
 				assert.Equal(t, "SEEDSEEDSEED", out.AccountKey)
 				assert.Equal(t, "Aacc", out.AccountId)
+				assert.NotContains(t, c.stderr.String(), "SEEDSEEDSEED")
+				assert.Contains(t, strings.ToLower(c.stderr.String()), "account key")
 			})
 		}
 	})
+
+	t.Run("signal_during_in_flight_claim_preserves_key", func(t *testing.T) {
+		inClaim := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.claimFn = func(w http.ResponseWriter, _ *http.Request) {
+			close(inClaim)
+			<-release
+			_ = json.NewEncoder(w).Encode(api.AuthPairClaimResponse{AccountId: "Aacc", AccountKey: "SEEDSEEDSEED"})
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr", "--yes")
+		select {
+		case <-inClaim:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /claim was never reached")
+		}
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		time.Sleep(40 * time.Millisecond)
+		close(release)
+		assert.Equal(t, 1, c.waitExit(t))
+		assert.Contains(t, c.stdout.String(), "SEEDSEEDSEED")
+		assert.NotContains(t, c.stderr.String(), "SEEDSEEDSEED")
+		assert.True(t, f.hasCall(joinDel), "expected DELETE to free pairing slot when interrupted after claim")
+	})
 }
 
-func TestPairCLI_HolderKeySentWarningStartGraceAndCancelWarning(t *testing.T) {
-	t.Run("holder_warns_after_key_sent_on_every_non_completed_exit", func(t *testing.T) {
+func TestPairCLI_HolderKeySentWarning(t *testing.T) {
+	t.Run("warns_after_key_sent_on_every_non_completed_exit", func(t *testing.T) {
 		for _, tc := range []struct {
 			name     string
 			event    any
@@ -801,67 +872,105 @@ func TestPairCLI_HolderKeySentWarningStartGraceAndCancelWarning(t *testing.T) {
 		}
 	})
 
-	t.Run("start_post_signal_grace_cancels_created_session", func(t *testing.T) {
-		inStart := make(chan struct{})
-		release := make(chan struct{})
+	t.Run("does_not_warn_when_key_not_sent", func(t *testing.T) {
 		f := newFakePairServer()
-		f.startFn = func(w http.ResponseWriter, _ *http.Request) {
-			close(inStart)
-			<-release
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(api.PairStartResponse{
-				PairingId: "p1",
-				Mode:      "display",
-				Payload:   "ANYPAIR1" + strings.Repeat("A", 64),
-				ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
-			})
-		}
-		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
-		select {
-		case <-inStart:
-		case <-time.After(5 * time.Second):
-			require.FailNow(t, "POST /v1/auth/pair was never reached")
-		}
-		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
-		time.Sleep(30 * time.Millisecond)
-		close(release)
-		assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
-		assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"), "expected session cancel after in-flight start completed")
-	})
-
-	t.Run("failed_cancel_warns_on_stderr", func(t *testing.T) {
-		f := newFakePairServer()
-		f.deleteErr = http.StatusInternalServerError
-		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
-		c.waitStderr(t, "Waiting for the other device")
+		f.holderGetSnap = &api.DevicePairSnapshot{PairingId: "p1", State: "failed", KeySent: false}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr")
+		c.waitStderr(t, "Waiting for the joining device")
 		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
 		assert.Equal(t, 1, c.waitExit(t))
-		assert.Contains(t, c.stderr.String(), "WARNING: failed to cancel pairing session")
+		assert.NotContains(t, c.stderr.String(), "WARNING: account key was already sent")
+	})
+
+	t.Run("warns_via_post_cancel_get_when_grant_raced_sigint", func(t *testing.T) {
+		f := newFakePairServer()
+		f.holderGetSnap = &api.DevicePairSnapshot{PairingId: "p1", State: "failed", KeySent: true}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr")
+		c.waitStderr(t, "Waiting for the joining device")
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		assert.Equal(t, 1, c.waitExit(t))
+		assert.Contains(t, c.stderr.String(), "WARNING: account key was already sent")
 	})
 }
 
+func TestPairCLI_StartPostSignalGraceCancelsSession(t *testing.T) {
+	inStart := make(chan struct{})
+	release := make(chan struct{})
+	f := newFakePairServer()
+	f.startFn = func(w http.ResponseWriter, _ *http.Request) {
+		close(inStart)
+		<-release
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(api.PairStartResponse{
+			PairingId: "p1",
+			Mode:      "display",
+			Payload:   "ANYPAIR1" + strings.Repeat("A", 64),
+			ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
+		})
+	}
+	c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
+	select {
+	case <-inStart:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "POST /v1/auth/pair was never reached")
+	}
+	require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+	time.Sleep(30 * time.Millisecond)
+	close(release)
+	assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
+	assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"), "expected session cancel after in-flight start completed")
+}
+
+func TestPairCLI_FailedCancelWarnsOnStderr(t *testing.T) {
+	f := newFakePairServer()
+	f.deleteErr = http.StatusInternalServerError
+	c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
+	c.waitStderr(t, "Waiting for the other device")
+	require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+	assert.Equal(t, 1, c.waitExit(t))
+	assert.Contains(t, c.stderr.String(), "WARNING: failed to cancel pairing session")
+}
+
 func TestPairCLI_QRInvertAndLightTerminalAutoDetect(t *testing.T) {
-	renderQR := func(t *testing.T, extraEnv []string, extraArgs ...string) string {
+	renderQR := func(t *testing.T, cmdArgs, extraEnv []string, extraArgs ...string) (art, fullStderr string) {
 		t.Helper()
 		f := newFakePairServer()
-		f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}
+		if cmdArgs[0] == "auth" {
+			f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}
+		} else {
+			f.snaps <- api.DevicePairSnapshot{State: "completed", PeerId: "12D3KooW", KeySent: true}
+		}
 		f.snaps <- api.SubscribeClosedSessionEnded
-		args := append([]string{"auth", "pair"}, extraArgs...)
+		args := append(append([]string(nil), cmdArgs...), extraArgs...)
 		c := startPairCLIChildEnv(t, startFakePairHTTP(t, f), extraEnv, args...)
 		require.Equal(t, 0, c.waitExit(t), c.stderr.String())
 		stderr := c.stderr.String()
 		beforeTok, _, ok := strings.Cut(stderr, "Pairing token:")
 		require.True(t, ok, "missing pairing token header in stderr: %q", stderr)
-		return strings.TrimRight(beforeTok, "\n")
+		return strings.TrimRight(beforeTok, "\n"), stderr
 	}
 
-	dark := renderQR(t, []string{"COLORFGBG=15;0"})
-	lightFlag := renderQR(t, []string{"COLORFGBG=15;0"}, "--invert-qr")
-	lightEnv := renderQR(t, []string{"COLORFGBG=0;15"})
+	// Both auth pair and devices pair --display honor --invert-qr, --invert-qr=false, and COLORFGBG.
+	for _, cmdArgs := range [][]string{{"auth", "pair"}, {"devices", "pair", "--display"}} {
+		dark, darkStderr := renderQR(t, cmdArgs, []string{"COLORFGBG=15;0"})
+		lightFlag, _ := renderQR(t, cmdArgs, []string{"COLORFGBG=15;0"}, "--invert-qr")
+		lightEnv, _ := renderQR(t, cmdArgs, []string{"COLORFGBG=0;15"})
+		overrideOff, _ := renderQR(t, cmdArgs, []string{"COLORFGBG=0;15"}, "--invert-qr=false")
 
-	assert.NotEmpty(t, dark)
-	assert.LessOrEqual(t, len(strings.Split(dark, "\n")), 24)
-	assert.LessOrEqual(t, len(strings.Split(lightFlag, "\n")), 24)
-	assert.NotEqual(t, dark, lightFlag, "--invert-qr should invert dark/light quiet zone")
-	assert.Equal(t, lightFlag, lightEnv, "COLORFGBG=0;15 should auto-enable inverted light-terminal QR")
+		assert.NotEmpty(t, dark)
+		assert.NotEqual(t, dark, lightFlag, "%v --invert-qr should invert QR polarity", cmdArgs)
+		assert.Equal(t, lightFlag, lightEnv, "%v COLORFGBG=0;15 should auto-enable inverted QR", cmdArgs)
+		assert.Equal(t, dark, overrideOff, "%v --invert-qr=false should override COLORFGBG=0;15", cmdArgs)
+
+		// Full QR + wrapped token + waiting status must fit within 24 terminal rows (80 cols).
+		rows := 0
+		for _, line := range strings.Split(strings.TrimSuffix(darkStderr, "\n"), "\n") {
+			if len(line) == 0 {
+				rows++
+				continue
+			}
+			rows += (len([]rune(line)) + 79) / 80
+		}
+		assert.LessOrEqual(t, rows, 24, "%v exceeded 24 rows on 80x24 terminal", cmdArgs)
+	}
 }

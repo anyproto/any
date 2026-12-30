@@ -28,6 +28,8 @@ import (
 const (
 	pairCancelTimeout    = 3 * time.Second
 	pairStartCancelGrace = 150 * time.Millisecond
+	pairClaimMinTimeout  = 30 * time.Second
+	pairClaimCancelGrace = 5 * time.Second
 	maxPairDisplayID     = 128
 	pairSSEBufferDepth   = 16
 )
@@ -175,12 +177,11 @@ type pairStreamPrompt[T any] struct {
 	onSnap     func(T)
 }
 
-func (p *pairStreamPrompt[T]) readLine(prompt string, skipEmpty bool) promptOutcome[T] {
+func (p *pairStreamPrompt[T]) readLine(prompt string) promptOutcome[T] {
 	p.outErr.print(prompt)
 	for {
 		select {
 		case <-p.ctx.Done():
-			p.outErr.println("")
 			return promptOutcome[T]{err: p.ctx.Err()}
 		case item := <-p.ch:
 			if item.done || (item.hasSnap && p.isTerminal(item.snap)) {
@@ -195,43 +196,47 @@ func (p *pairStreamPrompt[T]) readLine(prompt string, skipEmpty bool) promptOutc
 				p.outErr.println("")
 				return promptOutcome[T]{err: res.err}
 			}
-			if skipEmpty && res.line == "" {
-				continue
-			}
 			return promptOutcome[T]{line: res.line}
 		}
 	}
 }
 
 type authPairRunner struct {
-	parentCtx      context.Context
-	ctx            context.Context
-	opts           authPairOpts
-	stdout         io.Writer
-	outErr         *pairStderr
-	lr             *lineReader
-	cl             *client.Client
-	streamCl       *client.Client
-	ch             <-chan pairSSEItem[api.AuthPairSnapshot]
-	stopStream     context.CancelFunc
-	pairingID      string
-	mode           string
-	managed        bool
-	connectedShown bool
-	codeSubmitted  bool
-	offerConfirmed bool
-	grantHandled   bool
-	claimedAccount string
-	claimedKey     string
-	lastSnap       api.AuthPairSnapshot
-	haveSnap       bool
-	outputPrinted  bool
+	parentCtx          context.Context
+	ctx                context.Context
+	opts               authPairOpts
+	stdout             io.Writer
+	outErr             *pairStderr
+	lr                 *lineReader
+	cl                 *client.Client
+	streamCl           *client.Client
+	ch                 <-chan pairSSEItem[api.AuthPairSnapshot]
+	stopStream         context.CancelFunc
+	pairingID          string
+	mode               string
+	managed            bool
+	connectedShown     bool
+	codeSubmitted      bool
+	offerConfirmed     bool
+	grantHandled       bool
+	authorizedOnServer bool
+	claimedAccount     string
+	claimedKey         string
+	lastSnap           api.AuthPairSnapshot
+	haveSnap           bool
+	outputPrinted      bool
 }
 
 func (r *authPairRunner) run() (err error) {
 	defer func() {
-		r.emitClaimedKeyIfUnprinted()
-		err = normalizePairExitErr(r.parentCtx, r.ctx, err)
+		if writeErr := r.emitClaimedKeyIfUnprinted(); writeErr != nil {
+			if err == nil {
+				err = writeErr
+			} else {
+				err = fmt.Errorf("%w; %v", err, writeErr)
+			}
+		}
+		err = normalizePairExitErr(r.parentCtx, r.ctx, r.authorizedOnServer, err)
 	}()
 
 	authStatus, err := r.cl.AuthStatus(r.ctx)
@@ -353,7 +358,7 @@ func (r *authPairRunner) promptCode() (done bool, err error) {
 		onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
 	}
 	for {
-		out := p.readLine("Enter 6-digit verification code: ", false)
+		out := p.readLine("Enter 6-digit verification code: ")
 		if out.fromSSE {
 			return true, r.finishItem(out.sseItem)
 		}
@@ -393,7 +398,7 @@ func (r *authPairRunner) promptOffer(snap api.AuthPairSnapshot) (done bool, err 
 			isTerminal: isJoinerTerminal,
 			onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
 		}
-		out := p.readLine("Accept this account? [y/N]: ", true)
+		out := p.readLine("Accept this account? [y/N]: ")
 		if out.fromSSE {
 			return true, r.finishItem(out.sseItem)
 		}
@@ -418,23 +423,34 @@ func (r *authPairRunner) handleGrant() (done bool, err error) {
 		r.outErr.println("Account key received — booting account...")
 		return false, nil
 	}
-	claimed, err := r.cl.AuthPairClaim(r.ctx, r.pairingID)
+	if r.ctx.Err() != nil {
+		r.cancelSession()
+		return true, r.ctx.Err()
+	}
+	claimCtx, stopClaim := pairClaimContext(r.ctx, max(flags.Timeout, pairClaimMinTimeout))
+	claimed, err := r.streamCl.AuthPairClaim(claimCtx, r.pairingID)
+	stopClaim()
 	if err != nil {
 		r.cancelSession()
 		return true, err
 	}
 	r.claimedAccount = claimed.AccountId
 	r.claimedKey = claimed.AccountKey
+	if r.ctx.Err() != nil {
+		r.cancelSession()
+		return true, r.ctx.Err()
+	}
 	if _, err := r.streamCl.Authorize(r.ctx, api.AuthRequest{
 		AccountKey: claimed.AccountKey,
 		Replace:    r.opts.replace,
 	}); err != nil {
 		var srvErr *client.ServerError
-		if errors.As(err, &srvErr) {
+		if errors.As(err, &srvErr) || r.ctx.Err() != nil {
 			r.cancelSession()
 		}
 		return true, err
 	}
+	r.authorizedOnServer = true
 	return false, nil
 }
 
@@ -444,11 +460,7 @@ func (r *authPairRunner) finishItem(item pairSSEItem[api.AuthPairSnapshot]) erro
 	}
 	if r.haveSnap && r.lastSnap.State == "completed" {
 		r.stopStream()
-		r.outputPrinted = true
-		return writeIndentedJSON(r.stdout, authPairCLIOutput{
-			AuthPairSnapshot: sanitizeAuthPairSnapshot(r.lastSnap),
-			AccountKey:       r.claimedKey,
-		})
+		return r.writeAuthOutput(r.lastSnap)
 	}
 	if r.haveSnap && r.lastSnap.State == "failed" {
 		r.stopStream()
@@ -470,9 +482,31 @@ func (r *authPairRunner) cancelSession() {
 	warnCancelFailure(r.outErr, r.cl.AuthPairCancel(cctx, r.pairingID))
 }
 
-func (r *authPairRunner) emitClaimedKeyIfUnprinted() {
+func (r *authPairRunner) writeAuthOutput(snap api.AuthPairSnapshot) error {
+	r.outputPrinted = true
+	err := writeIndentedJSON(r.stdout, authPairCLIOutput{
+		AuthPairSnapshot: sanitizeAuthPairSnapshot(snap),
+		AccountKey:       r.claimedKey,
+	})
+	if err != nil {
+		if r.claimedKey != "" {
+			r.outErr.println("ERROR: account key was claimed from the server, but writing it to stdout failed; the one-shot claim cannot be repeated — pair again to obtain a new grant.")
+		}
+		return fmt.Errorf("write pairing output to stdout: %w", err)
+	}
+	if r.claimedKey != "" {
+		if r.authorizedOnServer {
+			r.outErr.println("Paired and authorized on server; full account key JSON written to stdout — store it securely.")
+		} else {
+			r.outErr.println("Full account key JSON written to stdout — store it securely before retrying POST /v1/auth.")
+		}
+	}
+	return nil
+}
+
+func (r *authPairRunner) emitClaimedKeyIfUnprinted() error {
 	if r.claimedKey == "" || r.outputPrinted {
-		return
+		return nil
 	}
 	snap := r.lastSnap
 	if !r.haveSnap {
@@ -485,11 +519,7 @@ func (r *authPairRunner) emitClaimedKeyIfUnprinted() {
 	if snap.AccountId == "" {
 		snap.AccountId = r.claimedAccount
 	}
-	r.outputPrinted = true
-	_ = writeIndentedJSON(r.stdout, authPairCLIOutput{
-		AuthPairSnapshot: sanitizeAuthPairSnapshot(snap),
-		AccountKey:       r.claimedKey,
-	})
+	return r.writeAuthOutput(snap)
 }
 
 type devicePairRunner struct {
@@ -518,7 +548,7 @@ func (r *devicePairRunner) run() (err error) {
 		if r.sawKeySent && !r.completed {
 			warnKeySent(r.outErr)
 		}
-		err = normalizePairExitErr(r.parentCtx, r.ctx, err)
+		err = normalizePairExitErr(r.parentCtx, r.ctx, false, err)
 	}()
 
 	req := api.DevicePairStartRequest{Mode: "scan"}
@@ -629,7 +659,7 @@ func (r *devicePairRunner) promptApproval(snap api.DevicePairSnapshot) (done boo
 			isTerminal: isHolderTerminal,
 			onSnap:     r.noteSnap,
 		}
-		out := p.readLine("Approve this device? [y/N]: ", true)
+		out := p.readLine("Approve this device? [y/N]: ")
 		if out.fromSSE {
 			return true, r.finishItem(out.sseItem)
 		}
@@ -674,6 +704,11 @@ func (r *devicePairRunner) cancelSession() {
 	cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
 	defer cancel()
 	warnCancelFailure(r.outErr, r.cl.DevicePairCancel(cctx, r.pairingID))
+	if !r.sawKeySent {
+		if snap, err := r.cl.DevicePairGet(cctx, r.pairingID); err == nil && snap != nil {
+			r.noteSnap(*snap)
+		}
+	}
 }
 
 func newAuthPairCmd() *cobra.Command {
@@ -728,8 +763,9 @@ func newDevicesPairCmd() *cobra.Command {
 }
 
 func runAuthPair(cmd *cobra.Command, opts authPairOpts) error {
+	ignoreBrokenPipe()
 	parentCtx := cmd.Context()
-	sigCtx, stopSig := signal.NotifyContext(parentCtx, pairSignals()...)
+	sigCtx, stopSig := notifyPairSignals(parentCtx)
 	defer stopSig()
 
 	outErr := &pairStderr{w: cmd.ErrOrStderr()}
@@ -745,7 +781,7 @@ func runAuthPair(cmd *cobra.Command, opts authPairOpts) error {
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
-		streamCl:  newClient(0),
+		streamCl:  newClient(0).WithoutTimeout(),
 	}
 	return r.run()
 }
@@ -755,8 +791,9 @@ func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
 		return errors.New("--display and --scan are mutually exclusive")
 	}
 
+	ignoreBrokenPipe()
 	parentCtx := cmd.Context()
-	sigCtx, stopSig := signal.NotifyContext(parentCtx, pairSignals()...)
+	sigCtx, stopSig := notifyPairSignals(parentCtx)
 	defer stopSig()
 
 	outErr := &pairStderr{w: cmd.ErrOrStderr()}
@@ -772,40 +809,67 @@ func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
-		streamCl:  newClient(0),
+		streamCl:  newClient(0).WithoutTimeout(),
 	}
 	return r.run()
 }
 
+func notifyPairSignals(parentCtx context.Context) (context.Context, func()) {
+	sigs := pairSignals()
+	if len(sigs) == 0 {
+		return parentCtx, func() {}
+	}
+	return signal.NotifyContext(parentCtx, sigs...)
+}
+
 func pairStartContext(sigCtx context.Context) (context.Context, func()) {
-	postCtx, postCancel := context.WithCancel(context.Background())
+	return pairGraceContext(sigCtx, 0, pairStartCancelGrace)
+}
+
+func pairClaimContext(sigCtx context.Context, timeout time.Duration) (context.Context, func()) {
+	return pairGraceContext(sigCtx, timeout, pairClaimCancelGrace)
+}
+
+func pairGraceContext(sigCtx context.Context, totalTimeout, cancelGrace time.Duration) (context.Context, func()) {
+	var (
+		opCtx    context.Context
+		opCancel context.CancelFunc
+	)
+	if totalTimeout > 0 {
+		opCtx, opCancel = context.WithTimeout(context.Background(), totalTimeout)
+	} else {
+		opCtx, opCancel = context.WithCancel(context.Background())
+	}
 	var (
 		mu    sync.Mutex
 		timer *time.Timer
 	)
 	stopWatch := context.AfterFunc(sigCtx, func() {
 		mu.Lock()
-		if postCtx.Err() == nil {
-			timer = time.AfterFunc(pairStartCancelGrace, postCancel)
+		if opCtx.Err() == nil {
+			timer = time.AfterFunc(cancelGrace, opCancel)
 		}
 		mu.Unlock()
 	})
-	return postCtx, func() {
+	return opCtx, func() {
 		stopWatch()
 		mu.Lock()
 		if timer != nil {
 			timer.Stop()
 		}
 		mu.Unlock()
-		postCancel()
+		opCancel()
 	}
 }
 
-func normalizePairExitErr(parentCtx, sigCtx context.Context, err error) error {
+func normalizePairExitErr(parentCtx, sigCtx context.Context, authorizedOnServer bool, err error) error {
 	if err == nil {
 		return nil
 	}
 	if sigCtx.Err() != nil && parentCtx.Err() == nil {
+		if authorizedOnServer {
+			return errors.New("pairing authorized on server before signal")
+		}
 		return errors.New("pairing interrupted by signal")
 	}
 	if parentCtx.Err() != nil {
@@ -851,7 +915,6 @@ func promptInitialLine(ctx context.Context, outErr *pairStderr, lr *lineReader, 
 	outErr.print(prompt)
 	select {
 	case <-ctx.Done():
-		outErr.println("")
 		return "", ctx.Err()
 	case res := <-lr.next():
 		if res.err != nil {

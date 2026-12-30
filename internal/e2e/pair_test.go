@@ -658,7 +658,7 @@ func TestE2E_Pair(t *testing.T) {
 
 	// 6. SIGHUP cancels an active holder CLI session cleanly so the next holder session starts without 409 pair.busy.
 	t.Run("holder_sighup_cancels_cleanly", func(t *testing.T) {
-		hCLI := env.runCLI(t, devA, "", "devices", "pair", "--display", "--no-qr")
+		hCLI := env.runCLIDefaultHangup(t, devA, "", "devices", "pair", "--display", "--no-qr")
 		_ = hCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
 		require.NoError(t, hCLI.cmd.Process.Signal(pairHangupSignal))
 		assert.Equal(t, 1, hCLI.waitExit(t), hCLI.stderr.String())
@@ -668,6 +668,138 @@ func TestE2E_Pair(t *testing.T) {
 		next, err := clA.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
 		require.NoError(t, err)
 		require.NoError(t, clA.DevicePairCancel(ctx, next.PairingId))
+	})
+
+	// 7. Managed CLI `any auth pair` succeeds end-to-end, printing and announcing accountKey.
+	t.Run("managed_cli_both_sides", func(t *testing.T) {
+		devM, tokM := env.startManaged(t, "devM-cli-ok")
+		jCLI := env.runCLI(t, devM, tokM, "auth", "pair", "--device-name", "Managed CLI", "--no-qr")
+		tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+
+		hCLI := env.runCLI(t, devA, "", "devices", "pair", "--yes")
+		_, _ = io.WriteString(hCLI.stdin, tok+"\n")
+		code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
+		_, _ = io.WriteString(jCLI.stdin, code+"\ny\n")
+
+		require.Equal(t, 0, jCLI.waitExit(t), jCLI.stderr.String())
+		require.Equal(t, 0, hCLI.waitExit(t), hCLI.stderr.String())
+
+		var jOut struct {
+			State      string `json:"state"`
+			AccountId  string `json:"accountId"`
+			AccountKey string `json:"accountKey"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(jCLI.stdout.String()), &jOut), "stdout=%q", jCLI.stdout.String())
+		assert.Equal(t, "completed", jOut.State)
+		assert.Equal(t, created.AccountId, jOut.AccountId)
+		assert.NotEmpty(t, jOut.AccountKey)
+		assert.NotContains(t, jCLI.stderr.String(), jOut.AccountKey)
+		assert.Contains(t, strings.ToLower(jCLI.stderr.String()), "account key")
+		stM := waitForAuthorized(t, devM.base, 2*time.Minute)
+		assert.Equal(t, created.AccountId, stM.AccountId)
+	})
+
+	// 8. SIGINT after 6-digit verification code is shown cancels the session cleanly.
+	t.Run("signal_after_code_shown_cancels_session", func(t *testing.T) {
+		devB := env.startStandalone(t, "devB-sig-code")
+		clB := client.New(devB.addr, 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		jStart, err := clB.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		hCLI := env.runCLI(t, devA, "", "devices", "pair", "--yes", "--no-qr")
+		_, _ = io.WriteString(hCLI.stdin, jStart.Payload+"\n")
+		_ = hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
+
+		require.NoError(t, hCLI.cmd.Process.Signal(os.Interrupt))
+		assert.Equal(t, 1, hCLI.waitExit(t), hCLI.stderr.String())
+		assert.NotContains(t, hCLI.stderr.String(), "WARNING: account key was already sent")
+
+		require.Eventually(t, func() bool {
+			s, err := clB.AuthPairGet(ctx, jStart.PairingId)
+			return err == nil && s.State == "failed"
+		}, 10*time.Second, 25*time.Millisecond)
+	})
+
+	// 9. Server shutdown mid-session closes an active pairing CLI stream cleanly with exit code 2.
+	t.Run("server_shutdown_mid_session", func(t *testing.T) {
+		devS, tokS := env.startManaged(t, "devS-shutdown")
+		jCLI := env.runCLI(t, devS, tokS, "auth", "pair", "--no-qr")
+		_ = jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+
+		req, err := http.NewRequest(http.MethodPost, devS.base+"/v1/shutdown", nil)
+		require.NoError(t, err)
+		req.Header.Set(api.ControlTokenHeader, tokS)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+		assert.Equal(t, 2, jCLI.waitExit(t), jCLI.stderr.String())
+		assert.Contains(t, jCLI.stderr.String(), "server_shutdown")
+	})
+
+	// 10. DELETE arriving while standalone boot publishes must agree with auth state and wallet on disk.
+	t.Run("delete_during_publish_agrees_with_auth_state", func(t *testing.T) {
+		devB := env.startStandalone(t, "devB-del-pub")
+		acctDir := config.AccountDir(devB.dataDir, created.AccountId)
+		require.NoError(t, os.MkdirAll(acctDir, 0o700))
+		openFIFO, ok := makePairAddrFIFO(t, filepath.Join(acctDir, "server.addr"))
+		if !ok {
+			t.Skip("FIFO not supported on this OS")
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		clB := client.New(devB.addr, 30*time.Second)
+
+		js, err := clB.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		hs, err := clA.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "scan", Payload: js.Payload})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			s, err := clA.DevicePairGet(ctx, hs.PairingId)
+			return err == nil && s.State == "awaiting_approval"
+		}, 10*time.Second, 20*time.Millisecond)
+		conf, err := clA.DevicePairConfirm(ctx, hs.PairingId)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			s, err := clB.AuthPairGet(ctx, js.PairingId)
+			return err == nil && s.State == "awaiting_code"
+		}, 10*time.Second, 20*time.Millisecond)
+		require.NoError(t, clB.AuthPairSubmitCode(ctx, js.PairingId, conf.Code))
+		require.Eventually(t, func() bool {
+			s, err := clB.AuthPairGet(ctx, js.PairingId)
+			return err == nil && s.State == "offered"
+		}, 10*time.Second, 20*time.Millisecond)
+		require.NoError(t, clB.AuthPairConfirm(ctx, js.PairingId))
+		require.Eventually(t, func() bool {
+			s, err := clB.AuthPairGet(ctx, js.PairingId)
+			return err == nil && s.State == "granted"
+		}, 10*time.Second, 20*time.Millisecond)
+
+		// Wait until publishEngine blocks on server.addr FIFO (after prePublish committed).
+		require.Eventually(t, func() bool {
+			_, err := os.Stat(config.WalletPath(config.Config{}, acctDir))
+			return err == nil
+		}, 10*time.Second, 20*time.Millisecond)
+		time.Sleep(500 * time.Millisecond)
+
+		require.NoError(t, clB.AuthPairCancel(ctx, js.PairingId))
+		openFIFO()
+
+		require.Eventually(t, func() bool {
+			s, err := clB.AuthPairGet(ctx, js.PairingId)
+			return err == nil && (s.State == "completed" || s.State == "failed")
+		}, 10*time.Second, 20*time.Millisecond)
+		snap, err := clB.AuthPairGet(ctx, js.PairingId)
+		require.NoError(t, err)
+		st, err := clB.AuthStatus(ctx)
+		require.NoError(t, err)
+		loggedIn := st.Authorized || st.Login != nil
+		_, statErr := os.Stat(config.WalletPath(config.Config{}, acctDir))
+		assert.Equal(t, snap.State == "completed", loggedIn, "snapshot=%+v auth=%+v", snap, st)
+		assert.Equal(t, snap.State == "completed", statErr == nil, "snapshot=%+v walletErr=%v", snap, statErr)
 	})
 
 	// 7. Network-pin mismatch fails joiner with pair.network_mismatch, and 3 wrong codes trigger 429 pair.cooldown.

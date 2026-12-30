@@ -74,11 +74,7 @@ func discoverAddr() string {
 // uploads, downloads).
 func newClient(timeout time.Duration) *client.Client {
 	addr := cmp.Or(flags.Addr, api.DefaultListenAddr)
-	cl := client.New(addr, timeout)
-	if timeout <= 0 {
-		cl.WithoutTimeout()
-	}
-	return cl.WithControlToken(controlToken()).WithToken(bearerToken(addr))
+	return client.New(addr, timeout).WithControlToken(controlToken()).WithToken(bearerToken(addr))
 }
 
 // bearerToken resolves the token for the server at addr: the flag, the
