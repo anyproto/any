@@ -431,7 +431,7 @@ See [Event bus](../realtime/event-bus.html) and [Processes](../notifications/pro
 | POST | `/v1/devices/pair` | `{mode: display\|scan, payload?}` (+ header `X-Any-Control-Token` on managed) | 201 `{pairingId, mode, payload?, expiresAt}` | owner-only, loopback `Host` enforced; starts a holder [device pairing](../auth/pairing.html) session (`409 pair.disabled`, `409 pair.busy`, `429 pair.cooldown`) |
 | GET | `/v1/devices/pair/:id` | — | `DevicePairSnapshot` | current holder pairing state (`payload` and `code` cleared once terminal); `404 pair.not_found` |
 | GET | `/v1/devices/pair/:id/subscribe` | — | SSE (`ready`, `snapshot`, `closed`) | live holder pairing stream (`payload` and `code` omitted) |
-| POST | `/v1/devices/pair/:id/confirm` | — | `{code}` | approves the connected joiner and mints the 6-digit code once (`409 pair.invalid_state`) |
+| POST | `/v1/devices/pair/:id/confirm` | — | `{code}` | approves the connected joiner and mints the 6-digit code once (`404 pair.not_found`, `409 pair.invalid_state`, `429 pair.cooldown`) |
 | DELETE | `/v1/devices/pair/:id` | — | 204 | cancels an active holder pairing session (idempotent) |
 | DELETE | `/v1/devices/:peerId` | — | 204 | sticky tombstone; `404 device.not_found`, `400 device.self_delete` |
 | POST | `/v1/push/token` | `{platform: ios\|android, token}` | 204 | `409 push.disabled` without a push node |

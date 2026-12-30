@@ -15,7 +15,7 @@ On the unauthorized joining server (`any run` started with no account), start pa
 
 ```bash
 # Joining device (displays QR + ANYPAIR1 token on stderr)
-any auth pair --device-name "SSH Box" [--invert-qr]
+any auth pair --device-name "SSH Box"
 
 # Existing authorized device (reads ANYPAIR1 token from stdin)
 any devices pair
@@ -25,13 +25,13 @@ To reverse the direction — display on the existing device and scan on the join
 
 ```bash
 # Existing authorized device
-any devices pair --display [--invert-qr]
+any devices pair --display
 
 # Joining device
 any auth pair --scan --device-name "SSH Box"
 ```
 
-Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr` or light-background `COLORFGBG` auto-detection for light terminals), sanitized peer/offer details (marked `[self-reported]` on holder approval) and warnings go to stderr; `SIGINT`, `SIGTERM`, and `SIGHUP` cancel the active server session before exiting. On completion, stdout prints the sanitized final snapshot JSON without `payload` or `code`; on a managed server, `any auth pair` prints the claimed `accountKey` JSON to stdout even if the subsequent `POST /v1/auth` fails or is interrupted so the caller can still persist the seed. Keep the pairing screen open in the foreground (do not close or background mobile apps) while pairing is active.
+Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr` / `--invert-qr=false` overriding `COLORFGBG`), sanitized metadata (`[self-reported]` on holder approval), and warnings go to stderr; `SIGINT`, `SIGTERM`, `SIGHUP` (unless ignored), and `SIGQUIT` cancel an active server session before exiting (except after a managed `/claim`, where no `DELETE` is sent so the claimed `accountKey` stays usable). Stdout prints the sanitized final snapshot JSON; on a managed server, `any auth pair` includes the claimed `accountKey` JSON on stdout (announced on stderr) even if `POST /v1/auth` fails or is interrupted. Keep the pairing screen open in the foreground while pairing is active.
 
 ## HTTP and SSE flow
 
@@ -64,9 +64,7 @@ Treat `peerId` in a completed snapshot as peer-reported until the account's devi
 
 ## Seed-backed login and `/v1/auth/derive`
 
-`POST /v1/auth` accepts `{"accountKey": "<base64 32-byte Ed25519 seed>"}` alongside `mnemonic` and `accountId` (all three mutually exclusive). On a standalone server (including one already running the account), logging in later with the matching `mnemonic` upgrades a seed-only `wallet.key` in place while keeping the existing device key.
-
-Managed hosts migrating from storing a phrase to storing a 32-byte seed derive `{accountId, accountKey}` without touching disk or booting an engine:
+`POST /v1/auth` accepts `{"accountKey": "<base64 32-byte Ed25519 seed>"}` alongside `mnemonic` and `accountId` (all three mutually exclusive); standalone servers upgrade a seed-only `wallet.key` in place when given the matching `mnemonic`. Managed hosts migrating from a phrase can derive `{accountId, accountKey}` without touching disk:
 
 ```bash
 curl -s -X POST http://127.0.0.1:2046/v1/auth/derive \

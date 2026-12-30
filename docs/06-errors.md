@@ -121,7 +121,7 @@ pair.network_mismatch            # snapshot — offered account belongs to anoth
 pair.bad_offer                   # snapshot — invalid or tampered signed account offer
 pair.grant_unconfirmed           # snapshot — account seed was already sent (keySent: true), but joiner did not confirm boot
 pair.protocol_error              # 400 (HTTP or snapshot) — pairing wire protocol violation
-pair.boot_failed                 # snapshot — standalone joiner failed to boot after receiving the seed (a terminal snapshot may also surface boot codes such as storage.no_space, auth.account_in_use, auth.account_key_mismatch, auth.network_mismatch, auth.network_pin_corrupt, auth.passkey_required, sdk.crdt_version_newer, sdk.store_corrupt, server.shutting_down)
+pair.boot_failed                 # snapshot — standalone joiner failed to boot after receiving the seed (a terminal snapshot may also surface boot codes such as storage.no_space, auth.already_authorized, auth.account_in_use, auth.account_key_mismatch, auth.network_mismatch, auth.network_pin_corrupt, auth.passkey_required, sdk.crdt_version_newer, sdk.store_corrupt)
 
 space.not_found                  # 404 — the account has no such space; on GET …/children and the /v1/children/:childId routes, which ask the network: the coordinator does not know the space. GET …/children answers space.not_pushed instead for a space the account holds as active; the /v1/children/:childId routes answer space.not_found for the account's own child that has not reached the network yet too
 space.not_accepted               # 409 — join pending approval; space not materialized yet

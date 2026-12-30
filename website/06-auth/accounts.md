@@ -41,7 +41,7 @@ Creating an account and logging in to one are different paths.
 
 **Create** (`any init`, `POST /v1/auth {}`) works with no network. The account is open at once: create spaces, set them up, and everything syncs when the network returns.
 
-**Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
+**Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` or `{"accountKey": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
 
 - `GET /v1/auth` reads `authorized: false` and carries a `login` object naming the account and what it can sync from; `GET /v1/health` carries it too.
 - every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network) and `POST /v1/account/access-code`.
@@ -62,11 +62,11 @@ rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
 curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
 ```
 
-A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase on a device that already holds the account opens at once, like `accountId`.
+A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase or `accountKey` on a device that already holds the account opens at once, like `accountId`.
 
 ## Who owns the server: `--mode`
 
-`any run --mode standalone` (the default) is **the user's** server: keys live in `wallet.key`, the account resolves from the data dir, and logout or HTTP shutdown are refused — stop it with `any stop` or Ctrl-C. `any run --mode managed` is **a host's** server (the desktop shell, a mobile app): it never resolves an account from disk, the host supplies the recovery phrase over `POST /v1/auth` on every launch and the account key never touches disk, and sign-out, account switching and `POST /v1/shutdown` are accepted behind a **control token** only the host holds. A CLI-spawned managed server prints the token as the second stdout line (`CONTROL_TOKEN <hex>`, after `LISTENING <addr>`); an in-process host passes its own. The token travels as the `X-Any-Control-Token` header; without it those calls answer `403 control.forbidden`.
+`any run --mode standalone` (the default) is **the user's** server: keys live in `wallet.key`, the account resolves from the data dir, and logout or HTTP shutdown are refused — stop it with `any stop` or Ctrl-C. `any run --mode managed` is **a host's** server (the desktop shell, a mobile app): it never resolves an account from disk, the host supplies the recovery phrase or 32-byte `accountKey` over `POST /v1/auth` on every launch and the account key never touches disk, and sign-out, account switching and `POST /v1/shutdown` are accepted behind a **control token** only the host holds. A CLI-spawned managed server prints the token as the second stdout line (`CONTROL_TOKEN <hex>`, after `LISTENING <addr>`); an in-process host passes its own. The token travels as the `X-Any-Control-Token` header; without it those calls answer `403 control.forbidden`.
 
 The mode is fixed at launch and cannot be changed over HTTP. Clients never branch on it directly: `GET /v1/auth` reports what the server accepts as `capabilities` bits.
 

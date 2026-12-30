@@ -181,5 +181,5 @@ any devices activate bao --peer <peerId> # hand the role to another device
 any devices remove <peerId> --yes        # permanent prune
 any devices query --filter '…'           # raw rows
 any devices subscribe                    # raw live stream
-any devices pair [--display] [--yes]     # pair a new device (33-pairing.md)
+any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr] # pair a new device (33-pairing.md)
 ```

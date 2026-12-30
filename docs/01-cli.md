@@ -102,6 +102,22 @@ required or not: it reads the server's own from the data dir
 tokens takes one in `ANY_TOKEN`; `any token create` with the control token
 makes it.
 
+`any auth pair` (joiner) and `any devices pair` (holder) pair a new device
+over a relay-only tunnel (`33-pairing.md`). Scan mode reads the `ANYPAIR1`
+token from stdin (never a positional argument); prompts, QR art
+(`--invert-qr` / `--invert-qr=false` overriding `COLORFGBG`), sanitized
+metadata, and `keySent` warnings go to stderr. Non-6-digit codes re-prompt;
+anything other than `y`/`yes` (including bare Enter or EOF) declines and
+cancels the session. On completion stdout prints the sanitized snapshot JSON;
+on a managed server `any auth pair` includes the claimed `accountKey` on
+stdout (announced on stderr, printed even if the subsequent `POST /v1/auth`
+fails or is interrupted — store it securely, because `/claim` is one-shot;
+`--replace` switches accounts on managed servers and is refused on
+standalone). Signals (`SIGINT`, `SIGTERM`, `SIGHUP` unless ignored,
+`SIGQUIT`) cancel an active session except after a managed `/claim`. Exit
+codes follow `exit.go`: `1` user/4xx/rejected/signal, `2` server/5xx/stream
+cut, `3` transport unreachable.
+
 `any key create` without an access flag makes a key with no space: it opens
 the spaces the tool creates with it. `any key change` needs at least one
 flag, and what it leaves out is taken away. What a key opens is in

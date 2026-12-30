@@ -110,7 +110,7 @@ Panics are converted to `500 internal` with a generic message.
 | `pair.bad_offer` | snapshot | invalid or tampered signed account offer |
 | `pair.grant_unconfirmed` | snapshot | account seed was already sent (`keySent: true`), but the joining device did not confirm boot |
 | `pair.protocol_error` | 400 / snapshot | pairing wire protocol violation |
-| `pair.boot_failed` | snapshot | standalone joiner failed to boot after receiving the seed (a terminal snapshot may also carry boot codes such as `storage.no_space`, `auth.account_in_use`, `auth.account_key_mismatch`, `auth.network_mismatch`, `sdk.crdt_version_newer`, `sdk.store_corrupt`, `server.shutting_down`) |
+| `pair.boot_failed` | snapshot | standalone joiner failed to boot after receiving the seed (a terminal snapshot may also carry boot codes such as `storage.no_space`, `auth.already_authorized`, `auth.account_in_use`, `auth.account_key_mismatch`, `auth.network_mismatch`, `auth.network_pin_corrupt`, `auth.passkey_required`, `sdk.crdt_version_newer`, `sdk.store_corrupt`) |
 | `identity.not_found` | 404 | the identities directory has never seen this identity |
 | `identity.icon_not_found` | 404 | no usable avatar for this identity: unknown, its profile names none, or the object is over the avatar cap |
 | `account.icon_not_found` | 404 | `GET /v1/account/icon` with no avatar set |

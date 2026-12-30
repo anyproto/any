@@ -292,8 +292,8 @@ restart.
 
 - **Create** (`{}`): works with no network. The account is open when
   the call returns.
-- **Log in** (`mnemonic`, on a device that holds nothing of the
-  account): the account exists elsewhere, so the server keeps it
+- **Log in** (`mnemonic` or `accountKey`, on a device that holds nothing of
+  the account): the account exists elsewhere, so the server keeps it
   closed until its space registry (the tech space) has synced once,
   from a sync node or from another device of the account reached
   directly. Until then `GET /v1/auth` reads `authorized: false` with a
@@ -308,9 +308,9 @@ restart.
   its first sync waits again on the next start. Once the sync has
   happened the account dir records it, and every later start is
   immediate, offline too.
-- A phrase on a device that already holds the account (its wallet or
-  device key, or its data) is not a login: the account opens at once.
-  So does `accountId`. The exception is an account whose own login has
+- A phrase or `accountKey` on a device that already holds the account (its
+  wallet or device key, or its data) is not a login: the account opens at
+  once. So does `accountId`. The exception is an account whose own login has
   not seen its first sync yet: it keeps waiting, however it is opened.
 
 So a client shows "waiting for sync" while a login waits, rather than
@@ -423,12 +423,13 @@ decided**, so the reply while an account is running follows one table:
 | standalone, authorized   | `409 auth.already_authorized`  | `200 {alreadyAuthorized: true}`   | `403 auth.not_managed`                                           |
 | managed, authorized      | `409 auth.already_authorized`  | `200 {alreadyAuthorized: true}`   | `409 auth.account_mismatch`; with `replace: true` → switch, 200  |
 
-- **Same account never tears down.** A retry, reconnect or duplicate
-  mount is a no-op — and `alreadyAuthorized` on a **mnemonic** request
-  is how a client confirms a phrase it holds belongs to the running
-  account, so it is safe to persist afterwards (an `accountId` request
-  confirms only that the id matches, which `GET /v1/auth` already
-  tells).
+- **Same account never tears down.** On a managed server a retry or
+  reconnect is a no-op; on a standalone server it verifies the on-disk
+  `wallet.key` (failing if missing, corrupt, or mismatched) and, when given
+  `mnemonic`, upgrades a seed-only wallet in place while preserving
+  `deviceKey` (`33-pairing.md`). `alreadyAuthorized` on a **mnemonic**
+  request also confirms the phrase belongs to the running account, so it is
+  safe to persist afterwards.
 - **Refusals never echo the derived id** — otherwise the endpoint would
   be a phrase-to-account oracle.
 - **Switching is opt-in.** `replace` tears the running engine down

@@ -83,9 +83,10 @@ whose relay URL matches one of the scanner's configured
   optional `index`) whose derived account matches a seed-only `wallet.key` —
   including on a running standalone server (`alreadyAuthorized: true`) —
   writes the upgraded `wallet.key` directly in place with the mnemonic while
-  preserving `deviceKey` (same `peerId`). An interrupted upgrade while
-  running is repaired by repeating `POST /v1/auth`; after a crash mid-write,
-  re-supplying the recovery phrase recovers.
+  preserving `deviceKey` (same `peerId`). An interrupted upgrade in the same
+  running process is repaired by repeating `POST /v1/auth`; after a process
+  crash mid-write, delete the truncated `wallet.key` and restore with the
+  recovery phrase (which mints a fresh device key).
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -152,16 +153,23 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   (UTC RFC 3339), `keySent`, optional `payload`, `code`, `peer` (`name`,
   `os`, `version`), `peerId`, and `error`.
 - **Deadlines:** each interactive step gets 120 s (capped at 10 min total
-  session lifetime), so `expiresAt` moves forward on state transitions; after
-  a managed `/claim`, `expiresAt` tracks the 2 min post-claim boot deadline.
-  Mobile and desktop UIs should keep the pairing screen in the foreground and
-  instruct users not to close or background the app while pairing is active.
-- **`keySent` and `pair.grant_unconfirmed`:** `keySent` turns `true` right
+  session lifetime), so `expiresAt` moves forward on state transitions; once
+  granted, the 2 min boot-confirmation deadline runs from the grant (a
+  managed `/claim` never extends it). Mobile and desktop UIs should keep the
+  pairing screen in the foreground and tell users not to close or background
+  the app while pairing is active.
+- **Slot release & `pair.grant_unconfirmed`:** `keySent` turns `true` right
   before the holder seals and writes the account seed onto the tunnel; once
-  sent, the grant cannot be undone. If the tunnel drops or times out before
-  boot confirmation, the holder ends in `failed` with `pair.grant_unconfirmed`
-  and `keySent: true`, and clients must warn the user that the joining device
-  may still boot the account.
+  sent, the grant cannot be undone. The joiner frees its active slot as soon
+  as `completed` is recorded (`POST /v1/auth` waits up to 250 ms for wire
+  `done` delivery, so on high-RTT or unreachable relays the holder's slot
+  remains `granted` — answering `409 pair.busy` — until `done` arrives, the
+  holder cancels, or the post-grant timer expires). If the tunnel drops or
+  times out before confirmation, the joiner may still be `completed` while
+  the holder ends in `failed` (`pair.grant_unconfirmed`, `keySent: true`) and
+  must warn the user. Clean local cancel, logout, or shutdown delivers a wire
+  cancel (`pair.rejected`) to the remote peer while the local SSE stream
+  closes with `closed{reason}`.
 - **Redaction:** `GET` includes `payload` (display mode) and `code` (holder
   in `awaiting_code`) while active and clears them once terminal (`code` also
   clears on `awaiting_accept`). SSE `snapshot` frames always omit `payload`
@@ -178,16 +186,8 @@ any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]
 ```
 
 - Tokens are never accepted as positional arguments; scan mode reads from
-  stdin. `SIGINT`, `SIGTERM`, and `SIGHUP` cancel the active server session
-  before exiting (`SIGKILL` leaves the session to expire after its 120 s step
-  deadline).
-- Terminal QR codes (`internal/qr`) pack 2 modules per row with a 2-module
-  quiet zone so a 136-character `ANYPAIR1` token fits an 80×24 screen;
-  `--invert-qr` (or light-background `COLORFGBG` auto-detection) inverts dark
-  and light modules for light terminals.
-- Prompts, QR art, sanitized peer/offer metadata (`[self-reported]` on holder
-  approval), and `keySent` warnings go to stderr.
-- On completion, stdout prints the sanitized final snapshot JSON without
-  `payload` or `code`; on a managed server, `any auth pair` emits the claimed
-  `accountKey` JSON to stdout even if the subsequent `POST /v1/auth` fails or
-  is interrupted, so the caller can still persist the seed.
+  stdin. `SIGINT`, `SIGTERM`, `SIGHUP` (unless ignored, e.g. under `nohup`),
+  and `SIGQUIT` cancel an active server session before exiting — except after
+  a managed `/claim`, where no `DELETE` is sent so the claimed seed stays
+  usable for `POST /v1/auth`. See `01-cli.md` for flags, exit codes, and
+  stdout/stderr behavior.
