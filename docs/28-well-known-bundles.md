@@ -25,7 +25,7 @@ needs belongs in `internal/catalog/catalog.yml`.
 ## Model
 
 ```
-usecase    = { id, name, description?, requires: [usecase id], bundles: [bundle] }
+usecase    = { id, name, description?, guide?, requires: [usecase id], bundles: [bundle] }
 bundle     = { id: "system:<name>/v<n>", name, description?, derived?, hidden?,
                type?, collection?, miniapp?, parts?, supersedes?: [bundle id] }
 type       = { xKey, layout?, properties: [property draft with xKey] }
@@ -36,6 +36,8 @@ parts      = [ part draft ]                   # the POST …/types/:typeId/parts
 
 A **usecase** is the unit a client asks for: a set of bundles installed
 together plus `requires`, the usecases that must be present first.
+Its `description` is one line for a developer; its `guide` is markdown
+for an agent (§ Guides).
 A **bundle** is one root object registered under a permanent
 `system:` id — one registry row, one root, for the space's lifetime.
 It declares at least one of `type`, `collection`, `miniapp`, `parts`,
@@ -111,6 +113,33 @@ xKeys (`[A-Za-z][A-Za-z0-9_]*`) are unique within their definition.
 `relation.targetTypes` name definitions by xKey — a type or a
 collection — so cross-bundle references need no id resolution.
 
+## Guides
+
+A usecase's `guide` is markdown that teaches an agent the app: enough to
+help a person use it and to work with its data. It is at most 4000
+characters, because `GET /v1/catalog` carries every guide.
+
+What a guide says:
+
+- what the app is for, and the screens or views it has;
+- the main flows: how a person creates, finds, changes, completes or
+  files things;
+- where the data lives: the type or collection by xKey, the properties
+  that carry the meaning, how an item relates to other objects.
+
+How it is written:
+
+- in plain, direct sentences, 100 to 300 words, with no heading deeper
+  than `###` and no tables;
+- in terms that hold for every client: concepts and flows, never one
+  client's layout, gestures or shortcuts;
+- without repeating the property list the bundles declare. It explains
+  what the properties MEAN in use: what makes a task done, what a
+  journal entry is keyed by.
+
+A change to what an app's data means changes its guide in the same
+commit.
+
 ## Endpoints
 
 Account-scoped, behind the auth guard, outside the space group
@@ -127,6 +156,7 @@ POST /v1/catalog/:usecaseId/setup   → 200 CatalogSetupResponse
 
 ```jsonc
 { "id": "wiki", "name": "Wiki", "description": "A tree of pages — parent link, sibling order and folder flag",
+  "guide": "The Wiki is the space's tree of pages. …",
   "bundles": [ { "id": "system:wiki/v1", "name": "Wiki", "hidden": true,
                  "miniapp": { "bundle": "system:wiki/v1" },
                  "collection": { "xKey": "wiki",
@@ -135,7 +165,7 @@ POST /v1/catalog/:usecaseId/setup   → 200 CatalogSetupResponse
                                                  { "xKey": "folder",   "name": "Folder",   "kind": "boolean", "xFormat": { "type": "checkbox" } } ] } } ] }
 ```
 
-`description` and `requires` are present when non-empty;
+`description`, `guide` and `requires` are present when non-empty;
 `type.layout`, `derived`, `hidden` and `parts` when set. Property and
 part entries are the `POST …/types/:typeId/properties` / `…/parts`
 draft shapes. A `miniapp` map always carries `bundle` = the bundle id,
@@ -854,7 +884,7 @@ Problem codes of the structural layer (`internal/catalog`):
 | `catalog.bad_id` | a usecase id that is not a slug, a bundle id off `system:<name>/v<n>`, a type, collection or property xKey or a part key off its grammar |
 | `catalog.duplicate` | a usecase id, bundle id, xKey (types and collections share one namespace, except between a bundle and one it supersedes; also when it equals a built-in id), property xKey, part key, dataset key or `requires` entry declared twice |
 | `catalog.missing` | a required piece absent — an empty catalog, usecase name or bundles, bundle name, a declaration (`type` / `collection` / `miniapp` / `parts`), `rootType` on a bundle that declares nothing (every object has a type; `page` for a plain document), property xKey or kind, a dataset key, a relation's `targetTypes` |
-| `catalog.bad_field` | a field that contradicts the rest — `type` next to `collection` ("a root defines a type or a collection, not both"), `parts` next to `collection` ("a collection declares no parts"), `hidden` without `type`, `collection` or `parts`, `rootType` next to a declaration or naming an id that is not a registered type, `meta` beyond `index`, `relation.filter`, a wrong module, a `chat` dataset under another key, fields on a module dataset, `deleteBy: author` or a `mutableBy: author` field without a creator stamp, a `search` mapping naming a field the dataset does not declare, a mapping key that is not a string, a node of the wrong shape, and the bounds (name ≤1024 B, ≤32 parts, ≤64 properties per declaration); a `type` that declares neither a `layout` nor a part ("a definition that only adds properties is a collection" — a superseded bundle is exempt); a `supersedes` entry naming a bundle that supersedes another (one step only); a collection `meta` key that is not single-level, or a value that is not a string, boolean or number |
+| `catalog.bad_field` | a field that contradicts the rest — `type` next to `collection` ("a root defines a type or a collection, not both"), `parts` next to `collection` ("a collection declares no parts"), `hidden` without `type`, `collection` or `parts`, `rootType` next to a declaration or naming an id that is not a registered type, `meta` beyond `index`, `relation.filter`, a wrong module, a `chat` dataset under another key, fields on a module dataset, `deleteBy: author` or a `mutableBy: author` field without a creator stamp, a `search` mapping naming a field the dataset does not declare, a mapping key that is not a string, a node of the wrong shape, and the bounds (name ≤1024 B, guide ≤4000 characters, ≤32 parts, ≤64 properties per declaration); a `type` that declares neither a `layout` nor a part ("a definition that only adds properties is a collection" — a superseded bundle is exempt); a `supersedes` entry naming a bundle that supersedes another (one step only); a collection `meta` key that is not single-level, or a value that is not a string, boolean or number |
 | `catalog.unknown_usecase` | a `requires` entry naming no usecase |
 | `catalog.cycle` | a self-require, a bundle superseding itself, or a cycle in `requires` — reported as its path (`a → b → a`) |
 | `catalog.broken_link` | a `supersedes` entry naming no bundle of the same usecase; a collection `meta.defaultType` naming no type of the usecase, its transitive `requires` or a registered type (a collection's xKey is refused too); a `relation.targetTypes` xKey that is no type or collection of the usecase, its transitive `requires` or a built-in; names the usecase that would have to be required when the definition exists elsewhere in the catalog |

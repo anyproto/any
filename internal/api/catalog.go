@@ -16,6 +16,9 @@ type CatalogUsecase struct {
 	Id          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Guide is markdown written for an agent: what the app is for, its
+	// screens and flows, and what its data means in use.
+	Guide string `json:"guide,omitempty"`
 	// Requires lists the usecases set up before this one, transitively.
 	Requires []string `json:"requires,omitempty"`
 	// Bundles are the usecase's own installs, in setup order.

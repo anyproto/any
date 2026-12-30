@@ -227,6 +227,28 @@ func TestCatalog_BaseIsValid(t *testing.T) {
 	}
 }
 
+// A guide is markdown in a block scalar, kept as written; the cap counts
+// characters, not bytes.
+func TestCatalog_Guide(t *testing.T) {
+	src := strings.Replace(base, "    name: Contact\n",
+		"    name: Contact\n    guide: |-\n      ### Data\n\n      A *contact*.\n", 1)
+	cat, problems := Load([]byte(src), knownTypes)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if u, _ := cat.Get("contact"); u.Guide != "### Data\n\nA *contact*." {
+		t.Fatalf("guide = %q", u.Guide)
+	}
+	if u, _ := cat.Get("company"); u.Guide != "" {
+		t.Fatalf("company guide = %q", u.Guide)
+	}
+	src = strings.Replace(base, "    name: Contact\n",
+		"    name: Contact\n    guide: "+strings.Repeat("é", maxGuideChars)+"\n", 1)
+	if _, problems := Load([]byte(src), knownTypes); len(problems) > 0 {
+		t.Fatalf("guide at the cap: %v", problems)
+	}
+}
+
 // A root that declares nothing mints an ordinary object, so it names
 // the type that object gets.
 func TestCatalog_BareRootWithRootTypeIsValid(t *testing.T) {
@@ -278,6 +300,14 @@ func TestCatalog_Problems(t *testing.T) {
 				return strings.Replace(s, "    name: Contact\n", "    name: Contact\n    colour: red\n", 1)
 			},
 			code: CodeUnknownField, path: "usecases[0].colour",
+		},
+		{
+			name: "guide over the cap",
+			mutate: func(s string) string {
+				return strings.Replace(s, "    name: Contact\n",
+					"    name: Contact\n    guide: "+strings.Repeat("a", maxGuideChars+1)+"\n", 1)
+			},
+			code: CodeBadField, path: "usecases[0].guide", contains: "4001 characters",
 		},
 		{
 			name:   "usecase id not a slug",

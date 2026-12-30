@@ -1004,6 +1004,10 @@ const docTemplate = `{
                     "description": {
                         "type": "string"
                     },
+                    "guide": {
+                        "description": "Guide is markdown written for an agent: what the app is for, its\nscreens and flows, and what its data means in use.",
+                        "type": "string"
+                    },
                     "id": {
                         "description": "Id is the usecase slug — the ` + "`" + `:usecaseId` + "`" + ` path segment. Never\nenters a space.",
                         "type": "string"

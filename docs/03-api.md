@@ -2538,12 +2538,15 @@ POST /v1/catalog/:usecaseId/setup   → 200 CatalogSetupResponse
 ```
 
 `CatalogUsecase` is the entry as the catalog declares it — `{id, name,
-description?, requires?, bundles: [{id, name, description?, derived?,
+description?, guide?, requires?, bundles: [{id, name, description?, derived?,
 hidden?, type?: {xKey, layout?, properties?},
 collection?: {xKey, properties?}, miniapp?, parts?}]}` — `type` and
 `collection` exclusive, a collection taking neither `layout` nor
 `parts`; property and part entries in the `POST
-…/types/:typeId/properties` / `…/parts` draft shapes. Usecase ids are slugs and need
+…/types/:typeId/properties` / `…/parts` draft shapes. `guide` is
+markdown for an agent — what the app is for, its flows and what its data
+means — of at most 4000 characters (`docs/28-well-known-bundles.md`
+§ Guides). Usecase ids are slugs and need
 no encoding in the path.
 
 **Setup** resolves the usecase's transitive dependency closure
