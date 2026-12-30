@@ -10194,6 +10194,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.read_only — a guest, a reader or a removed member"
+                    },
                     "500": {
                         "content": {
                             "application/json": {

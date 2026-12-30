@@ -55,6 +55,12 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("reader: %d %s, want 403 space.read_only", status, code)
 	}
+	rename := func() {
+		t.Helper()
+		wantError(t, joiner, http.MethodPatch, "/v1/spaces/"+sp.Id, `{"name":"renamed"}`,
+			http.StatusForbidden, "space.read_only")
+	}
+	rename()
 
 	// meIs reports whether the joiner's own ACL reads permission.
 	meIs := func(permission string) bool {
@@ -94,4 +100,5 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("removed writer: %d %s, want 403 space.read_only", status, code)
 	}
+	rename()
 }
