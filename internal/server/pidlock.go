@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -53,15 +54,59 @@ const (
 func Acquire(dir string) (*Lock, error) {
 	lockPath, pidPath := config.LockPath(dir), config.PIDPath(dir)
 
-	fl := flock.New(lockPath)
-	var ok bool
+	var (
+		fl *flock.Flock
+		ok bool
+	)
 	for attempt := 0; ; attempt++ {
-		var err error
-		ok, err = fl.TryLock()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create account dir %s: %w", dir, err)
+		}
+		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && attempt < acquireProbeRetries {
+				time.Sleep(acquireProbeDelay)
+				continue
+			}
 			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
 		}
-		if ok || attempt == acquireProbeRetries {
+		stBefore, statErr := f.Stat()
+		_ = f.Close()
+		if statErr != nil {
+			if attempt < acquireProbeRetries {
+				time.Sleep(acquireProbeDelay)
+				continue
+			}
+			return nil, fmt.Errorf("lock %s: %w", lockPath, statErr)
+		}
+
+		fl = flock.New(lockPath)
+		ok, err = fl.TryLock()
+		if err != nil {
+			_ = fl.Close()
+			if errors.Is(err, os.ErrNotExist) && attempt < acquireProbeRetries {
+				time.Sleep(acquireProbeDelay)
+				continue
+			}
+			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
+		}
+		if ok {
+			// Verify the locked fd still corresponds to the live directory entry;
+			// an aborting peer may have unlinked server.lock before releasing it.
+			stAfter, errAfter := os.Stat(lockPath)
+			if errAfter == nil && os.SameFile(stBefore, stAfter) {
+				break
+			}
+			_ = fl.Unlock()
+			ok = false
+			if attempt == acquireProbeRetries {
+				break
+			}
+			time.Sleep(acquireProbeDelay)
+			continue
+		}
+		_ = fl.Close()
+		if attempt == acquireProbeRetries {
 			break
 		}
 		time.Sleep(acquireProbeDelay)

@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"runtime"
+	"slices"
 
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync/util/crypto"
@@ -77,4 +82,103 @@ func fileCredential(cfg config.Config, path string, seed walletSeed) credential 
 		}
 		return openWalletWithSeed(path, passkey, seed)
 	}
+}
+
+func (d *deps) fileCredentialWithRecovery(path string, seed walletSeed) credential {
+	return func(context.Context) (auth.Provider, bool, error) {
+		defer clear(seed.accountSeed)
+		passkey, err := config.ResolvePasskey(d.cfg, false)
+		if err != nil {
+			return nil, false, err
+		}
+		return d.openStandaloneWalletWithRecovery(path, passkey, seed)
+	}
+}
+
+func (d *deps) hasTornWallet(path string) bool {
+	d.tornWalletsMu.Lock()
+	defer d.tornWalletsMu.Unlock()
+	return len(d.tornWallets[path]) > 0
+}
+
+func (d *deps) takeTornWallet(path string) []byte {
+	d.tornWalletsMu.Lock()
+	defer d.tornWalletsMu.Unlock()
+	saved := d.tornWallets[path]
+	delete(d.tornWallets, path)
+	return saved
+}
+
+func (d *deps) putTornWallet(path string, raw []byte) {
+	d.tornWalletsMu.Lock()
+	defer d.tornWalletsMu.Unlock()
+	if d.tornWallets == nil {
+		d.tornWallets = make(map[string][]byte)
+	}
+	clear(d.tornWallets[path])
+	d.tornWallets[path] = raw
+}
+
+func (d *deps) clearTornWallets() {
+	d.tornWalletsMu.Lock()
+	defer d.tornWalletsMu.Unlock()
+	for k, v := range d.tornWallets {
+		clear(v)
+		delete(d.tornWallets, k)
+	}
+}
+
+// openStandaloneWalletWithRecovery restores a wallet torn by an earlier
+// in-process seed-to-phrase upgrade write and captures pre-upgrade bytes only
+// while a phrase upgrade write is in flight.
+func (d *deps) openStandaloneWalletWithRecovery(path, passkey string, seed walletSeed) (provider *auth.FileProvider, firstRun bool, err error) {
+	if saved := d.takeTornWallet(path); len(saved) > 0 {
+		if disk, readErr := os.ReadFile(path); readErr == nil && !json.Valid(disk) {
+			if restoreErr := restoreWalletInPlace(path, saved); restoreErr != nil {
+				d.putTornWallet(path, saved)
+				return nil, false, fmt.Errorf("restore torn wallet: %w", restoreErr)
+			}
+		}
+		clear(saved)
+	}
+
+	var prev []byte
+	if seed.mnemonic != "" {
+		if raw, readErr := os.ReadFile(path); readErr == nil && json.Valid(raw) {
+			prev = raw
+			defer clear(prev)
+		}
+	}
+
+	p, created, err := openWalletWithSeed(path, passkey, seed)
+	if err != nil && len(prev) > 0 {
+		if after, readErr := os.ReadFile(path); readErr == nil && !bytes.Equal(after, prev) && !json.Valid(after) {
+			if restoreErr := restoreWalletInPlace(path, prev); restoreErr != nil {
+				d.putTornWallet(path, slices.Clone(prev))
+			}
+		}
+	}
+	return p, created, err
+}
+
+func restoreWalletInPlace(path string, body []byte) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil && cerr != nil {
+			err = cerr
+		}
+	}()
+	if runtime.GOOS != "windows" {
+		if err := f.Chmod(0o600); err != nil {
+			return err
+		}
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	_, err = f.Write(body)
+	return err
 }

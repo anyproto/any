@@ -168,7 +168,7 @@ func MarkLoginPending(dir, keyPath string) error {
 		held = append(held, wallet)
 	}
 	for _, path := range held {
-		if _, err := os.Stat(path); err == nil {
+		if _, err := os.Lstat(path); err == nil {
 			return nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err

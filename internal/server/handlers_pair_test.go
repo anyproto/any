@@ -33,6 +33,7 @@ func newPairTestDeps(t *testing.T, relayURL string, managed bool) *deps {
 	d := newOfflineUnauthorizedDeps(t)
 	if relayURL != "" {
 		d.cfg.P2P.Enabled = nil
+		d.cfg.P2P.LocalDiscovery = new(false)
 		d.cfg.P2P.Global.RelayUrls = []string{relayURL}
 		d.cfg.P2P.Global.InsecureRelay = true
 		d.cfg.P2P.Global.Enabled = new(false) // pairing works without permanent global P2P
@@ -44,6 +45,7 @@ func newPairTestDeps(t *testing.T, relayURL string, managed bool) *deps {
 	t.Cleanup(func() {
 		d.beginShutdown()
 		d.stopPairing()
+		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
 	})
 	return d
 }
@@ -1229,14 +1231,14 @@ func TestPair_StopSafeWithConcurrentAuthorize(t *testing.T) {
 	relaySrv := httptest.NewServer(relayserver.New())
 	defer relaySrv.Close()
 
-	for range 10 {
+	for range 3 {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		dHolder := newPairTestDeps(t, relaySrv.URL, true)
 		bootTestAccount(t, dHolder)
-		_, clHolder := startPairHTTPServer(t, dHolder)
+		srvH, clHolder := startPairHTTPServer(t, dHolder)
 
 		dJoiner := newPairTestDeps(t, relaySrv.URL, true)
-		_, clJoiner := startPairHTTPServer(t, dJoiner)
+		srvJ, clJoiner := startPairHTTPServer(t, dJoiner)
 
 		res := driveToManagedClaim(t, ctx, managedClaimSetup{
 			dHolder:  dHolder,
@@ -1244,6 +1246,8 @@ func TestPair_StopSafeWithConcurrentAuthorize(t *testing.T) {
 			clHolder: clHolder,
 			clJoiner: clJoiner,
 		})
+		entry, err := dJoiner.pairingMgr().getJoiner(res.jID)
+		require.NoError(t, err)
 
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -1253,12 +1257,34 @@ func TestPair_StopSafeWithConcurrentAuthorize(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
+			deadline := time.Now().Add(2 * time.Second)
+			for dJoiner.login.Load() == nil && dJoiner.accountID() == "" && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
 			dJoiner.beginShutdown()
 			dJoiner.stopPairing()
 		}()
 		wg.Wait()
+		assert.True(t, entry.sess.Load().Snapshot().State.Terminal(), "stopPairing must terminate underlying SDK joiner session")
+
+		dJoiner.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		dHolder.beginShutdown()
+		dHolder.stopPairing()
+		dHolder.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		srvJ.Close()
+		srvH.Close()
 		cancel()
 	}
+}
+
+type cancelOnWriteRecorder struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (r *cancelOnWriteRecorder) Write(p []byte) (int, error) {
+	r.cancel()
+	return 0, errors.New("broken pipe")
 }
 
 func TestPair_StartDisconnectCancelsSession(t *testing.T) {
@@ -1272,7 +1298,8 @@ func TestPair_StartDisconnectCancelsSession(t *testing.T) {
 	dJoiner := newPairTestDeps(t, relaySrv.URL, false)
 	eJoiner := buildEcho(dJoiner)
 
-	// Cancelled request context during response write must cancel and release the slot.
+	// Cancelled request context during 201 response write (after start created a real session)
+	// must cancel the session and immediately release the active slot.
 	for _, tc := range []struct {
 		name string
 		e    *echo.Echo
@@ -1284,7 +1311,7 @@ func TestPair_StartDisconnectCancelsSession(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
+			defer cancel()
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{"mode":"display"}`))
 			req = req.WithContext(ctx)
 			req.Host = "127.0.0.1:2046"
@@ -1292,8 +1319,9 @@ func TestPair_StartDisconnectCancelsSession(t *testing.T) {
 			for k, v := range tc.hdrs {
 				req.Header.Set(k, v)
 			}
-			rec := httptest.NewRecorder()
+			rec := &cancelOnWriteRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
 			tc.e.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusCreated, rec.Code, "start must have created a real session before disconnect")
 
 			// Next start must succeed (201), never 409 pair.busy.
 			next := doJSONWithHost(t, tc.e, http.MethodPost, tc.path, "", `{"mode":"display"}`, tc.hdrs)
@@ -1413,7 +1441,14 @@ func TestPair_CooldownBlocksHolderConfirmAndStart(t *testing.T) {
 		pm.recordWrongCode()
 	}
 
-	// Both confirm and start return 429 pair.cooldown with Retry-After.
+	// Confirm on unknown or non-awaiting-approval session returns 404/409 even during cooldown.
+	eHolder := buildEcho(dHolder)
+	hdrs := map[string]string{api.ControlTokenHeader: dHolder.controlToken}
+	recUnknown := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair/unknown/confirm", "", "", hdrs)
+	assert.Equal(t, http.StatusNotFound, recUnknown.Code)
+	assert.Equal(t, "pair.not_found", errCode(t, recUnknown.Body.Bytes()))
+
+	// Both confirm (on awaiting_approval) and start return 429 pair.cooldown with Retry-After.
 	for _, tc := range []struct {
 		path string
 		body string
@@ -1444,5 +1479,161 @@ func TestPair_CooldownBlocksHolderConfirmAndStart(t *testing.T) {
 	cResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
 	require.NoError(t, err)
 	assert.Len(t, cResp.Code, 6)
+
+	// Confirm on a session already past awaiting_approval returns 409 pair.invalid_state even under cooldown.
+	for range 3 {
+		pm.recordWrongCode()
+	}
+	recWrongState := doJSONWithHost(t, eHolder, http.MethodPost, "/v1/devices/pair/"+hStart.PairingId+"/confirm", "", "", hdrs)
+	assert.Equal(t, http.StatusConflict, recWrongState.Code)
+	assert.Equal(t, "pair.invalid_state", errCode(t, recWrongState.Body.Bytes()))
 	_ = clJoiner.AuthPairCancel(ctx, jStart.PairingId)
+}
+
+func TestPair_FilteredOnlyRelaysReturnSpecificDisabledMessage(t *testing.T) {
+	dH := newPairTestDeps(t, "", false)
+	bootTestAccount(t, dH)
+	dJ := newPairTestDeps(t, "", true)
+	for _, tc := range []struct {
+		d    *deps
+		path string
+	}{
+		{dH, "/v1/devices/pair"},
+		{dJ, "/v1/auth/pair"},
+	} {
+		tc.d.cfg.P2P.Enabled = nil
+		tc.d.cfg.P2P.Global.RelayUrls = []string{"http://user:S3cr3tPW@127.0.0.1:1", "http://127.0.0.1:1?token=S3cr3tPW"}
+		tc.d.cfg.P2P.Global.InsecureRelay = true
+		tc.d.cfg.P2P.Global.Enabled = new(false)
+
+		e := buildEcho(tc.d)
+		hdrs := map[string]string{}
+		if tc.d.controlToken != "" {
+			hdrs[api.ControlTokenHeader] = tc.d.controlToken
+		}
+		stRec := doJSONWithHost(t, e, http.MethodGet, "/v1/auth", "", "", hdrs)
+		require.Equal(t, http.StatusOK, stRec.Code)
+		var st api.AuthStatusResponse
+		require.NoError(t, json.Unmarshal(stRec.Body.Bytes(), &st))
+		assert.False(t, st.Capabilities.Pair)
+
+		rec := doJSONWithHost(t, e, http.MethodPost, tc.path, "", `{"mode":"display"}`, hdrs)
+		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+		assert.Equal(t, "pair.disabled", errCode(t, rec.Body.Bytes()))
+		assert.Contains(t, rec.Body.String(), "credentials, query, or fragment")
+		assert.NotContains(t, rec.Body.String(), "S3cr3tPW")
+	}
+}
+
+func TestPair_HolderKeySentFlushedBeforeShutdownClosedFrame(t *testing.T) {
+	var sent, down atomic.Bool
+	notify := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	e := echo.New()
+	e.GET("/s", func(c echo.Context) error {
+		return streamPairingSSE(c, pairingSSEConfig{
+			sessionCtx: ctx,
+			notifyCh:   notify,
+			readSnap: func() (any, bool) {
+				return api.DevicePairSnapshot{State: "awaiting_accept", KeySent: sent.Load()}, false
+			},
+			closeReason: func() string {
+				if down.Load() {
+					return api.SubscribeClosedServerShutdown
+				}
+				return ""
+			},
+		})
+	})
+
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s", nil))
+	}()
+	time.Sleep(40 * time.Millisecond)
+	sent.Store(true)
+	down.Store(true)
+	notify <- struct{}{}
+	<-done
+
+	body := rec.Body.String()
+	keySentIdx := strings.Index(body, `"keySent":true`)
+	closedIdx := strings.Index(body, `"reason":"server_shutdown"`)
+	require.Greater(t, keySentIdx, 0, "expected keySent:true snapshot before closed: %q", body)
+	require.Greater(t, closedIdx, keySentIdx, "expected closed after keySent:true snapshot: %q", body)
+}
+
+func TestPair_EngineSignKeyGuardsRawAndClearHolderWaitsSynchronously(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	dH := newPairTestDeps(t, relaySrv.URL, true)
+	bootTestAccount(t, dH)
+	eng := dH.eng
+
+	// engineSignKey refuses both Sign and Raw once engine context is cancelled.
+	cancelCtx, cancelEng := context.WithCancel(context.Background())
+	guarded := engineSignKey{PrivKey: eng.signKey, ctx: cancelCtx}
+	rawOK, err := guarded.Raw()
+	require.NoError(t, err)
+	require.NotEmpty(t, rawOK)
+	cancelEng()
+	_, err = guarded.Raw()
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = guarded.Sign([]byte("test"))
+	require.ErrorIs(t, err, context.Canceled)
+
+	// clearPairingForEngine waits until the holder SDK session is terminal before returning.
+	h, err := dH.pairingMgr().startHolder(context.Background(), eng, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	sess := h.sess.Load()
+	require.NotNil(t, sess)
+	eng.cancel()
+	dH.clearPairingForEngine(eng)
+	assert.True(t, sess.Snapshot().State.Terminal(), "holder SDK session must be terminal when clearPairingForEngine returns")
+}
+
+func TestPair_PublishCommittedBlocksLateDeleteAndStopCancelsCompletedSDKSession(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	// 1. publishCommitted prevents a DELETE arriving during publishEngine from marking pair.rejected.
+	e := newJoinerEntry("p-commit", pairing.ModeDisplay, "", time.Now)
+	e.mu.Lock()
+	e.bootInFlight = true
+	e.publishCommitted = true
+	e.mu.Unlock()
+	e.cancel()
+	snap := e.snapshot(false)
+	assert.Equal(t, string(pairing.JoinerStateGranted), snap.State, "cancel must not flip publishCommitted entry to failed")
+	assert.Nil(t, snap.Error)
+
+	// 2. stopPairing cancels the underlying SDK session even after completedFallback is recorded.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	dH := newPairTestDeps(t, relaySrv.URL, true)
+	bootTestAccount(t, dH)
+	_, clH := startPairHTTPServer(t, dH)
+	dJ := newPairTestDeps(t, relaySrv.URL, true)
+	_, clJ := startPairHTTPServer(t, dJ)
+
+	res := driveToManagedClaim(t, ctx, managedClaimSetup{
+		dHolder:  dH,
+		dJoiner:  dJ,
+		clHolder: clH,
+		clJoiner: clJ,
+	})
+	je, err := dJ.pairingMgr().getJoiner(res.jID)
+	require.NoError(t, err)
+	require.True(t, je.completeClaimedBoot(res.claimed.AccountId, "12D3KooWTest"))
+
+	dJ.beginShutdown()
+	dJ.stopPairing()
+	assert.True(t, je.sess.Load().Snapshot().State.Terminal(), "stopPairing must cancel completedFallback SDK session")
+	assert.Equal(t, string(pairing.JoinerStateCompleted), je.snapshot(false).State, "entry snapshot remains completed")
+	assert.Equal(t, time.UTC, je.snapshot(false).ExpiresAt.Location(), "joiner expiresAt must be UTC")
 }

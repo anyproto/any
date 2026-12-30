@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -54,15 +55,9 @@ type engine struct {
 	dir string
 	// walletPath is the wallet file path when booted in standalone mode.
 	walletPath string
-	// walletRaw captures the standalone wallet bytes observed at boot so an
-	// in-place phrase upgrade can repair a missing or torn file with the same
-	// device key.
-	walletRaw []byte
-	// upgradedWallet caches the latest upgraded standalone wallet bytes to
-	// avoid repeating PBKDF2 on identical phrase reposts.
-	upgradedWallet []byte
-	walletPasskey  string
-	walletIndex    uint32
+	// initialDeviceName is the sanitized pairing/login device name to persist
+	// into login.json once the engine is published.
+	initialDeviceName string
 	// cleanupBoot removes only files or directories freshly created by this
 	// boot attempt if boot is aborted before publish.
 	cleanupBoot func()
@@ -142,6 +137,23 @@ func (e *engine) getCloseReason() string {
 // SDK, and finally the instance lock. Nil-tolerant for a partially
 // built engine (boot failure, hand-built test fixtures).
 func (e *engine) closeResources(lg logger.CtxLogger) {
+	steps := e.closeResourcesKeepLock(lg)
+	steps.step("instance lock", e.lock.Release())
+	steps.done(nil)
+}
+
+// abortBoot releases all engine resources, cleans up freshly created boot
+// artifacts while still holding the instance lock, and finally drops the lock.
+func (e *engine) abortBoot(lg logger.CtxLogger) {
+	steps := e.closeResourcesKeepLock(lg)
+	if e.cleanupBoot != nil {
+		e.cleanupBoot()
+	}
+	steps.step("instance lock", e.lock.Release())
+	steps.done(nil)
+}
+
+func (e *engine) closeResourcesKeepLock(lg logger.CtxLogger) *stepLog {
 	steps := newStepLog(lg, "engine close")
 	e.cancel()
 	var waitErr error
@@ -166,14 +178,8 @@ func (e *engine) closeResources(lg logger.CtxLogger) {
 	if e.sdk != nil {
 		steps.step("sdk", e.sdk.Close())
 	}
-	steps.step("instance lock", e.lock.Release())
-	clear(e.walletRaw)
-	e.walletRaw = nil
-	clear(e.upgradedWallet)
-	e.upgradedWallet = nil
-	e.walletPasskey = ""
-	steps.done(nil)
 	e.done.Store(true)
+	return steps
 }
 
 var errGoroutinesTimeout = errors.New("engine goroutines did not finish in time")
@@ -240,43 +246,17 @@ type bootArtifacts struct {
 	loginStatePath    string
 	networkPinPath    string
 	sdkDir            string
+	indexDir          string
 	removeDir         bool
 	walletExisted     bool
 	deviceKeyExisted  bool
 	loginStateExisted bool
 	networkPinExisted bool
 	sdkDirExisted     bool
+	indexDirExisted   bool
 }
 
-func snapshotBootArtifacts(dir, root, walletPath string, dirExisted bool) bootArtifacts {
-	if walletPath == "" {
-		walletPath = config.WalletPath(config.Config{}, dir)
-	}
-	exists := func(p string) bool {
-		_, err := os.Stat(p)
-		return err == nil
-	}
-	return bootArtifacts{
-		dir:               dir,
-		walletPath:        walletPath,
-		deviceKeyPath:     deviceKeyPath(dir),
-		loginStatePath:    loginStatePath(dir),
-		networkPinPath:    networkPinPath(dir),
-		sdkDir:            sdkDataDir(dir),
-		removeDir:         !dirExisted && dir != root,
-		walletExisted:     exists(walletPath),
-		deviceKeyExisted:  exists(deviceKeyPath(dir)),
-		loginStateExisted: exists(loginStatePath(dir)),
-		networkPinExisted: exists(networkPinPath(dir)),
-		sdkDirExisted:     exists(sdkDataDir(dir)),
-	}
-}
-
-func (a bootArtifacts) cleanup(createdKeys bool) {
-	if a.removeDir && createdKeys {
-		_ = os.RemoveAll(a.dir)
-		return
-	}
+func (a bootArtifacts) cleanup() {
 	if !a.walletExisted && a.walletPath != "" {
 		_ = os.Remove(a.walletPath)
 	}
@@ -292,9 +272,66 @@ func (a bootArtifacts) cleanup(createdKeys bool) {
 	if !a.sdkDirExisted {
 		_ = os.RemoveAll(a.sdkDir)
 	}
-	if a.removeDir {
-		_ = os.Remove(a.dir)
+	if !a.indexDirExisted {
+		_ = os.RemoveAll(a.indexDir)
 	}
+	if a.removeDir {
+		removeDirIfOnlyLockFiles(a.dir)
+	}
+}
+
+func snapshotBootArtifacts(dir, root, walletPath string, dirExisted bool) bootArtifacts {
+	if walletPath == "" {
+		walletPath = config.WalletPath(config.Config{}, dir)
+	}
+	removeDir := !dirExisted && dir != root && dirContainsOnlyLockFiles(dir)
+	indexDir := filepath.Join(dir, "index")
+	return bootArtifacts{
+		dir:               dir,
+		walletPath:        walletPath,
+		deviceKeyPath:     deviceKeyPath(dir),
+		loginStatePath:    loginStatePath(dir),
+		networkPinPath:    networkPinPath(dir),
+		sdkDir:            sdkDataDir(dir),
+		indexDir:          indexDir,
+		removeDir:         removeDir,
+		walletExisted:     pathEntryExists(walletPath),
+		deviceKeyExisted:  pathEntryExists(deviceKeyPath(dir)),
+		loginStateExisted: pathEntryExists(loginStatePath(dir)),
+		networkPinExisted: pathEntryExists(networkPinPath(dir)),
+		sdkDirExisted:     pathEntryExists(sdkDataDir(dir)),
+		indexDirExisted:   pathEntryExists(indexDir),
+	}
+}
+
+// pathEntryExists uses Lstat so broken symlinks (e.g. unmounted volumes) and
+// permission-denied paths count as pre-existing and are never deleted.
+func pathEntryExists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil || !errors.Is(err, os.ErrNotExist)
+}
+
+func dirContainsOnlyLockFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name != "server.lock" && name != "server.pid" {
+			return false
+		}
+	}
+	return true
+}
+
+func removeDirIfOnlyLockFiles(dir string) {
+	if !dirContainsOnlyLockFiles(dir) {
+		return
+	}
+	_ = os.Remove(config.PIDPath(dir))
+	_ = os.Remove(config.LockPath(dir))
+	_ = os.Remove(dir)
 }
 
 // bootCommitHooks coordinate pre- and post-publish callbacks under authMu.
@@ -318,8 +355,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		return nil, err
 	}
 
-	_, statErr := os.Stat(id.Dir)
-	dirExisted := statErr == nil
+	dirExisted := pathEntryExists(id.Dir)
 	if err := os.MkdirAll(id.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create account dir %s: %w", id.Dir, err)
 	}
@@ -336,19 +372,19 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	// after stat belongs to another process.
 	pinned, err := checkNetworkPin(id.Dir, networkId)
 	if err != nil {
-		_ = lock.Release()
 		if !dirExisted && id.Dir != root {
-			_ = os.Remove(id.Dir)
+			removeDirIfOnlyLockFiles(id.Dir)
 		}
+		_ = lock.Release()
 		return nil, err
 	}
 	steps.step("lock", nil)
 
 	artifacts := snapshotBootArtifacts(id.Dir, root, id.WalletPath, dirExisted)
-	provider, createdKeys, err := open(ctx)
+	provider, _, err := open(ctx)
 	if err != nil {
+		artifacts.cleanup()
 		_ = lock.Release()
-		artifacts.cleanup(createdKeys)
 		return nil, err
 	}
 
@@ -356,28 +392,16 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	eng.lock = lock
 	eng.dir = id.Dir
 	eng.walletPath = id.WalletPath
-	eng.cleanupBoot = func() { artifacts.cleanup(createdKeys) }
-	if id.WalletPath != "" {
-		if raw, readErr := os.ReadFile(id.WalletPath); readErr == nil {
-			eng.walletRaw = raw
-		}
-	}
+	eng.initialDeviceName = sanitizePlainText(id.DeviceName, pairing.MaxNameRunes)
+	eng.cleanupBoot = artifacts.cleanup
 	eng.chunkers = NewIndexRegistry()
 	eng.loginPending = loginPending(id.Dir)
-	initialDeviceName := sanitizePlainText(id.DeviceName, pairing.MaxNameRunes)
-	if initialDeviceName != "" {
-		_ = saveLoginDeviceName(id.Dir, initialDeviceName)
-	} else {
-		initialDeviceName = recordedLoginDeviceName(id.Dir)
-	}
 	// Everything opened from here belongs to the engine: on failure
-	// closeResources releases it in order (goroutines, indexer, push,
-	// SDK, lock), and only files or directories created by this attempt
-	// are removed.
+	// abortBoot closes resources, removes only artifacts created by this
+	// attempt while still holding the lock, and then releases the lock.
 	defer func() {
 		if err != nil {
-			eng.closeResources(engineLog)
-			eng.cleanupBoot()
+			eng.abortBoot(engineLog)
 		}
 	}()
 
@@ -457,7 +481,13 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registry is convenience metadata and must never block boot —
 		// and deferred until the SDK's bootstrap pass completes (see
 		// registerDevice).
-		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, id.Dir, initialDeviceName) })
+		eng.spawn(func(ctx context.Context) {
+			name := eng.initialDeviceName
+			if name == "" {
+				name = recordedLoginDeviceName(id.Dir)
+			}
+			registerDevice(ctx, sdk, id.Dir, name)
+		})
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
 		eng.spawn(eng.keys.keepLastUsed)
 
@@ -571,15 +601,12 @@ func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, dir, initialName s
 			}
 		}
 	}
-	if dir != "" {
-		clearLoginDeviceName(dir)
-	}
 	if err := sdk.Spaces().SetDevice(ctx, up); err != nil {
-		if initialName != "" && dir != "" {
-			_ = saveLoginDeviceName(dir, initialName)
-		}
 		engineLog.Warn("device registry upsert failed", zap.Error(err))
 		return
+	}
+	if dir != "" {
+		clearLoginDeviceName(dir)
 	}
 }
 
@@ -589,10 +616,8 @@ func (d *deps) bootAccount(id *Identity, open credential) (*engine, error) {
 	return d.bootAccountWithCommit(d.runCtx, id, open, bootCommitHooks{})
 }
 
-// bootAccountWithCommit boots an engine under ctx and invokes hooks under
-// authMu around publishing. If ctx is cancelled or hooks.prePublish returns an
-// error, the engine is closed and only freshly created boot artifacts are
-// removed.
+// bootAccountWithCommit boots an engine under ctx and invokes hooks around
+// publishing under authMu; aborting removes only freshly created artifacts.
 func (d *deps) bootAccountWithCommit(ctx context.Context, id *Identity, open credential, hooks bootCommitHooks) (*engine, error) {
 	d.authMu.Lock()
 	defer d.authMu.Unlock()
@@ -631,19 +656,13 @@ func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, op
 		return nil, err
 	}
 	if ctx.Err() != nil {
-		eng.closeResources(engineLog)
-		if eng.cleanupBoot != nil {
-			eng.cleanupBoot()
-		}
+		eng.abortBoot(engineLog)
 		d.authWatch.bump()
 		return nil, ctx.Err()
 	}
 	if hooks.prePublish != nil {
 		if err := hooks.prePublish(eng); err != nil {
-			eng.closeResources(engineLog)
-			if eng.cleanupBoot != nil {
-				eng.cleanupBoot()
-			}
+			eng.abortBoot(engineLog)
 			d.authWatch.bump()
 			return nil, err
 		}
@@ -723,6 +742,9 @@ func (d *deps) publishEngine(eng *engine) {
 	d.gate.reset()
 	if eng.lock != nil {
 		d.recordAddrIn(eng.dir)
+	}
+	if eng.initialDeviceName != "" {
+		_ = saveLoginDeviceName(eng.dir, eng.initialDeviceName)
 	}
 	resumePendingAccessRedeem(eng, time.Now())
 	if !eng.loginPending {

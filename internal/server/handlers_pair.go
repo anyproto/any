@@ -274,11 +274,7 @@ func (d *deps) devicePairStart(c echo.Context) error {
 		Payload:   snap.Payload,
 	})
 	if err != nil || c.Request().Context().Err() != nil {
-		if sess := entry.sess.Load(); sess != nil {
-			sess.Cancel()
-		}
-		entry.markDone()
-		entry.notify()
+		entry.abortForTeardown(d.pairingMgr())
 	}
 	return err
 }
@@ -361,14 +357,21 @@ func (d *deps) devicePairSubscribe(c echo.Context) error {
 //	@Router		/devices/pair/{id}/confirm [post]
 func (d *deps) devicePairConfirm(c echo.Context) error {
 	pm := d.pairingMgr()
-	if rem := pm.cooldownRemaining(); rem > 0 {
-		return writePairingError(c, &pairCooldownError{retryAfter: rem})
-	}
 	entry, err := pm.getHolder(d.eng, c.Param("id"))
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	code, err := entry.sess.Load().Approve()
+	sess := entry.sess.Load()
+	if sess == nil {
+		return writePairingError(c, errPairNotFound)
+	}
+	if sess.Snapshot().State != pairing.HolderStateAwaitingApproval {
+		return writePairingError(c, pairing.ErrInvalidState)
+	}
+	if rem := pm.cooldownRemaining(); rem > 0 {
+		return writePairingError(c, &pairCooldownError{retryAfter: rem})
+	}
+	code, err := sess.Approve()
 	if err != nil {
 		return writePairingError(c, err)
 	}
@@ -392,9 +395,7 @@ func (d *deps) devicePairCancel(c echo.Context) error {
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	entry.sess.Load().Cancel()
-	entry.markDone()
-	entry.notify()
+	entry.abortForTeardown(d.pairingMgr())
 	return c.NoContent(http.StatusNoContent)
 }
 
@@ -473,14 +474,13 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 		writeMu.Unlock()
 	}()
 
-	emitSnap := func() (terminal bool, err error) {
-		payload, term := cfg.readSnap()
+	writeSnap := func(payload any) error {
 		buf, err := json.Marshal(payload)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if bytes.Equal(buf, lastData) {
-			return term, nil
+			return nil
 		}
 		lastData = buf
 		writeMu.Lock()
@@ -489,10 +489,24 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 			flush(w)
 		}
 		writeMu.Unlock()
-		return term, err
+		return err
 	}
 
-	if reason := cfg.closeReason(); reason != "" {
+	emitSnap := func() (terminal bool, err error) {
+		payload, term := cfg.readSnap()
+		return term, writeSnap(payload)
+	}
+
+	writeClosed := func(reason string) error {
+		if reason != api.SubscribeClosedSessionEnded {
+			// Flush a final keySent:true snapshot so holder clients always warn
+			// when shutdown or logout arrives right after the seed left.
+			if payload, _ := cfg.readSnap(); payload != nil {
+				if ds, ok := payload.(api.DevicePairSnapshot); ok && ds.KeySent {
+					_ = writeSnap(ds)
+				}
+			}
+		}
 		writeMu.Lock()
 		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
 		flush(w)
@@ -500,14 +514,14 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 		return nil
 	}
 
+	if reason := cfg.closeReason(); reason != "" {
+		return writeClosed(reason)
+	}
+
 	if terminal, err := emitSnap(); err != nil {
 		return nil
 	} else if terminal {
-		writeMu.Lock()
-		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: api.SubscribeClosedSessionEnded})
-		flush(w)
-		writeMu.Unlock()
-		return nil
+		return writeClosed(api.SubscribeClosedSessionEnded)
 	}
 
 	go func() {
@@ -539,29 +553,18 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 		select {
 		case <-cfg.notifyCh:
 			if reason := cfg.closeReason(); reason != "" {
-				writeMu.Lock()
-				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
-				flush(w)
-				writeMu.Unlock()
-				return nil
+				return writeClosed(reason)
 			}
 			terminal, err := emitSnap()
 			if err != nil {
 				return nil
 			}
 			if terminal {
-				writeMu.Lock()
-				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: api.SubscribeClosedSessionEnded})
-				flush(w)
-				writeMu.Unlock()
-				return nil
+				return writeClosed(api.SubscribeClosedSessionEnded)
 			}
 		case <-waitCtx.Done():
 			if reason := cfg.closeReason(); reason != "" {
-				writeMu.Lock()
-				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
-				flush(w)
-				writeMu.Unlock()
+				return writeClosed(reason)
 			}
 			return nil
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -300,8 +301,11 @@ func TestAuth_EmptyFieldsZeroSeedAndBadIndexRejected(t *testing.T) {
 		code string
 	}{
 		{"/v1/auth", `{"accountKey":""}`, "request.invalid_field"},
+		{"/v1/auth", `{"ACCOUNTKEY":""}`, "request.invalid_field"},
 		{"/v1/auth", `{"mnemonic":""}`, "request.invalid_field"},
+		{"/v1/auth", `{"Mnemonic":""}`, "request.invalid_field"},
 		{"/v1/auth", `{"accountId":""}`, "request.invalid_field"},
+		{"/v1/auth", `{"accountid":""}`, "request.invalid_field"},
 		{"/v1/auth", `{"accountKey":"` + zeroSeed + `"}`, "auth.bad_account_key"},
 		{"/v1/auth", `{"mnemonic":"` + m + `","index":2147483648}`, "request.invalid_field"},
 		{"/v1/auth/derive", `{"mnemonic":"` + m + `","index":2147483648}`, "request.invalid_field"},
@@ -495,13 +499,11 @@ func TestAuth_CompanionEmptyFieldsAndDuplicateNull(t *testing.T) {
 	assert.NotEmpty(t, minted.Mnemonic)
 }
 
-func TestAuth_SyncRunningStandaloneWalletRepairCacheShutdownAndErrors(t *testing.T) {
+func TestAuth_RunningStandaloneWalletUpgradePreservesOnDiskDeviceKey(t *testing.T) {
 	d := newOfflineUnauthorizedDeps(t)
 	e := buildEcho(d)
 
 	m, err := auth.GenerateMnemonic()
-	require.NoError(t, err)
-	otherM, err := auth.GenerateMnemonic()
 	require.NoError(t, err)
 	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
 	require.NoError(t, err)
@@ -511,41 +513,125 @@ func TestAuth_SyncRunningStandaloneWalletRepairCacheShutdownAndErrors(t *testing
 	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Eventually(t, func() bool { return d.accountID() == id }, 5*time.Second, 20*time.Millisecond)
-	origPeer := d.eng.sdk.PeerId()
 	walletPath := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
 
-	// Missing wallet.key + wrong mnemonic restores walletRaw (seed-only) and returns 403/409.
-	require.NoError(t, os.Remove(walletPath))
-	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+otherM+`"}`, nil)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	// Missing wallet.key + matching mnemonic upgrades and preserves peerId.
-	require.NoError(t, os.WriteFile(walletPath, []byte(`{"accountSeed":`), 0o600))
+	provBefore, err := auth.NewFileProvider(auth.FileProviderConfig{Path: walletPath})
+	require.NoError(t, err)
+	devBefore, err := provBefore.DeviceKey(context.Background())
+	require.NoError(t, err)
+
+	// Same-account mnemonic post upgrades wallet.key in place while keeping the on-disk device key.
 	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var upResp api.AuthResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &upResp))
 	assert.True(t, upResp.AlreadyAuthorized)
-	assert.Equal(t, origPeer, d.eng.sdk.PeerId())
-	upgradedBytes, err := os.ReadFile(walletPath)
-	require.NoError(t, err)
-	assert.Contains(t, string(upgradedBytes), `"mnemonic"`)
 
-	// Repeat matching mnemonic uses cached upgradedWallet without re-deriving.
-	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+	provAfter, err := auth.NewFileProvider(auth.FileProviderConfig{Path: walletPath})
+	require.NoError(t, err)
+	devAfter, err := provAfter.DeviceKey(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, devBefore, devAfter, "in-place upgrade must preserve on-disk device key")
+	assert.Equal(t, m, provAfter.Mnemonic())
+}
+
+func TestAuth_RunningStandaloneWalletRefusesMissingCorruptAndForeignFiles(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	e := buildEcho(d)
+
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	otherM, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	_, otherRaw, err := auth.DeriveAccount(otherM, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+
+	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Eventually(t, func() bool { return d.accountID() == id }, 5*time.Second, 20*time.Millisecond)
+	walletPath := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
 
-	// Foreign valid JSON on disk must never be overwritten when re-posting matching mnemonic.
-	foreignJSON := `{"foreign":true}`
-	require.NoError(t, os.WriteFile(walletPath, []byte(foreignJSON), 0o600))
-	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
-	require.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
-	stillForeign, err := os.ReadFile(walletPath)
+	// Missing wallet.key is refused and never silently recreated.
+	require.NoError(t, os.Remove(walletPath))
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"mnemonic":"` + m + `"}`, http.StatusInternalServerError},
+		{`{"accountKey":"` + seedB64 + `"}`, http.StatusInternalServerError},
+		{`{"accountId":"` + id + `"}`, http.StatusNotFound},
+	} {
+		rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", tc.body, nil)
+		require.Equal(t, tc.want, rec.Code, tc.body+": "+rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), walletPath)
+		_, statErr := os.Stat(walletPath)
+		assert.True(t, errors.Is(statErr, os.ErrNotExist), "missing wallet must not be recreated for %s", tc.body)
+	}
+
+	// Plain-text or truncated file is refused and left untouched.
+	for _, content := range []string{"moved to vault\n", `{"truncated":`, `{"foreign":true}`} {
+		require.NoError(t, os.WriteFile(walletPath, []byte(content), 0o600))
+		for _, body := range []string{`{"mnemonic":"` + m + `"}`, `{"accountKey":"` + seedB64 + `"}`, `{"accountId":"` + id + `"}`} {
+			rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", body, nil)
+			require.GreaterOrEqual(t, rec.Code, 400, content+" / "+body+": "+rec.Body.String())
+			got, readErr := os.ReadFile(walletPath)
+			require.NoError(t, readErr)
+			assert.Equal(t, content, string(got), "must not overwrite %q on %s", content, body)
+		}
+	}
+
+	// Another account's wallet on disk is refused with mismatch and never overwritten.
+	require.NoError(t, os.Remove(walletPath))
+	_, err = auth.NewFileProvider(auth.FileProviderConfig{Path: walletPath, AccountSeed: otherRaw[:ed25519.SeedSize]})
 	require.NoError(t, err)
-	assert.Equal(t, foreignJSON, string(stillForeign))
+	otherBytes, err := os.ReadFile(walletPath)
+	require.NoError(t, err)
 
-	// Permission failure writing wallet returns path-free 500 internal.
+	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Equal(t, "auth.account_key_mismatch", errCode(t, rec.Body.Bytes()))
+	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Equal(t, "auth.mnemonic_mismatch", errCode(t, rec.Body.Bytes()))
+	gotAfter, err := os.ReadFile(walletPath)
+	require.NoError(t, err)
+	assert.Equal(t, otherBytes, gotAfter)
+
+	// Shutting down server returns 503 server.shutting_down on POST /v1/auth.
+	d.beginShutdown()
+	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Equal(t, "server.shutting_down", errCode(t, rec.Body.Bytes()))
+}
+
+func TestAuth_RunningStandaloneWalletEnforcesPasskeyAndReadOnlyPermissions(t *testing.T) {
+	t.Setenv("ANY_WALLET_PASSKEY", "secret-pass")
+	d := newOfflineUnauthorizedDeps(t)
+	e := buildEcho(d)
+
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+
+	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Eventually(t, func() bool { return d.accountID() == id }, 5*time.Second, 20*time.Millisecond)
+	walletPath := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
+
+	// Wrong passkey refuses mnemonic upgrade with 400 auth.passkey_required.
+	t.Setenv("ANY_WALLET_PASSKEY", "wrong-pass")
+	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, "auth.passkey_required", errCode(t, rec.Body.Bytes()))
+
+	// Read-only wallet file refuses mnemonic upgrade without leaking path.
+	t.Setenv("ANY_WALLET_PASSKEY", "secret-pass")
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
-		require.NoError(t, os.WriteFile(walletPath, []byte(`{"truncated":`), 0o600))
 		require.NoError(t, os.Chmod(walletPath, 0o400))
 		t.Cleanup(func() { _ = os.Chmod(walletPath, 0o600) })
 		rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
@@ -555,11 +641,36 @@ func TestAuth_SyncRunningStandaloneWalletRepairCacheShutdownAndErrors(t *testing
 		require.NoError(t, os.Chmod(walletPath, 0o600))
 	}
 
-	// Shutting down server returns 503 server.shutting_down on POST /v1/auth.
-	d.beginShutdown()
+	// Correct passkey upgrades encrypted seed-only wallet in place.
 	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
-	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
-	assert.Equal(t, "server.shutting_down", errCode(t, rec.Body.Bytes()))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	prov, err := auth.NewFileProvider(auth.FileProviderConfig{Path: walletPath, Passkey: "secret-pass"})
+	require.NoError(t, err)
+	assert.Equal(t, m, prov.Mnemonic())
+}
+
+func TestAuth_RunningManagedSameAccountSkipsDiskWalletSync(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	d.cfg.Mode = config.ModeManaged
+	d.controlToken = "test-control-token"
+	e := buildEcho(d)
+
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+	hdrs := map[string]string{api.ControlTokenHeader: d.controlToken}
+
+	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, hdrs)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Eventually(t, func() bool { return d.accountID() == id }, 5*time.Second, 20*time.Millisecond)
+
+	// Same-account mnemonic post in managed mode succeeds without creating wallet.key on disk.
+	rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, hdrs)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, err = os.Stat(config.WalletPath(d.cfg, config.AccountDir(d.root, id)))
+	assert.True(t, errors.Is(err, os.ErrNotExist), "managed mode must never write wallet.key")
 }
 
 func TestAuth_LoginDeviceNameSanitizedAndClearedAfterRegistration(t *testing.T) {
@@ -606,4 +717,162 @@ func TestAuth_LoginDeviceNameSanitizedAndClearedAfterRegistration(t *testing.T) 
 	require.Eventually(t, func() bool {
 		return recordedLoginDeviceName(identity.Dir) == ""
 	}, 5*time.Second, 25*time.Millisecond)
+}
+
+func TestBootEngine_PreservesBrokenSymlinksAndCleansOrphanArtifactsUnderLock(t *testing.T) {
+	t.Run("broken_symlinks_preserved_on_failed_boot", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation requires elevated privileges on Windows")
+		}
+		for _, entry := range []string{"sdk", "wallet.key", "login.json"} {
+			t.Run(entry, func(t *testing.T) {
+				d := newOfflineUnauthorizedDeps(t)
+				m, err := auth.GenerateMnemonic()
+				require.NoError(t, err)
+				id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+				require.NoError(t, err)
+				dir := config.AccountDir(d.root, id)
+				require.NoError(t, os.MkdirAll(dir, 0o700))
+
+				missingTarget := filepath.Join(t.TempDir(), "unmounted", entry)
+				linkPath := filepath.Join(dir, entry)
+				require.NoError(t, os.Symlink(missingTarget, linkPath))
+
+				identity, open, _ := d.credentialForSeed(context.Background(), id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+				_, bootErr := d.bootAccountWithCommit(context.Background(), identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{
+					prePublish: func(*engine) error { return context.Canceled },
+				})
+				require.Error(t, bootErr)
+
+				fi, lstatErr := os.Lstat(linkPath)
+				require.NoError(t, lstatErr, "failed boot must not remove broken symlink %s", entry)
+				assert.NotZero(t, fi.Mode()&os.ModeSymlink)
+			})
+		}
+	})
+
+	t.Run("aborted_boot_cleans_index_in_existing_dir_and_removes_new_orphan_dir", func(t *testing.T) {
+		// Existing dir: freshly created index/ is removed on abort without deleting dir or pre-existing files.
+		d1 := newOfflineUnauthorizedDeps(t)
+		d1.cfg.Index.Enabled = true
+		d1.cfg.Index.Embedder = "none"
+		m1, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id1, raw1, err := auth.DeriveAccount(m1, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+		dir1 := config.AccountDir(d1.root, id1)
+		require.NoError(t, os.MkdirAll(dir1, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir1, "keep.txt"), []byte("ok"), 0o600))
+
+		ident1, open1, _ := d1.credentialForSeed(context.Background(), id1, append([]byte(nil), raw1[:ed25519.SeedSize]...), raw1)
+		_, err = d1.bootAccountWithCommit(context.Background(), ident1, loginCredential(ident1.Dir, ident1.keyPath(), open1), bootCommitHooks{
+			prePublish: func(*engine) error { return context.Canceled },
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		_, idxErr := os.Lstat(filepath.Join(dir1, "index"))
+		assert.True(t, errors.Is(idxErr, os.ErrNotExist), "aborted boot must clean freshly created index/")
+		keepBytes, err := os.ReadFile(filepath.Join(dir1, "keep.txt"))
+		require.NoError(t, err)
+		assert.Equal(t, "ok", string(keepBytes))
+
+		// New dir: failed first login removes server.lock/server.pid and the empty account dir.
+		d2 := newOfflineUnauthorizedDeps(t)
+		m2, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id2, raw2, err := auth.DeriveAccount(m2, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+		ident2, open2, _ := d2.credentialForSeed(context.Background(), id2, append([]byte(nil), raw2[:ed25519.SeedSize]...), raw2)
+		_, err = d2.bootAccountWithCommit(context.Background(), ident2, loginCredential(ident2.Dir, ident2.keyPath(), open2), bootCommitHooks{
+			prePublish: func(*engine) error { return context.Canceled },
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		_, dirErr := os.Lstat(ident2.Dir)
+		assert.True(t, errors.Is(dirErr, os.ErrNotExist), "aborted first login must remove orphan dir with server.lock/server.pid")
+	})
+
+	t.Run("aborted_boot_does_not_overwrite_existing_login_device_name", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+		dir := config.AccountDir(d.root, id)
+		require.NoError(t, MarkLoginPending(dir, config.WalletPath(d.cfg, dir)))
+
+		identity, open, _ := d.credentialForSeed(context.Background(), id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+		identity.DeviceName = "Aborted Device"
+		_, err = d.bootAccountWithCommit(context.Background(), identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{
+			prePublish: func(*engine) error { return context.Canceled },
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, recordedLoginDeviceName(dir), "aborted boot must not mutate existing login.json")
+	})
+
+	t.Run("cleanup_finishes_before_instance_lock_release", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+		dir := config.AccountDir(d.root, id)
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+
+		started := make(chan struct{})
+		walletSeen := make(chan bool, 1)
+		go func() {
+			<-started
+			for {
+				l, err := Acquire(dir)
+				if err != nil {
+					continue
+				}
+				_, statErr := os.Stat(config.WalletPath(d.cfg, dir))
+				walletSeen <- statErr == nil
+				_ = l.Release()
+				return
+			}
+		}()
+
+		identity, open, _ := d.credentialForSeed(context.Background(), id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+		_, err = d.bootAccountWithCommit(context.Background(), identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{
+			prePublish: func(*engine) error {
+				close(started)
+				time.Sleep(15 * time.Millisecond)
+				return context.Canceled
+			},
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.False(t, <-walletSeen, "next lock holder must never observe artifacts removed after lock release")
+	})
+}
+
+func TestAuth_InProcessTornSeedUpgradeRecoversDeviceKey(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+
+	wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
+	require.NoError(t, os.MkdirAll(filepath.Dir(wp), 0o700))
+	prov0, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp, AccountSeed: raw[:ed25519.SeedSize]})
+	require.NoError(t, err)
+	dev0, err := prov0.DeviceKey(context.Background())
+	require.NoError(t, err)
+	seedBytes, err := os.ReadFile(wp)
+	require.NoError(t, err)
+
+	// Simulate an in-process torn upgrade where immediate restore also failed.
+	require.NoError(t, os.Truncate(wp, 32))
+	d.putTornWallet(wp, append([]byte(nil), seedBytes...))
+
+	// Retrying the phrase upgrade via openStandaloneWalletWithRecovery restores the original deviceKey.
+	prov1, created, err := d.openStandaloneWalletWithRecovery(wp, "", walletSeed{mnemonic: m, index: auth.DefaultAccountIndex})
+	require.NoError(t, err)
+	assert.False(t, created)
+	dev1, err := prov1.DeviceKey(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, dev0, dev1, "recovered upgrade must preserve original device key")
+	assert.Equal(t, m, prov1.Mnemonic())
+	assert.False(t, d.hasTornWallet(wp), "recovery entry must be cleared once restored")
 }

@@ -170,6 +170,11 @@ type deps struct {
 	pairingOnce sync.Once
 	pairing     atomic.Pointer[pairingManager]
 
+	// tornWallets stores pre-upgrade seed-only wallet bytes only while an
+	// in-process seed-to-phrase upgrade write left a torn file on disk.
+	tornWalletsMu sync.Mutex
+	tornWallets   map[string][]byte
+
 	// Boot inputs for the deferred-auth path: the resolved root data
 	// dir, the effective config and the server's run context (engine
 	// lifetime exceeds any single request, so boots don't run on
