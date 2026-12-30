@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1106,7 +1108,7 @@ func TestPair_DeleteDuringStandaloneBootAndPreservesTerminalError(t *testing.T) 
 	})
 }
 
-func TestPair_ForeignHostRejectedBeforeEngineGateAndSentinelMapping(t *testing.T) {
+func TestPair_ForeignHostRejectedBeforeEngineGate(t *testing.T) {
 	// Unauthorized server must still reject foreign Host on holder routes with 403 before 401/503.
 	d := newPairTestDeps(t, "https://relay.example.com", false)
 	e := buildEcho(d)
@@ -1125,8 +1127,9 @@ func TestPair_ForeignHostRejectedBeforeEngineGateAndSentinelMapping(t *testing.T
 			assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s host=%s", tc.method, tc.path, host)
 		}
 	}
+}
 
-	// Verify all pairing sentinels map to distinct HTTP codes and accurate messages.
+func TestPair_ErrorSentinelMapping(t *testing.T) {
 	for _, tc := range []struct {
 		err     error
 		status  int
@@ -1146,4 +1149,300 @@ func TestPair_ForeignHostRejectedBeforeEngineGateAndSentinelMapping(t *testing.T
 		assert.Equal(t, tc.code, mapped.code, tc.err.Error())
 		assert.Contains(t, mapped.message, tc.wantSub, tc.err.Error())
 	}
+}
+
+func TestPair_CompletedPublishedAfterAuthState(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	dHolder := newPairTestDeps(t, relaySrv.URL, true)
+	wantAccount := bootTestAccount(t, dHolder)
+	_, clHolder := startPairHTTPServer(t, dHolder)
+
+	// Standalone auto-boot: GET /v1/auth must report the account as soon as
+	// the pairing SSE stream emits "completed".
+	dJoiner := newPairTestDeps(t, relaySrv.URL, false)
+	srvJ, clJoiner := startPairHTTPServer(t, dJoiner)
+
+	hStart, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	jStart, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart.Payload})
+	require.NoError(t, err)
+
+	var (
+		seenCompleted atomic.Bool
+		authMissing   atomic.Bool
+		sseDone       = make(chan struct{})
+	)
+	streamCl := client.New(srvJ.Listener.Addr().String(), 0).WithoutTimeout()
+	go func() {
+		defer close(sseDone)
+		_ = streamCl.StreamAuthPairSubscribe(ctx, jStart.PairingId, func(f client.SSEFrame) error {
+			if f.Event != "snapshot" {
+				return nil
+			}
+			var snap api.AuthPairSnapshot
+			if json.Unmarshal(f.Data, &snap) == nil && snap.State == string(pairing.JoinerStateCompleted) {
+				seenCompleted.Store(true)
+				st, err := clJoiner.AuthStatus(ctx)
+				if err != nil || (st.AccountId != wantAccount && (st.Login == nil || st.Login.AccountId != wantAccount)) {
+					authMissing.Store(true)
+				}
+			}
+			return nil
+		})
+	}()
+
+	require.Eventually(t, func() bool {
+		snap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+		return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+	}, 5*time.Second, 15*time.Millisecond)
+	cResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+		return err == nil && snap.State == string(pairing.JoinerStateAwaitingCode)
+	}, 5*time.Second, 15*time.Millisecond)
+	require.NoError(t, clJoiner.AuthPairSubmitCode(ctx, jStart.PairingId, cResp.Code))
+	require.Eventually(t, func() bool {
+		snap, err := clJoiner.AuthPairGet(ctx, jStart.PairingId)
+		return err == nil && snap.State == string(pairing.JoinerStateOffered)
+	}, 5*time.Second, 15*time.Millisecond)
+	require.NoError(t, clJoiner.AuthPairConfirm(ctx, jStart.PairingId))
+
+	<-sseDone
+	assert.True(t, seenCompleted.Load())
+	assert.False(t, authMissing.Load(), "GET /v1/auth must already expose the account when completed is emitted")
+	st, err := clJoiner.AuthStatus(ctx)
+	require.NoError(t, err)
+	gotAcc := st.AccountId
+	if gotAcc == "" && st.Login != nil {
+		gotAcc = st.Login.AccountId
+	}
+	assert.Equal(t, wantAccount, gotAcc)
+}
+
+func TestPair_StopSafeWithConcurrentAuthorize(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	for range 10 {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		dHolder := newPairTestDeps(t, relaySrv.URL, true)
+		bootTestAccount(t, dHolder)
+		_, clHolder := startPairHTTPServer(t, dHolder)
+
+		dJoiner := newPairTestDeps(t, relaySrv.URL, true)
+		_, clJoiner := startPairHTTPServer(t, dJoiner)
+
+		res := driveToManagedClaim(t, ctx, managedClaimSetup{
+			dHolder:  dHolder,
+			dJoiner:  dJoiner,
+			clHolder: clHolder,
+			clJoiner: clJoiner,
+		})
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, _ = clJoiner.Authorize(ctx, api.AuthRequest{AccountKey: res.claimed.AccountKey})
+		}()
+		go func() {
+			defer wg.Done()
+			dJoiner.beginShutdown()
+			dJoiner.stopPairing()
+		}()
+		wg.Wait()
+		cancel()
+	}
+}
+
+func TestPair_StartDisconnectCancelsSession(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	dHolder := newPairTestDeps(t, relaySrv.URL, true)
+	bootTestAccount(t, dHolder)
+	eHolder := buildEcho(dHolder)
+
+	dJoiner := newPairTestDeps(t, relaySrv.URL, false)
+	eJoiner := buildEcho(dJoiner)
+
+	// Cancelled request context during response write must cancel and release the slot.
+	for _, tc := range []struct {
+		name string
+		e    *echo.Echo
+		path string
+		hdrs map[string]string
+	}{
+		{"joiner", eJoiner, "/v1/auth/pair", nil},
+		{"holder", eHolder, "/v1/devices/pair", map[string]string{"X-Any-Control-Token": dHolder.controlToken}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{"mode":"display"}`))
+			req = req.WithContext(ctx)
+			req.Host = "127.0.0.1:2046"
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			for k, v := range tc.hdrs {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			tc.e.ServeHTTP(rec, req)
+
+			// Next start must succeed (201), never 409 pair.busy.
+			next := doJSONWithHost(t, tc.e, http.MethodPost, tc.path, "", `{"mode":"display"}`, tc.hdrs)
+			require.Equal(t, http.StatusCreated, next.Code, next.Body.String())
+			var created api.PairStartResponse
+			require.NoError(t, json.Unmarshal(next.Body.Bytes(), &created))
+			del := doJSONWithHost(t, tc.e, http.MethodDelete, tc.path+"/"+created.PairingId, "", "", tc.hdrs)
+			assert.Equal(t, http.StatusNoContent, del.Code)
+		})
+	}
+}
+
+func TestPair_HolderSSEShutdownEmitsServerShutdownWithoutRejected(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	for i := range 10 {
+		d := newPairTestDeps(t, relaySrv.URL, false)
+		bootTestAccount(t, d)
+		srv, cl := startPairHTTPServer(t, d)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+		hStart, err := cl.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/devices/pair/"+hStart.PairingId+"/subscribe", nil)
+		require.NoError(t, err)
+		resp, err := srv.Client().Do(req)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var (
+			bodyMu sync.Mutex
+			body   strings.Builder
+			done   = make(chan struct{})
+		)
+		go func() {
+			defer close(done)
+			defer resp.Body.Close()
+			buf := make([]byte, 4096)
+			for {
+				n, rerr := resp.Body.Read(buf)
+				if n > 0 {
+					bodyMu.Lock()
+					body.Write(buf[:n])
+					bodyMu.Unlock()
+				}
+				if rerr != nil {
+					return
+				}
+			}
+		}()
+
+		require.Eventually(t, func() bool {
+			bodyMu.Lock()
+			defer bodyMu.Unlock()
+			return strings.Contains(body.String(), "event: snapshot")
+		}, 3*time.Second, 5*time.Millisecond)
+
+		d.beginShutdown()
+		d.stopPairing()
+		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "holder SSE stream did not close on shutdown")
+		}
+		cancel()
+		srv.Close()
+
+		bodyMu.Lock()
+		got := body.String()
+		bodyMu.Unlock()
+		assert.Contains(t, got, `"reason":"server_shutdown"`, "iter %d: %s", i, got)
+		assert.NotContains(t, got, "pair.rejected", "iter %d emitted bogus pair.rejected on shutdown: %s", i, got)
+		assert.NotContains(t, got, `"reason":"session_ended"`, "iter %d: %s", i, got)
+	}
+}
+
+func TestPair_CooldownBlocksHolderConfirmAndStart(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	var nowMu sync.Mutex
+	curNow := time.Now()
+	clock := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+
+	dHolder := newPairTestDeps(t, relaySrv.URL, true)
+	dHolder.pairingMgr().now = clock
+	bootTestAccount(t, dHolder)
+	srvH, clHolder := startPairHTTPServer(t, dHolder)
+
+	dJoiner := newPairTestDeps(t, relaySrv.URL, true)
+	_, clJoiner := startPairHTTPServer(t, dJoiner)
+
+	// Start a holder session and advance to awaiting_approval.
+	hStart, err := clHolder.DevicePairStart(ctx, api.DevicePairStartRequest{Mode: "display"})
+	require.NoError(t, err)
+	jStart, err := clJoiner.AuthPairStart(ctx, api.AuthPairStartRequest{Mode: "scan", Payload: hStart.Payload})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		snap, err := clHolder.DevicePairGet(ctx, hStart.PairingId)
+		return err == nil && snap.State == string(pairing.HolderStateAwaitingApproval)
+	}, 5*time.Second, 15*time.Millisecond)
+
+	// Trigger wrong-code cooldown while session is awaiting_approval.
+	pm := dHolder.pairingMgr()
+	for range 3 {
+		pm.recordWrongCode()
+	}
+
+	// Both confirm and start return 429 pair.cooldown with Retry-After.
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/v1/devices/pair/" + hStart.PairingId + "/confirm", ""},
+		{"/v1/devices/pair", `{"mode":"display"}`},
+	} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srvH.URL+tc.path, strings.NewReader(tc.body))
+		require.NoError(t, err)
+		req.Header.Set("X-Any-Control-Token", dHolder.controlToken)
+		if tc.body != "" {
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		}
+		resp, err := srvH.Client().Do(req)
+		require.NoError(t, err)
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "%s: %s", tc.path, raw)
+		assert.NotEmpty(t, resp.Header.Get(echo.HeaderRetryAfter), tc.path)
+		assert.Equal(t, "pair.cooldown", errCode(t, raw), tc.path)
+	}
+
+	// Advancing past the 60s cooldown unblocks confirm on the waiting session.
+	nowMu.Lock()
+	curNow = curNow.Add(61 * time.Second)
+	nowMu.Unlock()
+
+	cResp, err := clHolder.DevicePairConfirm(ctx, hStart.PairingId)
+	require.NoError(t, err)
+	assert.Len(t, cResp.Code, 6)
+	_ = clJoiner.AuthPairCancel(ctx, jStart.PairingId)
 }

@@ -17,21 +17,21 @@ import (
 )
 
 func registerAuthPairRoutes(g *echo.Group, d *deps) {
-	g.POST("/auth/pair", d.authPairStart, requireLocalHost)
-	g.GET("/auth/pair/:id", d.authPairGet, requireLocalHost)
-	g.GET("/auth/pair/:id/subscribe", d.authPairSubscribe, requireLocalHost)
-	g.POST("/auth/pair/:id/code", d.authPairCode, requireLocalHost)
-	g.POST("/auth/pair/:id/confirm", d.authPairConfirm, requireLocalHost)
-	g.POST("/auth/pair/:id/claim", d.authPairClaim, requireLocalHost)
-	g.DELETE("/auth/pair/:id", d.authPairCancel, requireLocalHost)
+	g.POST("/auth/pair", d.authPairStart)
+	g.GET("/auth/pair/:id", d.authPairGet)
+	g.GET("/auth/pair/:id/subscribe", d.authPairSubscribe)
+	g.POST("/auth/pair/:id/code", d.authPairCode)
+	g.POST("/auth/pair/:id/confirm", d.authPairConfirm)
+	g.POST("/auth/pair/:id/claim", d.authPairClaim)
+	g.DELETE("/auth/pair/:id", d.authPairCancel)
 }
 
 func registerDevicePairRoutes(g *echo.Group, d *deps) {
-	g.POST("/devices/pair", d.devicePairStart, requireLocalHost)
-	g.GET("/devices/pair/:id", d.devicePairGet, requireLocalHost)
-	g.GET("/devices/pair/:id/subscribe", d.devicePairSubscribe, requireLocalHost)
-	g.POST("/devices/pair/:id/confirm", d.devicePairConfirm, requireLocalHost)
-	g.DELETE("/devices/pair/:id", d.devicePairCancel, requireLocalHost)
+	g.POST("/devices/pair", d.devicePairStart)
+	g.GET("/devices/pair/:id", d.devicePairGet)
+	g.GET("/devices/pair/:id/subscribe", d.devicePairSubscribe)
+	g.POST("/devices/pair/:id/confirm", d.devicePairConfirm)
+	g.DELETE("/devices/pair/:id", d.devicePairCancel)
 }
 
 // authPairStart handles POST /v1/auth/pair.
@@ -68,12 +68,17 @@ func (d *deps) authPairStart(c echo.Context) error {
 		return writePairingError(c, err)
 	}
 	snap := entry.snapshot(true)
-	return c.JSON(http.StatusCreated, api.PairStartResponse{
+	err = c.JSON(http.StatusCreated, api.PairStartResponse{
 		ExpiresAt: snap.ExpiresAt,
 		PairingId: snap.PairingId,
 		Mode:      snap.Mode,
 		Payload:   snap.Payload,
 	})
+	if err != nil || c.Request().Context().Err() != nil {
+		entry.cancel()
+		entry.notify()
+	}
+	return err
 }
 
 // authPairGet handles GET /v1/auth/pair/:id.
@@ -262,12 +267,20 @@ func (d *deps) devicePairStart(c echo.Context) error {
 		return writePairingError(c, err)
 	}
 	snap := entry.snapshot(true)
-	return c.JSON(http.StatusCreated, api.PairStartResponse{
+	err = c.JSON(http.StatusCreated, api.PairStartResponse{
 		ExpiresAt: snap.ExpiresAt,
 		PairingId: snap.PairingId,
 		Mode:      snap.Mode,
 		Payload:   snap.Payload,
 	})
+	if err != nil || c.Request().Context().Err() != nil {
+		if sess := entry.sess.Load(); sess != nil {
+			sess.Cancel()
+		}
+		entry.markDone()
+		entry.notify()
+	}
+	return err
 }
 
 // devicePairGet handles GET /v1/devices/pair/:id.
@@ -312,14 +325,20 @@ func (d *deps) devicePairSubscribe(c echo.Context) error {
 	notifyCh, unsub := entry.subscribe()
 	defer unsub()
 
+	pm := d.pairingMgr()
+	sessCtx, cancelSess := mergeCtx(d.streamSession(c), pm.ctx)
+	defer cancelSess()
 	return streamPairingSSE(c, pairingSSEConfig{
-		sessionCtx: d.streamSession(c),
+		sessionCtx: sessCtx,
 		notifyCh:   notifyCh,
 		readSnap: func() (payload any, terminal bool) {
 			snap := entry.snapshot(false)
 			return snap, snap.State == string(pairing.HolderStateCompleted) || snap.State == string(pairing.HolderStateFailed)
 		},
 		closeReason: func() string {
+			if pm.ctx.Err() != nil {
+				return api.SubscribeClosedServerShutdown
+			}
 			return d.sessionCloseReason(c)
 		},
 	})
@@ -473,6 +492,14 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 		return term, err
 	}
 
+	if reason := cfg.closeReason(); reason != "" {
+		writeMu.Lock()
+		_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
+		flush(w)
+		writeMu.Unlock()
+		return nil
+	}
+
 	if terminal, err := emitSnap(); err != nil {
 		return nil
 	} else if terminal {
@@ -511,14 +538,12 @@ func streamPairingSSE(c echo.Context, cfg pairingSSEConfig) error {
 	for {
 		select {
 		case <-cfg.notifyCh:
-			if cfg.sessionCtx != nil && cfg.sessionCtx.Err() != nil {
-				if reason := cfg.closeReason(); reason != "" {
-					writeMu.Lock()
-					_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
-					flush(w)
-					writeMu.Unlock()
-					return nil
-				}
+			if reason := cfg.closeReason(); reason != "" {
+				writeMu.Lock()
+				_ = writeSSEEvent(w, "closed", "", api.SubscribeClosed{Reason: reason})
+				flush(w)
+				writeMu.Unlock()
+				return nil
 			}
 			terminal, err := emitSnap()
 			if err != nil {

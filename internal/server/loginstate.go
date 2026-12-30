@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/anyproto/any-sync-sdk/auth"
+	"github.com/anyproto/any-sync-sdk/pairing"
 
 	"github.com/anyproto/any/internal/config"
 )
@@ -108,11 +109,12 @@ func removeLoginDir(dir string) error {
 func LoginPending(dir string) bool { return loginPending(dir) }
 
 func writeLoginState(dir, state string) error {
-	return writeLoginStateWithName(dir, state, "")
+	return writeLoginStateWithName(dir, state, recordedLoginDeviceName(dir))
 }
 
 func writeLoginStateWithName(dir, state, deviceName string) error {
-	body, err := json.Marshal(loginStateEnvelope{Version: loginStateVersion, State: state, DeviceName: deviceName})
+	clean := sanitizePlainText(deviceName, pairing.MaxNameRunes)
+	body, err := json.Marshal(loginStateEnvelope{Version: loginStateVersion, State: state, DeviceName: clean})
 	if err != nil {
 		return err
 	}
@@ -120,14 +122,23 @@ func writeLoginStateWithName(dir, state, deviceName string) error {
 }
 
 func saveLoginDeviceName(dir, deviceName string) error {
-	if deviceName == "" {
+	clean := sanitizePlainText(deviceName, pairing.MaxNameRunes)
+	if clean == "" {
 		return nil
 	}
 	state, err := recordedLoginState(dir)
-	if err != nil || state != loginStatePending {
+	if err != nil {
 		return nil
 	}
-	return writeLoginStateWithName(dir, loginStatePending, deviceName)
+	return writeLoginStateWithName(dir, state, clean)
+}
+
+func clearLoginDeviceName(dir string) {
+	state, err := recordedLoginState(dir)
+	if err != nil || recordedLoginDeviceName(dir) == "" {
+		return
+	}
+	_ = writeLoginStateWithName(dir, state, "")
 }
 
 func recordedLoginDeviceName(dir string) string {
@@ -139,7 +150,7 @@ func recordedLoginDeviceName(dir string) string {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return ""
 	}
-	return env.DeviceName
+	return sanitizePlainText(env.DeviceName, pairing.MaxNameRunes)
 }
 
 // MarkLoginPending records a login in dir before its keys are created.

@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	anysyncsdk "github.com/anyproto/any-sync-sdk"
+	"github.com/anyproto/any-sync-sdk/pairing"
 	"github.com/anyproto/any-sync-sdk/space"
 	"github.com/anyproto/any-sync/util/crypto"
 
@@ -53,8 +54,18 @@ type engine struct {
 	dir string
 	// walletPath is the wallet file path when booted in standalone mode.
 	walletPath string
-	// createdDir records whether this boot freshly created dir for new keys.
-	createdDir bool
+	// walletRaw captures the standalone wallet bytes observed at boot so an
+	// in-place phrase upgrade can repair a missing or torn file with the same
+	// device key.
+	walletRaw []byte
+	// upgradedWallet caches the latest upgraded standalone wallet bytes to
+	// avoid repeating PBKDF2 on identical phrase reposts.
+	upgradedWallet []byte
+	walletPasskey  string
+	walletIndex    uint32
+	// cleanupBoot removes only files or directories freshly created by this
+	// boot attempt if boot is aborted before publish.
+	cleanupBoot func()
 	// derived is the derived-space registry resolved against this
 	// account (see derivedspaces.go).
 	derived []resolvedDerivedSpace
@@ -156,6 +167,11 @@ func (e *engine) closeResources(lg logger.CtxLogger) {
 		steps.step("sdk", e.sdk.Close())
 	}
 	steps.step("instance lock", e.lock.Release())
+	clear(e.walletRaw)
+	e.walletRaw = nil
+	clear(e.upgradedWallet)
+	e.upgradedWallet = nil
+	e.walletPasskey = ""
 	steps.done(nil)
 	e.done.Store(true)
 }
@@ -215,6 +231,78 @@ type linksHook func(*engine) func(spaceId string, targets []string)
 // boot; nil to skip.
 type sdkHook func(*anysyncsdk.SDK)
 
+// bootArtifacts records which paths in an account directory existed before a
+// boot attempt so cleanup removes only files created by this attempt.
+type bootArtifacts struct {
+	dir               string
+	walletPath        string
+	deviceKeyPath     string
+	loginStatePath    string
+	networkPinPath    string
+	sdkDir            string
+	removeDir         bool
+	walletExisted     bool
+	deviceKeyExisted  bool
+	loginStateExisted bool
+	networkPinExisted bool
+	sdkDirExisted     bool
+}
+
+func snapshotBootArtifacts(dir, root, walletPath string, dirExisted bool) bootArtifacts {
+	if walletPath == "" {
+		walletPath = config.WalletPath(config.Config{}, dir)
+	}
+	exists := func(p string) bool {
+		_, err := os.Stat(p)
+		return err == nil
+	}
+	return bootArtifacts{
+		dir:               dir,
+		walletPath:        walletPath,
+		deviceKeyPath:     deviceKeyPath(dir),
+		loginStatePath:    loginStatePath(dir),
+		networkPinPath:    networkPinPath(dir),
+		sdkDir:            sdkDataDir(dir),
+		removeDir:         !dirExisted && dir != root,
+		walletExisted:     exists(walletPath),
+		deviceKeyExisted:  exists(deviceKeyPath(dir)),
+		loginStateExisted: exists(loginStatePath(dir)),
+		networkPinExisted: exists(networkPinPath(dir)),
+		sdkDirExisted:     exists(sdkDataDir(dir)),
+	}
+}
+
+func (a bootArtifacts) cleanup(createdKeys bool) {
+	if a.removeDir && createdKeys {
+		_ = os.RemoveAll(a.dir)
+		return
+	}
+	if !a.walletExisted && a.walletPath != "" {
+		_ = os.Remove(a.walletPath)
+	}
+	if !a.deviceKeyExisted {
+		_ = os.Remove(a.deviceKeyPath)
+	}
+	if !a.loginStateExisted {
+		_ = os.Remove(a.loginStatePath)
+	}
+	if !a.networkPinExisted {
+		_ = os.Remove(a.networkPinPath)
+	}
+	if !a.sdkDirExisted {
+		_ = os.RemoveAll(a.sdkDir)
+	}
+	if a.removeDir {
+		_ = os.Remove(a.dir)
+	}
+}
+
+// bootCommitHooks coordinate pre- and post-publish callbacks under authMu.
+type bootCommitHooks struct {
+	prePublish  func(*engine) error
+	postPublish func(*engine)
+}
+
 func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identity, open credential, onProcess processHook, onLinks linksHook, onSDK sdkHook) (_ *engine, err error) {
 	steps := newStepLog(engineLog, "engine boot")
 	// Runs last, after a failed boot's cleanup.
@@ -244,23 +332,23 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		return nil, err
 	}
 	// Re-read under the lock: authoritative against a concurrent first
-	// boot of the same account.
+	// boot of the same account. Never RemoveAll here — a pin that appeared
+	// after stat belongs to another process.
 	pinned, err := checkNetworkPin(id.Dir, networkId)
 	if err != nil {
 		_ = lock.Release()
 		if !dirExisted && id.Dir != root {
-			_ = os.RemoveAll(id.Dir)
+			_ = os.Remove(id.Dir)
 		}
 		return nil, err
 	}
 	steps.step("lock", nil)
 
+	artifacts := snapshotBootArtifacts(id.Dir, root, id.WalletPath, dirExisted)
 	provider, createdKeys, err := open(ctx)
 	if err != nil {
 		_ = lock.Release()
-		if !dirExisted && id.Dir != root {
-			_ = os.RemoveAll(id.Dir)
-		}
+		artifacts.cleanup(createdKeys)
 		return nil, err
 	}
 
@@ -268,28 +356,28 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	eng.lock = lock
 	eng.dir = id.Dir
 	eng.walletPath = id.WalletPath
-	eng.createdDir = createdKeys && !dirExisted && id.Dir != root
+	eng.cleanupBoot = func() { artifacts.cleanup(createdKeys) }
+	if id.WalletPath != "" {
+		if raw, readErr := os.ReadFile(id.WalletPath); readErr == nil {
+			eng.walletRaw = raw
+		}
+	}
 	eng.chunkers = NewIndexRegistry()
 	eng.loginPending = loginPending(id.Dir)
-	initialDeviceName := id.DeviceName
-	if eng.loginPending {
-		if initialDeviceName != "" {
-			_ = saveLoginDeviceName(id.Dir, initialDeviceName)
-		} else {
-			initialDeviceName = recordedLoginDeviceName(id.Dir)
-		}
+	initialDeviceName := sanitizePlainText(id.DeviceName, pairing.MaxNameRunes)
+	if initialDeviceName != "" {
+		_ = saveLoginDeviceName(id.Dir, initialDeviceName)
+	} else {
+		initialDeviceName = recordedLoginDeviceName(id.Dir)
 	}
 	// Everything opened from here belongs to the engine: on failure
 	// closeResources releases it in order (goroutines, indexer, push,
-	// SDK, lock), and a dir this call created for freshly minted keys
-	// leaves with it. Scoped to per-account dirs: never the legacy
-	// flat root or an explicit --wallet path.
+	// SDK, lock), and only files or directories created by this attempt
+	// are removed.
 	defer func() {
 		if err != nil {
 			eng.closeResources(engineLog)
-			if createdKeys && !dirExisted && id.Dir != root {
-				_ = os.RemoveAll(id.Dir)
-			}
+			eng.cleanupBoot()
 		}
 	}()
 
@@ -369,7 +457,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registry is convenience metadata and must never block boot —
 		// and deferred until the SDK's bootstrap pass completes (see
 		// registerDevice).
-		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, initialDeviceName) })
+		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, id.Dir, initialDeviceName) })
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
 		eng.spawn(eng.keys.keepLastUsed)
 
@@ -451,7 +539,7 @@ func (s *stepLog) log(name string, d time.Duration, err error) {
 // a truly unregistered device, and seeding the hostname then would
 // clobber a user-set name account-wide once the synced row merges.
 // Failures are logged, never fatal.
-func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, initialName string) {
+func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, dir, initialName string) {
 	select {
 	case <-sdk.BootstrapDone():
 	case <-ctx.Done():
@@ -483,32 +571,40 @@ func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, initialName string
 			}
 		}
 	}
+	if dir != "" {
+		clearLoginDeviceName(dir)
+	}
 	if err := sdk.Spaces().SetDevice(ctx, up); err != nil {
+		if initialName != "" && dir != "" {
+			_ = saveLoginDeviceName(dir, initialName)
+		}
 		engineLog.Warn("device registry upsert failed", zap.Error(err))
+		return
 	}
 }
 
 // bootAccount boots an engine and publishes it on d. Serialized by
 // authMu; at most one engine live at a time.
 func (d *deps) bootAccount(id *Identity, open credential) (*engine, error) {
-	return d.bootAccountWithCommit(d.runCtx, id, open, nil)
+	return d.bootAccountWithCommit(d.runCtx, id, open, bootCommitHooks{})
 }
 
-// bootAccountWithCommit boots an engine under ctx and invokes onCommit under
-// authMu right before publishing. If ctx is cancelled or onCommit returns an
-// error, the engine is closed and any freshly created account dir is removed.
-func (d *deps) bootAccountWithCommit(ctx context.Context, id *Identity, open credential, onCommit func(*engine) error) (*engine, error) {
+// bootAccountWithCommit boots an engine under ctx and invokes hooks under
+// authMu around publishing. If ctx is cancelled or hooks.prePublish returns an
+// error, the engine is closed and only freshly created boot artifacts are
+// removed.
+func (d *deps) bootAccountWithCommit(ctx context.Context, id *Identity, open credential, hooks bootCommitHooks) (*engine, error) {
 	d.authMu.Lock()
 	defer d.authMu.Unlock()
-	return d.bootAccountLockedWithCommit(ctx, id, open, onCommit)
+	return d.bootAccountLockedWithCommit(ctx, id, open, hooks)
 }
 
 // bootAccountLocked is bootAccount with authMu held by the caller.
 func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error) {
-	return d.bootAccountLockedWithCommit(d.runCtx, id, open, nil)
+	return d.bootAccountLockedWithCommit(d.runCtx, id, open, bootCommitHooks{})
 }
 
-func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, open credential, onCommit func(*engine) error) (*engine, error) {
+func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, open credential, hooks bootCommitHooks) (*engine, error) {
 	if d.shuttingDown {
 		return nil, errServerShuttingDown
 	}
@@ -530,29 +626,32 @@ func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, op
 	defer d.bootingSDK.Store(nil)
 	eng, err := bootEngine(ctx, d.bootConfig(), d.root, id, open, d.indexerProcessFor, d.indexerLinksFor, d.noteBootingSDK)
 	if err != nil {
-		// the failed boot may have removed a dir it made for new keys
+		// the failed boot may have removed artifacts it created
 		d.authWatch.bump()
 		return nil, err
 	}
 	if ctx.Err() != nil {
 		eng.closeResources(engineLog)
-		if eng.createdDir {
-			_ = os.RemoveAll(eng.dir)
+		if eng.cleanupBoot != nil {
+			eng.cleanupBoot()
 		}
 		d.authWatch.bump()
 		return nil, ctx.Err()
 	}
-	if onCommit != nil {
-		if err := onCommit(eng); err != nil {
+	if hooks.prePublish != nil {
+		if err := hooks.prePublish(eng); err != nil {
 			eng.closeResources(engineLog)
-			if eng.createdDir {
-				_ = os.RemoveAll(eng.dir)
+			if eng.cleanupBoot != nil {
+				eng.cleanupBoot()
 			}
 			d.authWatch.bump()
 			return nil, err
 		}
 	}
 	d.publishEngine(eng)
+	if hooks.postPublish != nil {
+		hooks.postPublish(eng)
+	}
 	return eng, nil
 }
 

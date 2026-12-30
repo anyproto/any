@@ -21,6 +21,7 @@ import (
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync-sdk/pairing"
 	"github.com/anyproto/any-sync/app/logger"
+	"github.com/anyproto/any-sync/util/crypto"
 	"go.uber.org/zap"
 
 	"github.com/anyproto/any/internal/api"
@@ -33,6 +34,7 @@ const (
 	pairCooldownStrikes  = 3
 	pairCooldownDuration = 60 * time.Second
 	pairRetainHistory    = 8
+	pairCompleteWait     = 250 * time.Millisecond
 )
 
 var (
@@ -421,6 +423,77 @@ func (e *holderEntry) snapshot(includeSecrets bool) api.DevicePairSnapshot {
 	return out
 }
 
+type engineSignKey struct {
+	crypto.PrivKey
+	ctx context.Context
+}
+
+func (k engineSignKey) Sign(data []byte) ([]byte, error) {
+	if k.ctx != nil && k.ctx.Err() != nil {
+		return nil, k.ctx.Err()
+	}
+	return k.PrivKey.Sign(data)
+}
+
+type historyRing[T any] struct {
+	items map[string]T
+	order []string
+}
+
+func newHistoryRing[T any]() historyRing[T] {
+	return historyRing[T]{items: make(map[string]T)}
+}
+
+func (r *historyRing[T]) get(id string) (T, bool) {
+	v, ok := r.items[id]
+	return v, ok
+}
+
+func (r *historyRing[T]) remember(id string, entry T, keepID string) {
+	r.items[id] = entry
+	r.order = append(r.order, id)
+	for len(r.order) > pairRetainHistory {
+		oldest := r.order[0]
+		if keepID != "" && oldest == keepID {
+			break
+		}
+		delete(r.items, oldest)
+		r.order = r.order[1:]
+	}
+}
+
+func (r *historyRing[T]) values() []T {
+	out := make([]T, 0, len(r.items))
+	for _, v := range r.items {
+		out = append(out, v)
+	}
+	return out
+}
+
+func (r *historyRing[T]) removeMatching(match func(T) bool) []T {
+	var removed []T
+	for id, v := range r.items {
+		if match(v) {
+			removed = append(removed, v)
+			delete(r.items, id)
+		}
+	}
+	r.order = slices.DeleteFunc(r.order, func(id string) bool {
+		_, ok := r.items[id]
+		return !ok
+	})
+	return removed
+}
+
+type standaloneBootReq struct {
+	entry     *joinerEntry
+	sess      *pairing.JoinerSession
+	bootCtx   context.Context
+	stopBoot  context.CancelFunc
+	accountId string
+	seed      []byte
+}
+
 // pairingManager coordinates the server's active joiner and holder pairing
 // sessions, standalone post-grant auto-boot, managed /claim completion, and
 // holder wrong-code cooldown.
@@ -437,26 +510,33 @@ type pairingManager struct {
 	mu             sync.Mutex
 	stopped        bool
 	activeJoiner   *joinerEntry
-	joinerHistory  map[string]*joinerEntry
-	joinerOrder    []string
+	joinerHistory  historyRing[*joinerEntry]
 	activeHolder   *holderEntry
-	holderHistory  map[string]*holderEntry
-	holderOrder    []string
+	holderHistory  historyRing[*holderEntry]
 	wrongCodeTimes []time.Time
 	cooldownUntil  time.Time
 }
 
-// stop cancels all active joiner/holder sessions (including in-flight starts)
-// and waits for all pairing goroutines to finish before engine teardown runs.
+// stop cancels all active and retained non-terminal joiner/holder sessions
+// (including in-flight starts) and waits for all pairing goroutines to finish
+// before engine teardown runs.
 func (pm *pairingManager) stop() {
 	pm.mu.Lock()
 	pm.stopped = true
-	j := pm.activeJoiner
-	holders := pm.drainAllHoldersLocked()
+	var joiners []*joinerEntry
+	if pm.activeJoiner != nil {
+		joiners = append(joiners, pm.activeJoiner)
+	}
+	for _, entry := range pm.joinerHistory.values() {
+		if !slices.Contains(joiners, entry) {
+			joiners = append(joiners, entry)
+		}
+	}
+	holders := pm.drainHoldersLocked(nil)
 	pm.mu.Unlock()
 
 	pm.cancel()
-	if j != nil {
+	for _, j := range joiners {
 		j.cancel()
 		j.notify()
 	}
@@ -474,7 +554,8 @@ func (pm *pairingManager) stop() {
 }
 
 func (pm *pairingManager) startJoiner(ctx context.Context, req api.AuthPairStartRequest) (*joinerEntry, error) {
-	if !pm.d.cfg.P2P.PairingEnabled() {
+	relays := pm.d.cfg.P2P.PairingRelayURLs()
+	if len(relays) == 0 {
 		return nil, pairing.ErrDisabled
 	}
 	if !pm.d.cfg.Managed() {
@@ -509,10 +590,22 @@ func (pm *pairingManager) startJoiner(ctx context.Context, req api.AuthPairStart
 	pm.activeJoiner = entry
 	pm.mu.Unlock()
 
+	committed := false
+	defer func() {
+		cancelStart()
+		if !committed {
+			pm.mu.Lock()
+			if pm.activeJoiner == entry {
+				pm.activeJoiner = nil
+			}
+			pm.mu.Unlock()
+		}
+	}()
+
 	cfg := pairing.JoinerConfig{
 		Mode:          mode,
 		Payload:       req.Payload,
-		RelayURLs:     pm.d.cfg.P2P.Global.RelayUrls,
+		RelayURLs:     relays,
 		AllowInsecure: pm.d.cfg.P2P.Global.InsecureRelay,
 		Peer: pairing.PeerInfo{
 			Name:    peerName,
@@ -535,12 +628,8 @@ func (pm *pairingManager) startJoiner(ctx context.Context, req api.AuthPairStart
 	}
 
 	sess, err := pairing.StartJoiner(startCtx, cfg)
-	cancelStart()
 	if err != nil {
 		pm.mu.Lock()
-		if pm.activeJoiner == entry {
-			pm.activeJoiner = nil
-		}
 		stopped := pm.stopped
 		pm.mu.Unlock()
 		if stopped {
@@ -550,20 +639,21 @@ func (pm *pairingManager) startJoiner(ctx context.Context, req api.AuthPairStart
 	}
 
 	pm.mu.Lock()
-	if pm.stopped || entry.isLocallyCancelledOrResolved() {
-		if pm.activeJoiner == entry {
-			pm.activeJoiner = nil
-		}
+	if pm.stopped || entry.isLocallyCancelledOrResolved() || ctx.Err() != nil {
 		stopped := pm.stopped
 		pm.mu.Unlock()
 		sess.Cancel()
 		if stopped {
 			return nil, errServerShuttingDown
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, pairing.ErrRejected
 	}
 	entry.sess.Store(sess)
-	pm.joinerOrder = rememberHistoryLocked(pm.joinerHistory, pm.joinerOrder, entry.id, entry, activeJoinerID(pm.activeJoiner))
+	pm.joinerHistory.remember(entry.id, entry, activeJoinerID(pm.activeJoiner))
+	committed = true
 	pm.mu.Unlock()
 
 	// Catch a grant that arrived between StartJoiner returning and entry.sess.Store.
@@ -609,86 +699,100 @@ func (pm *pairingManager) onStandaloneGranted(entry *joinerEntry) {
 	entry.bootCancel = stopBoot
 	entry.mu.Unlock()
 
-	pm.startStandaloneBoot(entry, sess, bootCtx, stopBoot, accountId, seed)
+	pm.startStandaloneBoot(standaloneBootReq{
+		entry:     entry,
+		sess:      sess,
+		bootCtx:   bootCtx,
+		stopBoot:  stopBoot,
+		accountId: accountId,
+		seed:      seed,
+	})
 }
 
-func (pm *pairingManager) startStandaloneBoot(entry *joinerEntry, sess *pairing.JoinerSession, bootCtx context.Context, stopBoot context.CancelFunc, accountId string, seed []byte) {
-	pm.wg.Add(1)
-	go func() {
+func (pm *pairingManager) startStandaloneBoot(req standaloneBootReq) {
+	started := pm.runAsync(func() {
 		defer func() {
-			stopBoot()
-			clear(seed)
-			entry.clearBootInFlight()
-			pm.wg.Done()
+			req.stopBoot()
+			clear(req.seed)
+			req.entry.clearBootInFlight()
 		}()
 
-		_, rawKey, err := auth.AccountFromSeed(seed)
+		_, rawKey, err := auth.AccountFromSeed(req.seed)
 		if err != nil {
-			entry.failStandaloneBoot(&api.APIError{Code: "auth.bad_account_key", Message: "invalid account key"})
-			pm.runAsync(func() { _ = sess.Fail(err) })
-			entry.notify()
+			req.entry.failStandaloneBoot(&api.APIError{Code: "auth.bad_account_key", Message: "invalid account key"})
+			pm.runAsync(func() { _ = req.sess.Fail(err) })
+			req.entry.notify()
 			return
 		}
 		defer clear(rawKey)
 
-		seedCopy := slices.Clone(seed)
+		seedCopy := slices.Clone(req.seed)
 		defer clear(seedCopy)
-		identity, open, _ := pm.d.credentialForSeed(bootCtx, accountId, seedCopy, rawKey)
-		identity.DeviceName = entry.deviceName
+		identity, open, _ := pm.d.credentialForSeed(req.bootCtx, req.accountId, seedCopy, rawKey)
+		identity.DeviceName = req.entry.deviceName
 		open = loginCredential(identity.Dir, identity.keyPath(), open)
 
-		var committedPeer string
-		eng, err := pm.d.bootAccountWithCommit(bootCtx, identity, open, func(eng *engine) error {
-			entry.mu.Lock()
-			defer entry.mu.Unlock()
-			if entry.localCancelled || entry.resolvedLocked() {
-				return context.Canceled
+		markCompleted := func(peerId string) {
+			req.entry.mu.Lock()
+			if !req.entry.localCancelled && !req.entry.resolvedLocked() {
+				req.entry.stopClaimTimerLocked()
+				req.entry.bootInFlight = false
+				req.entry.bootedAccount = req.accountId
+				req.entry.bootedPeer = peerId
+				req.entry.completedFallback = true
 			}
-			entry.stopClaimTimerLocked()
-			entry.bootInFlight = false
-			entry.bootedAccount = accountId
-			entry.bootedPeer = eng.sdk.PeerId()
-			entry.completedFallback = true
-			committedPeer = eng.sdk.PeerId()
-			return nil
+			req.entry.mu.Unlock()
+		}
+
+		var committedPeer string
+		eng, err := pm.d.bootAccountWithCommit(req.bootCtx, identity, open, bootCommitHooks{
+			prePublish: func(*engine) error {
+				req.entry.mu.Lock()
+				defer req.entry.mu.Unlock()
+				if req.entry.localCancelled || req.entry.resolvedLocked() {
+					return context.Canceled
+				}
+				return nil
+			},
+			postPublish: func(eng *engine) {
+				committedPeer = eng.sdk.PeerId()
+				markCompleted(committedPeer)
+			},
 		})
 		if errors.Is(err, errAlreadyAuthorized) && eng != nil && eng.sdk != nil {
-			entry.mu.Lock()
-			if !entry.localCancelled && !entry.resolvedLocked() {
-				entry.stopClaimTimerLocked()
-				entry.bootInFlight = false
-				entry.bootedAccount = accountId
-				entry.bootedPeer = eng.sdk.PeerId()
-				entry.completedFallback = true
-				committedPeer = eng.sdk.PeerId()
-			}
-			entry.mu.Unlock()
+			committedPeer = eng.sdk.PeerId()
+			markCompleted(committedPeer)
 			err = nil
 		}
 		if err != nil {
-			if !entry.isLocallyCancelledOrResolved() {
+			if !req.entry.isLocallyCancelledOrResolved() {
 				apiErr := mapStandaloneBootError(err)
 				pairLog.Warn("paired standalone boot failed", zap.String("code", apiErr.Code), zap.Error(err))
-				entry.failStandaloneBoot(apiErr)
-				pm.runAsync(func() { _ = sess.Fail(err) })
+				req.entry.failStandaloneBoot(apiErr)
+				pm.runAsync(func() { _ = req.sess.Fail(err) })
 			} else {
-				entry.clearBootInFlight()
+				req.entry.clearBootInFlight()
 			}
-			entry.notify()
+			req.entry.notify()
 			return
 		}
 
 		if committedPeer != "" {
-			pm.runAsync(func() { _ = sess.Complete(committedPeer) })
+			pm.completeJoinerSession(req.sess, committedPeer)
 		}
-		entry.notify()
-	}()
+		req.entry.notify()
+	})
+	if !started {
+		req.stopBoot()
+		clear(req.seed)
+		req.entry.clearBootInFlight()
+	}
 }
 
 func (pm *pairingManager) getJoiner(id string) (*joinerEntry, error) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if entry, ok := pm.joinerHistory[id]; ok && entry.sess.Load() != nil {
+	if entry, ok := pm.joinerHistory.get(id); ok && entry.sess.Load() != nil {
 		return entry, nil
 	}
 	return nil, errPairNotFound
@@ -772,8 +876,9 @@ func (pm *pairingManager) claimedDeviceName(accountId string) string {
 }
 
 // notifyAccountBooted completes any active managed joiner session whose claimed
-// account just booted (or was already authorized). Sends the wire done frame
-// asynchronously so POST /v1/auth never blocks on a dead relay.
+// account just booted (or was already authorized). Waits briefly for wire done
+// delivery so healthy holders free their slot before POST /v1/auth returns,
+// while dead relays unblock within pairCompleteWait.
 func (pm *pairingManager) notifyAccountBooted(accountId, peerId string) {
 	if accountId == "" || peerId == "" {
 		return
@@ -791,8 +896,28 @@ func (pm *pairingManager) notifyAccountBooted(accountId, peerId string) {
 	if !entry.completeClaimedBoot(accountId, peerId) {
 		return
 	}
+	pm.completeJoinerSession(sess, peerId)
 	entry.notify()
-	pm.runAsync(func() { _ = sess.Complete(peerId) })
+}
+
+func (pm *pairingManager) completeJoinerSession(sess *pairing.JoinerSession, peerId string) {
+	if sess == nil || peerId == "" {
+		return
+	}
+	done := make(chan struct{})
+	if !pm.runAsync(func() {
+		defer close(done)
+		_ = sess.Complete(peerId)
+	}) {
+		return
+	}
+	timer := time.NewTimer(pairCompleteWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-pm.ctx.Done():
+	}
 }
 
 func (pm *pairingManager) cooldownRemaining() time.Duration {
@@ -809,7 +934,8 @@ func (pm *pairingManager) startHolder(ctx context.Context, eng *engine, req api.
 	if eng == nil || (eng.ctx != nil && eng.ctx.Err() != nil) {
 		return nil, errPairNotFound
 	}
-	if !pm.d.cfg.P2P.PairingEnabled() {
+	relays := pm.d.cfg.P2P.PairingRelayURLs()
+	if len(relays) == 0 {
 		return nil, pairing.ErrDisabled
 	}
 
@@ -856,15 +982,28 @@ func (pm *pairingManager) startHolder(ctx context.Context, eng *engine, req api.
 	pm.activeHolder = entry
 	pm.mu.Unlock()
 
+	committed := false
+	defer func() {
+		stopStart()
+		if !committed {
+			pm.mu.Lock()
+			if pm.activeHolder == entry {
+				pm.activeHolder = nil
+			}
+			pm.mu.Unlock()
+			entry.markDone()
+		}
+	}()
+
 	accountName := accountDisplayName(startCtx, eng)
 	networkId := pm.d.effectiveNetworkID()
 
 	sess, err := pairing.StartHolder(startCtx, pairing.HolderConfig{
 		Mode:          mode,
 		Payload:       req.Payload,
-		RelayURLs:     pm.d.cfg.P2P.Global.RelayUrls,
+		RelayURLs:     relays,
 		AllowInsecure: pm.d.cfg.P2P.Global.InsecureRelay,
-		SignKey:       eng.signKey,
+		SignKey:       engineSignKey{PrivKey: eng.signKey, ctx: eng.ctx},
 		AccountId:     eng.account,
 		AccountName:   accountName,
 		NetworkId:     networkId,
@@ -872,41 +1011,39 @@ func (pm *pairingManager) startHolder(ctx context.Context, eng *engine, req api.
 		OnChange:      entry.notify,
 		Timeouts:      pm.testTimeouts,
 	})
-	stopStart()
 	if err != nil {
 		pm.mu.Lock()
-		if pm.activeHolder == entry {
-			pm.activeHolder = nil
-		}
 		stopped := pm.stopped
 		aborted := entry.aborted
 		pm.mu.Unlock()
-		entry.markDone()
 		if stopped {
 			return nil, errServerShuttingDown
 		}
-		if aborted {
+		if aborted || (eng.ctx != nil && eng.ctx.Err() != nil) {
 			return nil, errPairNotFound
 		}
 		return nil, err
 	}
 
 	pm.mu.Lock()
-	if pm.stopped || entry.aborted || (eng.ctx != nil && eng.ctx.Err() != nil) {
-		if pm.activeHolder == entry {
-			pm.activeHolder = nil
-		}
+	if pm.stopped || entry.aborted || (eng.ctx != nil && eng.ctx.Err() != nil) || ctx.Err() != nil {
 		stopped := pm.stopped
+		aborted := entry.aborted || (eng.ctx != nil && eng.ctx.Err() != nil)
 		pm.mu.Unlock()
-		entry.markDone()
-		pm.cancelSessionAsync(sess.Cancel, func() bool { return sess.Snapshot().State.Terminal() })
+		if !pm.runAsync(sess.Cancel) {
+			sess.Cancel()
+		}
 		if stopped {
 			return nil, errServerShuttingDown
 		}
-		return nil, errPairNotFound
+		if aborted {
+			return nil, errPairNotFound
+		}
+		return nil, ctx.Err()
 	}
 	entry.sess.Store(sess)
-	pm.holderOrder = rememberHistoryLocked(pm.holderHistory, pm.holderOrder, entry.id, entry, activeHolderID(pm.activeHolder))
+	pm.holderHistory.remember(entry.id, entry, activeHolderID(pm.activeHolder))
+	committed = true
 	pm.mu.Unlock()
 
 	if eng.ctx != nil {
@@ -929,27 +1066,28 @@ func (pm *pairingManager) getHolder(eng *engine, id string) (*holderEntry, error
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if entry, ok := pm.holderHistory[id]; ok && entry.eng == eng && entry.sess.Load() != nil {
+	if entry, ok := pm.holderHistory.get(id); ok && entry.eng == eng && entry.sess.Load() != nil {
 		return entry, nil
 	}
 	return nil, errPairNotFound
 }
 
-func (pm *pairingManager) drainAllHoldersLocked() []*holderEntry {
+func (pm *pairingManager) drainHoldersLocked(match *engine) []*holderEntry {
 	var out []*holderEntry
-	if pm.activeHolder != nil {
+	if pm.activeHolder != nil && (match == nil || pm.activeHolder.eng == match) {
 		pm.activeHolder.aborted = true
 		out = append(out, pm.activeHolder)
 		pm.activeHolder = nil
 	}
-	for id, entry := range pm.holderHistory {
+	removed := pm.holderHistory.removeMatching(func(entry *holderEntry) bool {
+		return match == nil || entry.eng == match
+	})
+	for _, entry := range removed {
 		entry.aborted = true
 		if !slices.Contains(out, entry) {
 			out = append(out, entry)
 		}
-		delete(pm.holderHistory, id)
 	}
-	pm.holderOrder = pm.holderOrder[:0]
 	return out
 }
 
@@ -958,25 +1096,7 @@ func (pm *pairingManager) clearHolderEngine(eng *engine) {
 		return
 	}
 	pm.mu.Lock()
-	var victims []*holderEntry
-	if pm.activeHolder != nil && pm.activeHolder.eng == eng {
-		pm.activeHolder.aborted = true
-		victims = append(victims, pm.activeHolder)
-		pm.activeHolder = nil
-	}
-	for id, entry := range pm.holderHistory {
-		if entry.eng == eng {
-			entry.aborted = true
-			if !slices.Contains(victims, entry) {
-				victims = append(victims, entry)
-			}
-			delete(pm.holderHistory, id)
-		}
-	}
-	pm.holderOrder = slices.DeleteFunc(pm.holderOrder, func(id string) bool {
-		_, ok := pm.holderHistory[id]
-		return !ok
-	})
+	victims := pm.drainHoldersLocked(eng)
 	pm.mu.Unlock()
 
 	for _, entry := range victims {
@@ -985,37 +1105,27 @@ func (pm *pairingManager) clearHolderEngine(eng *engine) {
 		}
 		entry.markDone()
 		if sess := entry.sess.Load(); sess != nil {
-			pm.cancelSessionAsync(sess.Cancel, func() bool { return sess.Snapshot().State.Terminal() })
+			if !pm.runAsync(sess.Cancel) {
+				sess.Cancel()
+			}
 		}
 		entry.notify()
 	}
 }
 
-func (pm *pairingManager) runAsync(fn func()) {
+func (pm *pairingManager) runAsync(fn func()) bool {
+	pm.mu.Lock()
+	if pm.stopped {
+		pm.mu.Unlock()
+		return false
+	}
 	pm.wg.Add(1)
+	pm.mu.Unlock()
 	go func() {
 		defer pm.wg.Done()
 		fn()
 	}()
-}
-
-// cancelSessionAsync initiates session cancellation on a tracked background
-// goroutine and waits only until the in-memory state flips terminal so callers
-// under authMu never block on a stalled relay close.
-func (pm *pairingManager) cancelSessionAsync(cancelFn func(), isTerminal func() bool) {
-	ready := make(chan struct{})
-	pm.wg.Add(1)
-	go func() {
-		defer pm.wg.Done()
-		go func() {
-			for !isTerminal() {
-				runtime.Gosched()
-			}
-			close(ready)
-		}()
-		cancelFn()
-	}()
-	<-ready
+	return true
 }
 
 func (pm *pairingManager) recordWrongCode() {
@@ -1093,20 +1203,6 @@ func (d *deps) effectiveNetworkID() string {
 	return ""
 }
 
-func rememberHistoryLocked[T any](history map[string]T, order []string, id string, entry T, keepID string) []string {
-	history[id] = entry
-	order = append(order, id)
-	for len(order) > pairRetainHistory {
-		oldest := order[0]
-		if keepID != "" && oldest == keepID {
-			break
-		}
-		delete(history, oldest)
-		order = order[1:]
-	}
-	return order
-}
-
 func activeJoinerID(e *joinerEntry) string {
 	if e == nil {
 		return ""
@@ -1155,8 +1251,8 @@ func newPairingManager(d *deps) *pairingManager {
 		ctx:           ctx,
 		cancel:        cancel,
 		now:           time.Now,
-		joinerHistory: make(map[string]*joinerEntry),
-		holderHistory: make(map[string]*holderEntry),
+		joinerHistory: newHistoryRing[*joinerEntry](),
+		holderHistory: newHistoryRing[*holderEntry](),
 	}
 }
 
