@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+
+	"github.com/anyproto/any-sync-sdk/pairing"
 )
 
 // The production global-p2p infrastructure: the iroh relays that
@@ -86,30 +88,24 @@ func validateGlobalP2P(cfg *Config) error {
 	// validates them unconditionally, so a malformed one in a disabled
 	// block still aborts the boot — from inside the SDK, naming
 	// neither the key nor the file the operator wrote it in.
-	for _, list := range []struct {
-		name     string
-		urls     []string
-		insecure bool
-		flag     string
-	}{
-		{"relayUrls", g.RelayUrls, g.InsecureRelay, "insecureRelay"},
-		{"pkarrRelayUrls", g.PkarrRelayUrls, g.InsecurePkarr, "insecurePkarr"},
-	} {
-		for _, raw := range list.urls {
-			u, err := url.Parse(raw)
-			if err != nil || u.Host == "" {
-				return fmt.Errorf("p2p.global.%s: %q is not a URL", list.name, raw)
+	for _, raw := range g.RelayUrls {
+		if _, err := pairing.NormalizeRelayURL(raw, g.InsecureRelay); err != nil {
+			return fmt.Errorf("p2p.global.relayUrls: %q: %w", raw, err)
+		}
+	}
+	for _, raw := range g.PkarrRelayUrls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("p2p.global.pkarrRelayUrls: %q is not a URL", raw)
+		}
+		switch u.Scheme {
+		case "https":
+		case "http":
+			if !g.InsecurePkarr {
+				return fmt.Errorf("p2p.global.pkarrRelayUrls: %q is plaintext; set p2p.global.insecurePkarr to allow it", raw)
 			}
-			switch u.Scheme {
-			case "https":
-			case "http":
-				if !list.insecure {
-					return fmt.Errorf("p2p.global.%s: %q is plaintext; set p2p.global.%s to allow it",
-						list.name, raw, list.flag)
-				}
-			default:
-				return fmt.Errorf("p2p.global.%s: %q must be http(s)", list.name, raw)
-			}
+		default:
+			return fmt.Errorf("p2p.global.pkarrRelayUrls: %q must be http(s)", raw)
 		}
 	}
 	return nil

@@ -32,6 +32,17 @@ func registerAuthRoutes(g *echo.Group, d *deps) {
 	registerAuthPairRoutes(g, d)
 }
 
+// authRequestBody mirrors api.AuthRequest with pointer string fields so an
+// explicit empty string (e.g. {"accountKey":""}) is rejected instead of
+// falling through to fresh-account generation.
+type authRequestBody struct {
+	Mnemonic   *string `json:"mnemonic"`
+	AccountKey *string `json:"accountKey"`
+	AccountId  *string `json:"accountId"`
+	Index      *uint32 `json:"index"`
+	Replace    bool    `json:"replace"`
+}
+
 // authStatus handles GET /v1/auth, and with ?wait its long-poll.
 //
 //	@Summary		Authorization state, ownership mode, capabilities and locally available accounts
@@ -124,6 +135,7 @@ func (d *deps) rootWalletID(ctx context.Context) string {
 //	@Param		body				body		api.AuthDeriveRequest	true	"Mnemonic phrase and optional derivation index"
 //	@Success	200					{object}	api.AuthDeriveResponse
 //	@Failure	400					{object}	api.ErrorEnvelope
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Router		/auth/derive [post]
 func (d *deps) authDerive(c echo.Context) error {
@@ -140,7 +152,11 @@ func (d *deps) authDerive(c echo.Context) error {
 	}
 	accountId, rawKey, err := auth.DeriveAccount(req.Mnemonic, idx)
 	if err != nil {
-		return writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+		if errors.Is(err, auth.ErrInvalidMnemonic) {
+			return writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+		}
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"invalid derivation index", map[string]any{"field": "index"})
 	}
 	defer clear(rawKey)
 	return c.JSON(http.StatusOK, api.AuthDeriveResponse{
@@ -153,16 +169,6 @@ func (d *deps) authDerive(c echo.Context) error {
 // account and boot the engine for it; on a managed server, also switch
 // to another account in place.
 //
-// The target account is derived from the request BEFORE anything is
-// decided, so the same account is always a no-op (200
-// alreadyAuthorized — a retry or a duplicate mount never drops every
-// stream), and a different one is refused without touching disk:
-// 403 auth.not_managed on a standalone server, 409
-// auth.account_mismatch on a managed one unless replace is set. A
-// refusal never echoes the derived target account id. `{}` while
-// authorized is always refused: minting an account must never be a side
-// effect of a stale request.
-//
 //	@Summary	Authorize: generate, restore (mnemonic or accountKey) or select an account; replace switches (managed)
 //	@Tags		auth
 //	@Accept		json
@@ -171,35 +177,45 @@ func (d *deps) authDerive(c echo.Context) error {
 //	@Param		body				body		api.AuthRequest	false	"Auth mode: empty body generates, mnemonic or accountKey restores, accountId selects; replace switches on a managed server"
 //	@Success	200	{object}	api.AuthResponse
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
 //	@Failure	500	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope
 //	@Failure	507	{object}	api.ErrorEnvelope
 //	@Router		/auth [post]
 func (d *deps) authorize(c echo.Context) error {
-	req, ok := bindBodyStrict[api.AuthRequest](c, "modes: {} generates a new account, {\"mnemonic\": …[, \"index\": N]} restores, {\"accountKey\": …} logs in with a 32-byte seed, {\"accountId\": …} selects a local wallet; \"replace\": true switches a managed server to the named account")
+	req, ok := bindBodyStrict[authRequestBody](c, "modes: {} generates a new account, {\"mnemonic\": …[, \"index\": N]} restores, {\"accountKey\": …} logs in with a 32-byte seed, {\"accountId\": …} selects a local wallet; \"replace\": true switches a managed server to the named account")
 	if !ok {
 		return nil
 	}
 	modesSet := 0
-	if req.Mnemonic != "" {
+	if req.Mnemonic != nil {
 		modesSet++
 	}
-	if req.AccountKey != "" {
+	if req.AccountKey != nil {
 		modesSet++
 	}
-	if req.AccountId != "" {
+	if req.AccountId != nil {
 		modesSet++
 	}
 	if modesSet > 1 {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"mnemonic, accountKey and accountId are mutually exclusive", nil)
 	}
-	if req.Index != nil && req.Mnemonic == "" {
-		// index is the derivation index for a restored mnemonic; it is
-		// meaningless for accountKey, selecting an existing account, or
-		// generating a fresh one.
+	if req.Mnemonic != nil && *req.Mnemonic == "" {
+		return writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+	}
+	if req.AccountKey != nil && *req.AccountKey == "" {
+		return writeError(c, http.StatusBadRequest, "auth.bad_account_key",
+			"accountKey must be base64 of a 32-byte Ed25519 account seed", nil)
+	}
+	if req.AccountId != nil && *req.AccountId == "" {
+		return writeError(c, http.StatusBadRequest, "request.invalid_field",
+			"accountId must not be empty", map[string]any{"field": "accountId"})
+	}
+	if req.Index != nil && req.Mnemonic == nil {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"index applies only to mnemonic", nil)
 	}
@@ -207,39 +223,57 @@ func (d *deps) authorize(c echo.Context) error {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"replace needs a credential — a fresh account is never a replacement", nil)
 	}
-	if d.cfg.Managed() && req.AccountId != "" {
-		// A managed server holds no wallets, so there is nothing to
-		// select by id — the host supplies the mnemonic or accountKey.
+	if d.cfg.Managed() && req.AccountId != nil {
 		return writeError(c, http.StatusBadRequest, "request.invalid_field",
 			"managed server keeps no local wallets — supply mnemonic or accountKey", nil)
 	}
 
-	// Derive the target first (cheap for every form) so the decision
-	// below never has to read a wallet or boot anything.
+	var (
+		mnemonic   string
+		accountKey string
+		accountId  string
+	)
+	if req.Mnemonic != nil {
+		mnemonic = *req.Mnemonic
+	}
+	if req.AccountKey != nil {
+		accountKey = *req.AccountKey
+	}
+	if req.AccountId != nil {
+		accountId = *req.AccountId
+	}
+
+	// Derive the target first so refusals never touch disk.
 	idx := auth.DefaultAccountIndex
 	if req.Index != nil {
 		idx = *req.Index
 	}
-	target := req.AccountId
+	target := accountId
 	var (
-		derivedKey []byte // derived once; a managed boot serves it as is
-		seedBytes  []byte // decoded 32-byte seed for accountKey login
+		derivedKey []byte
+		seedBytes  []byte
+		seedClone  []byte
 	)
 	defer func() {
 		clear(derivedKey)
 		clear(seedBytes)
+		clear(seedClone)
 	}()
 
 	switch {
-	case req.Mnemonic != "":
-		id, key, err := auth.DeriveAccount(req.Mnemonic, idx)
+	case mnemonic != "":
+		id, key, err := auth.DeriveAccount(mnemonic, idx)
 		if err != nil {
-			return writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+			if errors.Is(err, auth.ErrInvalidMnemonic) {
+				return writeError(c, http.StatusBadRequest, "auth.bad_mnemonic", "invalid mnemonic", nil)
+			}
+			return writeError(c, http.StatusBadRequest, "request.invalid_field",
+				"invalid derivation index", map[string]any{"field": "index"})
 		}
 		target, derivedKey = id, key
-	case req.AccountKey != "":
-		rawSeed, err := base64.StdEncoding.DecodeString(req.AccountKey)
-		if err != nil || len(rawSeed) != ed25519.SeedSize {
+	case accountKey != "":
+		rawSeed, err := base64.StdEncoding.DecodeString(accountKey)
+		if err != nil || len(rawSeed) != ed25519.SeedSize || isAllZero(rawSeed) {
 			clear(rawSeed)
 			return writeError(c, http.StatusBadRequest, "auth.bad_account_key",
 				"accountKey must be base64 of a 32-byte Ed25519 account seed", nil)
@@ -252,46 +286,43 @@ func (d *deps) authorize(c echo.Context) error {
 		target, derivedKey, seedBytes = id, key, rawSeed
 	}
 
-	// Pre-check outside authMu: the cheap, common answers. The boot
-	// below re-decides under the lock, so a race with another boot or
-	// teardown lands on the same table (see authBootError).
+	ctx := c.Request().Context()
 	if current, peerId := d.accountAndPeerID(); current != "" {
 		if target == current {
+			if !d.cfg.Managed() && mnemonic != "" {
+				if err := d.upgradeRunningStandaloneWallet(ctx, current, mnemonic, idx); err != nil {
+					return d.authBootError(c, err)
+				}
+			}
 			d.notifyPairingBooted(current, peerId)
 			return c.JSON(http.StatusOK, api.AuthResponse{AccountId: current, AlreadyAuthorized: true})
 		}
 		if !(d.cfg.Managed() && req.Replace && target != "") {
 			return d.refuseOtherAccount(c, target, req.Replace)
 		}
-		// managed + replace: the switch below tears the current engine
-		// down and boots the target.
 	}
 
-	ctx := c.Request().Context()
 	var (
 		identity  *Identity
 		open      credential
-		created   bool   // no local state for this account before the call
-		generated string // fresh mnemonic to return once
+		created   bool
+		generated string
 	)
 	switch {
-	case req.Mnemonic != "":
-		identity, open, created = d.credentialFor(ctx, target, req.Mnemonic, derivedKey, idx)
-		// A phrase on a device that holds nothing of the account is a
-		// login: the engine stays closed until the account has synced.
+	case mnemonic != "":
+		identity, open, created = d.credentialFor(ctx, target, mnemonic, derivedKey, idx)
 		open = loginCredential(identity.Dir, identity.keyPath(), open)
 
-	case req.AccountKey != "":
-		identity, open, created = d.credentialForSeed(ctx, target, seedBytes, derivedKey)
-		// A paired/imported seed on a device with nothing of the account
-		// waits for the first tech-space sync, like a mnemonic login.
+	case accountKey != "":
+		seedClone = slices.Clone(seedBytes)
+		identity, open, created = d.credentialForSeed(ctx, target, seedClone, derivedKey)
 		open = loginCredential(identity.Dir, identity.keyPath(), open)
 
-	case req.AccountId != "":
-		identity = d.identityForAccountID(ctx, req.AccountId)
+	case accountId != "":
+		identity = d.identityForAccountID(ctx, accountId)
 		if _, err := os.Stat(identity.WalletPath); err != nil {
 			return writeError(c, http.StatusNotFound, "auth.account_not_found",
-				"no local wallet for account "+req.AccountId, nil)
+				"no local wallet for account "+accountId, nil)
 		}
 		open = fileCredential(d.cfg, identity.WalletPath, walletSeed{})
 
@@ -328,9 +359,11 @@ func (d *deps) authorize(c echo.Context) error {
 	}
 	switch {
 	case errors.Is(err, errAlreadyAuthorized):
-		// The account came up between the pre-check and the lock (or a
-		// same-account replace raced another), or it is a login still
-		// waiting for its first sync: a no-op.
+		if !d.cfg.Managed() && mnemonic != "" && eng != nil {
+			if upErr := d.upgradeRunningStandaloneWallet(ctx, eng.account, mnemonic, idx); upErr != nil {
+				return d.authBootError(c, upErr)
+			}
+		}
 		if eng != nil && eng.sdk != nil {
 			d.notifyPairingBooted(eng.account, eng.sdk.PeerId())
 		}
@@ -351,6 +384,26 @@ func (d *deps) authorize(c echo.Context) error {
 	})
 }
 
+// upgradeRunningStandaloneWallet upgrades a running standalone seed-only
+// wallet on disk when the caller submits the matching recovery phrase.
+func (d *deps) upgradeRunningStandaloneWallet(ctx context.Context, accountId, mnemonic string, index uint32) error {
+	d.authMu.Lock()
+	defer d.authMu.Unlock()
+	if d.eng == nil || d.eng.account != accountId {
+		return nil
+	}
+	walletPath := d.eng.walletPath
+	if walletPath == "" {
+		walletPath = d.identityForAccountID(ctx, accountId).WalletPath
+	}
+	passkey, err := config.ResolvePasskey(d.cfg, false)
+	if err != nil {
+		return err
+	}
+	_, _, err = OpenWallet(walletPath, passkey, mnemonic, index)
+	return err
+}
+
 // refuseOtherAccount answers a request naming an account other than
 // the running one (target "" = a fresh account was asked for). Refusals
 // never echo the derived target account id.
@@ -366,9 +419,6 @@ func (d *deps) refuseOtherAccount(c echo.Context, target string, replace bool) e
 		return writeError(c, http.StatusConflict, "auth.account_mismatch",
 			"server already runs another account; pass replace:true to switch", nil)
 	}
-	// A replace whose target changed underneath it — the engine that
-	// won the race serves yet another account. Retry against the
-	// current state.
 	return writeError(c, http.StatusConflict, "auth.account_mismatch",
 		"server switched to another account meanwhile; re-read GET /v1/auth and retry", nil)
 }
@@ -425,14 +475,18 @@ func (d *deps) loginDiscard(c echo.Context) error {
 	return writeError(c, http.StatusInternalServerError, "internal", "the login is ended, but its account dir was not removed in full; what is left still reads as a waiting login", nil)
 }
 
+func (d *deps) managedCredentialFor(id string, derivedKey []byte) (identity *Identity, open credential, created bool) {
+	dir := config.AccountDir(d.root, id)
+	_, err := os.Stat(deviceKeyPath(dir))
+	return &Identity{Account: id, Dir: dir}, managedCredential(dir, derivedKey), os.IsNotExist(err)
+}
+
 // credentialFor resolves where an account derived from a phrase lives
 // and how its keys open: managed serves derivedKey, standalone opens the
 // wallet from (mnemonic, index). created = no device key / wallet yet.
 func (d *deps) credentialFor(ctx context.Context, id, mnemonic string, derivedKey []byte, index uint32) (identity *Identity, open credential, created bool) {
 	if d.cfg.Managed() {
-		dir := config.AccountDir(d.root, id)
-		_, err := os.Stat(deviceKeyPath(dir))
-		return &Identity{Account: id, Dir: dir}, managedCredential(dir, derivedKey), os.IsNotExist(err)
+		return d.managedCredentialFor(id, derivedKey)
 	}
 	identity = d.identityForAccountID(ctx, id)
 	_, err := os.Stat(identity.WalletPath)
@@ -444,23 +498,17 @@ func (d *deps) credentialFor(ctx context.Context, id, mnemonic string, derivedKe
 // opens or creates a seed-only wallet from seedBytes.
 func (d *deps) credentialForSeed(ctx context.Context, id string, seedBytes, derivedKey []byte) (identity *Identity, open credential, created bool) {
 	if d.cfg.Managed() {
-		dir := config.AccountDir(d.root, id)
-		_, err := os.Stat(deviceKeyPath(dir))
-		return &Identity{Account: id, Dir: dir}, managedCredential(dir, derivedKey), os.IsNotExist(err)
+		return d.managedCredentialFor(id, derivedKey)
 	}
 	identity = d.identityForAccountID(ctx, id)
 	_, err := os.Stat(identity.WalletPath)
-	return identity, fileCredential(d.cfg, identity.WalletPath, walletSeed{accountSeed: slices.Clone(seedBytes)}), os.IsNotExist(err)
+	return identity, fileCredential(d.cfg, identity.WalletPath, walletSeed{accountSeed: seedBytes}), os.IsNotExist(err)
 }
 
-// identityForAccountID places an account id in the root: an explicit
-// walletPath override when set, its per-account dir when present (or to
-// be created), else the legacy root wallet — boot verifies the root
-// wallet actually is that account.
+// identityForAccountID places an account id in the root: its per-account dir
+// when present (or to be created), else the legacy root wallet when that
+// wallet belongs to id.
 func (d *deps) identityForAccountID(ctx context.Context, id string) *Identity {
-	if d.cfg.Auth.WalletPath != "" {
-		return &Identity{Account: id, Dir: d.root, WalletPath: config.WalletPath(d.cfg, d.root)}
-	}
 	dir := config.AccountDir(d.root, id)
 	walletPath := config.WalletPath(config.Config{}, dir)
 	if _, err := os.Stat(walletPath); err == nil {
@@ -470,6 +518,18 @@ func (d *deps) identityForAccountID(ctx context.Context, id string) *Identity {
 		return &Identity{Account: id, Dir: d.root, WalletPath: config.WalletPath(config.Config{}, d.root)}
 	}
 	return &Identity{Account: id, Dir: dir, WalletPath: walletPath}
+}
+
+// authBootError maps engine-boot failures onto the auth error surface.
+func (d *deps) authBootError(c echo.Context, err error) error {
+	m := classifyBootError(err)
+	switch {
+	case m.warn:
+		authLog.Warn("boot account", zap.Error(err))
+	case m.logErr:
+		authLog.Error("boot account", zap.Error(err))
+	}
+	return writeError(c, m.status, m.code, m.message, m.details)
 }
 
 type bootErrorMapping struct {
@@ -586,14 +646,10 @@ func classifyBootError(err error) bootErrorMapping {
 	}
 }
 
-// authBootError maps engine-boot failures onto the auth error surface.
-func (d *deps) authBootError(c echo.Context, err error) error {
-	m := classifyBootError(err)
-	switch {
-	case m.warn:
-		authLog.Warn("boot account", zap.Error(err))
-	case m.logErr:
-		authLog.Error("boot account", zap.Error(err))
+func isAllZero(b []byte) bool {
+	var acc byte
+	for _, v := range b {
+		acc |= v
 	}
-	return writeError(c, m.status, m.code, m.message, m.details)
+	return acc == 0
 }

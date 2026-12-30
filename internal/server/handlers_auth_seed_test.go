@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -205,25 +206,33 @@ func TestAuth_AccountKeyValidationStandaloneUpgradeAndManagedReplace(t *testing.
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 		assert.True(t, resp.AlreadyAuthorized)
 
-		// Tear down and log in with the matching mnemonic: upgrades wallet.key in place keeping device key.
-		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		// Posting the matching mnemonic on the running standalone server upgrades wallet.key in place.
 		rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m1+`"}`, nil)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		require.Eventually(t, func() bool {
-			return d.accountID() == id1
-		}, 5*time.Second, 20*time.Millisecond)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.True(t, resp.AlreadyAuthorized)
 		assert.Equal(t, firstPeerID, d.sdk.PeerId())
 
 		fpUpgraded, err := auth.NewFileProvider(auth.FileProviderConfig{Path: walletPath})
 		require.NoError(t, err)
 		assert.Equal(t, m1, fpUpgraded.Mnemonic())
+
+		// Restarting preserves the upgraded phrase wallet and device key.
+		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+		rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountId":"`+id1+`"}`, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Eventually(t, func() bool {
+			return d.accountID() == id1
+		}, 5*time.Second, 20*time.Millisecond)
+		assert.Equal(t, firstPeerID, d.sdk.PeerId())
 	})
 
-	t.Run("explicit_wallet_seed_mismatch_returns_409", func(t *testing.T) {
+	t.Run("wallet_seed_mismatch_returns_409", func(t *testing.T) {
 		d := newOfflineUnauthorizedDeps(t)
-		d.cfg.Auth.WalletPath = filepath.Join(d.root, "custom.key")
+		walletPath := filepath.Join(d.root, id2, "wallet.key")
+		require.NoError(t, os.MkdirAll(filepath.Dir(walletPath), 0o700))
 		_, err := auth.NewFileProvider(auth.FileProviderConfig{
-			Path:        d.cfg.Auth.WalletPath,
+			Path:        walletPath,
 			AccountSeed: raw1[:ed25519.SeedSize],
 		})
 		require.NoError(t, err)
@@ -275,4 +284,107 @@ func TestRegisterDevice_SeedsIdentityDeviceName(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 50*time.Millisecond)
+}
+
+func TestAuth_EmptyFieldsZeroSeedAndBadIndexRejected(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	e := buildEcho(d)
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+
+	zeroSeed := base64.StdEncoding.EncodeToString(make([]byte, ed25519.SeedSize))
+	for _, tc := range []struct {
+		path string
+		body string
+		code string
+	}{
+		{"/v1/auth", `{"accountKey":""}`, "auth.bad_account_key"},
+		{"/v1/auth", `{"mnemonic":""}`, "auth.bad_mnemonic"},
+		{"/v1/auth", `{"accountId":""}`, "request.invalid_field"},
+		{"/v1/auth", `{"accountKey":"` + zeroSeed + `"}`, "auth.bad_account_key"},
+		{"/v1/auth", `{"mnemonic":"` + m + `","index":2147483648}`, "request.invalid_field"},
+		{"/v1/auth/derive", `{"mnemonic":"` + m + `","index":2147483648}`, "request.invalid_field"},
+	} {
+		rec := doJSONWithHost(t, e, http.MethodPost, tc.path, "", tc.body, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "%s %s: %s", tc.path, tc.body, rec.Body.String())
+		assert.Equal(t, tc.code, errCode(t, rec.Body.Bytes()), "%s %s", tc.path, tc.body)
+	}
+	assert.Empty(t, d.accountID(), "rejected requests must not create or boot an account")
+}
+
+func TestAuthAccountKey_PendingLoginAndDeviceNameSurvivesRestart(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	unblockSync := make(chan struct{})
+	d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
+		select {
+		case <-unblockSync:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	e := buildEcho(d)
+
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seed := raw[:ed25519.SeedSize]
+
+	// Boot with accountKey and a seeded device name while firstSync is gated.
+	identity, open, _ := d.credentialForSeed(context.Background(), id, append([]byte(nil), seed...), raw)
+	identity.DeviceName = "Mid-Login Laptop"
+	open = loginCredential(identity.Dir, identity.keyPath(), open)
+	_, err = d.bootAccount(identity, open)
+	require.NoError(t, err)
+
+	// While firstSync has not completed, GET /v1/auth reports login_pending.
+	rec := doJSONWithHost(t, e, http.MethodGet, "/v1/auth", "", "", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var st api.AuthStatusResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &st))
+	assert.False(t, st.Authorized)
+	require.NotNil(t, st.Login)
+	assert.Equal(t, id, st.Login.AccountId)
+	assert.Equal(t, "Mid-Login Laptop", recordedLoginDeviceName(identity.Dir))
+
+	// Restart before firstSync completes; reopening without DeviceName restores the persisted name.
+	d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedServerShutdown)
+	close(unblockSync)
+	identity2 := d.identityForAccountID(context.Background(), id)
+	eng, err := d.bootAccount(identity2, fileCredential(d.cfg, identity2.WalletPath, walletSeed{}))
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		return d.accountID() == id
+	}, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool {
+		devices, err := eng.sdk.Spaces().ListDevices(context.Background())
+		if err != nil {
+			return false
+		}
+		for _, dev := range devices {
+			if dev.PeerId == eng.sdk.PeerId() && dev.Name == "Mid-Login Laptop" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 50*time.Millisecond)
+}
+
+func TestAuthAccountKey_FailedFirstLoginCleansNewDir(t *testing.T) {
+	d := newOfflineUnauthorizedDeps(t)
+	d.cfg.Network.Nodeconf = "not: [valid yaml"
+	e := buildEcho(d)
+
+	m, err := auth.GenerateMnemonic()
+	require.NoError(t, err)
+	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+	require.NoError(t, err)
+	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+
+	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+	require.GreaterOrEqual(t, rec.Code, 400)
+	_, statErr := os.Stat(config.AccountDir(d.root, id))
+	assert.True(t, os.IsNotExist(statErr), "failed first login must not leave an empty account dir")
 }

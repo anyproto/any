@@ -94,4 +94,11 @@ func TestValidateOptionsRelayUrls(t *testing.T) {
 		require.ErrorIs(t, err, ErrBadOptions, "RelayUrls=%q", invalid)
 		assert.Equal(t, CodeBadOptions, Code(err), "RelayUrls=%q", invalid)
 	}
+
+	on := true
+	opts := base
+	opts.GlobalP2PEnabled = &on
+	err := validateOptions(opts)
+	require.ErrorIs(t, err, ErrBadOptions)
+	assert.Equal(t, CodeBadOptions, Code(err))
 }

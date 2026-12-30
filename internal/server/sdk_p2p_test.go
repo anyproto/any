@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/anyproto/any/internal/config"
 )
 
@@ -103,9 +105,7 @@ func TestPairingEnabled(t *testing.T) {
 		{"packaged defaults with default flags", prodDefault.P2P, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.p2p.PairingEnabled(); got != tc.want {
-				t.Errorf("PairingEnabled() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.p2p.PairingEnabled())
 		})
 	}
 }

@@ -43,6 +43,7 @@ func registerDevicePairRoutes(g *echo.Group, d *deps) {
 //	@Param		body				body		api.AuthPairStartRequest	true	"Pairing mode, optional payload for scan, optional deviceName"
 //	@Success	201					{object}	api.PairStartResponse
 //	@Failure	400					{object}	api.ErrorEnvelope
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
 //	@Failure	503					{object}	api.ErrorEnvelope
@@ -52,8 +53,8 @@ func (d *deps) authPairStart(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	if errResp, done := validatePairStartMode(c, req.Mode, req.Payload); done {
-		return errResp
+	if err := validatePairStartMode(req.Mode, req.Payload); err != nil {
+		return writeError(c, err.status, err.code, err.message, err.details)
 	}
 	if req.DeviceName != "" {
 		if err := pairing.ValidatePlainText(req.DeviceName, pairing.MaxNameRunes); err != nil {
@@ -83,6 +84,7 @@ func (d *deps) authPairStart(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
 //	@Param		id					path		string	true	"Pairing session ID"
 //	@Success	200					{object}	api.AuthPairSnapshot
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	404					{object}	api.ErrorEnvelope
 //	@Router		/auth/pair/{id} [get]
@@ -102,6 +104,7 @@ func (d *deps) authPairGet(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	200
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Router		/auth/pair/{id}/subscribe [get]
@@ -139,6 +142,7 @@ func (d *deps) authPairSubscribe(c echo.Context) error {
 //	@Param		body				body	api.PairCodeRequest	true	"6-digit verification code"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
@@ -155,7 +159,7 @@ func (d *deps) authPairCode(c echo.Context) error {
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	if err := entry.sess.SubmitCode(req.Code); err != nil {
+	if err := entry.sess.Load().SubmitCode(req.Code); err != nil {
 		return writePairingError(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -168,6 +172,7 @@ func (d *deps) authPairCode(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	204
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Failure	409	{object}	api.ErrorEnvelope
@@ -177,7 +182,7 @@ func (d *deps) authPairConfirm(c echo.Context) error {
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	if err := entry.sess.ConfirmOffer(); err != nil {
+	if err := entry.sess.Load().ConfirmOffer(); err != nil {
 		return writePairingError(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -191,6 +196,7 @@ func (d *deps) authPairConfirm(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
 //	@Param		id					path		string	true	"Pairing session ID"
 //	@Success	200					{object}	api.AuthPairClaimResponse
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	404					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
@@ -214,6 +220,7 @@ func (d *deps) authPairClaim(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	204
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
 //	@Router		/auth/pair/{id} [delete]
@@ -222,8 +229,7 @@ func (d *deps) authPairCancel(c echo.Context) error {
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	entry.cancelLocally()
-	entry.sess.Cancel()
+	entry.cancel()
 	entry.notify()
 	return c.NoContent(http.StatusNoContent)
 }
@@ -237,6 +243,7 @@ func (d *deps) authPairCancel(c echo.Context) error {
 //	@Param		body				body		api.DevicePairStartRequest	true	"Pairing mode and optional payload for scan"
 //	@Success	201					{object}	api.PairStartResponse
 //	@Failure	400					{object}	api.ErrorEnvelope
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
 //	@Failure	429					{object}	api.ErrorEnvelope
@@ -247,8 +254,8 @@ func (d *deps) devicePairStart(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	if errResp, done := validatePairStartMode(c, req.Mode, req.Payload); done {
-		return errResp
+	if err := validatePairStartMode(req.Mode, req.Payload); err != nil {
+		return writeError(c, err.status, err.code, err.message, err.details)
 	}
 	entry, err := d.pairingMgr().startHolder(c.Request().Context(), d.eng, *req)
 	if err != nil {
@@ -271,8 +278,10 @@ func (d *deps) devicePairStart(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
 //	@Param		id					path		string	true	"Pairing session ID"
 //	@Success	200					{object}	api.DevicePairSnapshot
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	404					{object}	api.ErrorEnvelope
+//	@Failure	503					{object}	api.ErrorEnvelope
 //	@Router		/devices/pair/{id} [get]
 func (d *deps) devicePairGet(c echo.Context) error {
 	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
@@ -290,8 +299,10 @@ func (d *deps) devicePairGet(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	200
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope
 //	@Router		/devices/pair/{id}/subscribe [get]
 func (d *deps) devicePairSubscribe(c echo.Context) error {
 	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
@@ -322,16 +333,23 @@ func (d *deps) devicePairSubscribe(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header		string	false	"managed servers: the control token"
 //	@Param		id					path		string	true	"Pairing session ID"
 //	@Success	200					{object}	api.DevicePairConfirmResponse
+//	@Failure	401					{object}	api.ErrorEnvelope
 //	@Failure	403					{object}	api.ErrorEnvelope
 //	@Failure	404					{object}	api.ErrorEnvelope
 //	@Failure	409					{object}	api.ErrorEnvelope
+//	@Failure	429					{object}	api.ErrorEnvelope
+//	@Failure	503					{object}	api.ErrorEnvelope
 //	@Router		/devices/pair/{id}/confirm [post]
 func (d *deps) devicePairConfirm(c echo.Context) error {
-	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
+	pm := d.pairingMgr()
+	if rem := pm.cooldownRemaining(); rem > 0 {
+		return writePairingError(c, &pairCooldownError{retryAfter: rem})
+	}
+	entry, err := pm.getHolder(d.eng, c.Param("id"))
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	code, err := entry.sess.Approve()
+	code, err := entry.sess.Load().Approve()
 	if err != nil {
 		return writePairingError(c, err)
 	}
@@ -345,36 +363,51 @@ func (d *deps) devicePairConfirm(c echo.Context) error {
 //	@Param		X-Any-Control-Token	header	string	false	"managed servers: the control token"
 //	@Param		id					path	string	true	"Pairing session ID"
 //	@Success	204
+//	@Failure	401	{object}	api.ErrorEnvelope
 //	@Failure	403	{object}	api.ErrorEnvelope
 //	@Failure	404	{object}	api.ErrorEnvelope
+//	@Failure	503	{object}	api.ErrorEnvelope
 //	@Router		/devices/pair/{id} [delete]
 func (d *deps) devicePairCancel(c echo.Context) error {
 	entry, err := d.pairingMgr().getHolder(d.eng, c.Param("id"))
 	if err != nil {
 		return writePairingError(c, err)
 	}
-	entry.sess.Cancel()
+	entry.sess.Load().Cancel()
+	entry.markDone()
 	entry.notify()
 	return c.NoContent(http.StatusNoContent)
 }
 
-func validatePairStartMode(c echo.Context, mode, payload string) (error, bool) {
+func validatePairStartMode(mode, payload string) *pairHTTPError {
 	switch pairing.Mode(mode) {
 	case pairing.ModeDisplay:
 		if payload != "" {
-			return writeError(c, http.StatusBadRequest, "request.invalid_field",
-				"payload is not allowed in display mode", map[string]any{"field": "payload"}), true
+			return &pairHTTPError{
+				status:  http.StatusBadRequest,
+				code:    "request.invalid_field",
+				message: "payload is not allowed in display mode",
+				details: map[string]any{"field": "payload"},
+			}
 		}
-		return nil, false
+		return nil
 	case pairing.ModeScan:
 		if payload == "" {
-			return writeError(c, http.StatusBadRequest, "request.missing_field",
-				"payload required in scan mode", map[string]any{"field": "payload"}), true
+			return &pairHTTPError{
+				status:  http.StatusBadRequest,
+				code:    "request.missing_field",
+				message: "payload required in scan mode",
+				details: map[string]any{"field": "payload"},
+			}
 		}
-		return nil, false
+		return nil
 	default:
-		return writeError(c, http.StatusBadRequest, "request.invalid_field",
-			"mode must be \"display\" or \"scan\"", map[string]any{"field": "mode"}), true
+		return &pairHTTPError{
+			status:  http.StatusBadRequest,
+			code:    "request.invalid_field",
+			message: "mode must be \"display\" or \"scan\"",
+			details: map[string]any{"field": "mode"},
+		}
 	}
 }
 

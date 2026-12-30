@@ -408,6 +408,16 @@ func TestStartEngineWithOptions(t *testing.T) {
 	assert.True(t, status.Capabilities.Pair)
 	stopEngine(true)
 
+	// globalP2P=1 on custom network without relays is rejected up front.
+	noRelays := startEngineWithOptions(&startOptions{
+		dataDir:      t.TempDir(),
+		listenAddr:   loopbackEphemeral,
+		nodeconfYAML: nodeconfFixture(t),
+		globalP2P:    1,
+	})
+	require.Equal(t, embedded.CodeBadOptions, noRelays.code)
+	assert.NotEmpty(t, noRelays.message)
+
 	// globalP2P 0 and 1 with requireTokens boot cleanly.
 	for _, g := range []int32{0, 1} {
 		res = startEngineWithOptions(&startOptions{

@@ -298,10 +298,9 @@ func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAd
 	}))
 }
 
-// AnyLibStartWithOptions boots the embedded engine from an AnyLibStartOptions
-// struct, supporting comma-separated HTTPS relayUrls and the globalP2P
-// tristate (0 default, 1 enabled, -1 disabled). A NULL pointer or out-of-range
-// globalP2P returns code 5 (embedded.CodeBadOptions).
+// AnyLibStartWithOptions boots the embedded engine from AnyLibStartOptions
+// (comma-separated HTTPS relayUrls and globalP2P in {-1, 0, 1}). Returns code
+// 5 (embedded.CodeBadOptions) on NULL or out-of-range globalP2P.
 //
 //export AnyLibStartWithOptions
 func AnyLibStartWithOptions(opts *C.AnyLibStartOptions) C.AnyLibStartResult {

@@ -151,6 +151,10 @@ func (d *deps) checkToken(next echo.HandlerFunc) echo.HandlerFunc {
 		case tok != nil && !tok.opens(access, c.Param("spaceId")):
 			return tokenForbidden(c, "the token does not allow this operation")
 		}
+		if access.localHost && !isLocalHost(c.Request().Host) {
+			return writeError(c, http.StatusForbidden, "request.foreign_host",
+				"the Host header must be a loopback address or localhost", nil)
+		}
 		if tok != nil {
 			c.Set(tokenKey, tok)
 		}

@@ -1,8 +1,13 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // An unconfigured binary joins the production network, so it gets the
@@ -269,5 +274,24 @@ func TestGlobalP2PLanOptOutKeepsHandConfiguredRelays(t *testing.T) {
 	ApplyGlobalP2PDefaults(&packaged)
 	if packaged.P2P.GlobalEnabled() {
 		t.Error("a packaged default must not survive p2p.enabled:false")
+	}
+}
+
+func TestValidateGlobalP2P_RejectsInvalidRelayURLs(t *testing.T) {
+	for _, raw := range []string{
+		"https://user@relay.example",
+		"https://relay.example?x=1",
+		"https://relay.example#frag",
+		"http://relay.example",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "config.yml")
+			body := "p2p:\n  global:\n    enabled: false\n    relayUrls: [" + `"` + raw + `"` + "]\n"
+			require.NoError(t, os.WriteFile(cfgPath, []byte(body), 0o600))
+			_, err := Load(Flags{DataDir: dir, ConfigPath: cfgPath})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "p2p.global.relayUrls")
+		})
 	}
 }

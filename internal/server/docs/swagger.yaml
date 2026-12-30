@@ -5059,6 +5059,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5083,6 +5089,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Internal Server Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Service Unavailable
         "507":
           content:
             application/json:
@@ -5123,6 +5135,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5194,6 +5212,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5232,6 +5256,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5267,6 +5297,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.AuthPairSnapshot'
           description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5303,6 +5339,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.AuthPairClaimResponse'
           description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5356,6 +5398,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5394,6 +5442,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -5436,6 +5490,12 @@ paths:
               schema:
                 type: string
           description: OK
+        "401":
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             text/event-stream:
@@ -6066,6 +6126,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -6110,6 +6176,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -6122,6 +6194,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Service Unavailable
       summary: Cancel a holder pairing session
       tags:
       - devices
@@ -6145,6 +6223,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.DevicePairSnapshot'
           description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -6157,6 +6241,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Service Unavailable
       summary: Get the current state of a holder pairing session
       tags:
       - devices
@@ -6181,6 +6271,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.DevicePairConfirmResponse'
           description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             application/json:
@@ -6199,6 +6295,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Conflict
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Too Many Requests
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Service Unavailable
       summary: Approve the connected joining device and draw the 6-digit verification
         code
       tags:
@@ -6224,6 +6332,12 @@ paths:
               schema:
                 type: string
           description: OK
+        "401":
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Unauthorized
         "403":
           content:
             text/event-stream:
@@ -6236,6 +6350,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.ErrorEnvelope'
           description: Not Found
+        "503":
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/api.ErrorEnvelope'
+          description: Service Unavailable
       summary: Subscribe to holder pairing state updates (SSE)
       tags:
       - devices

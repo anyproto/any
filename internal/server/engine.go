@@ -51,6 +51,10 @@ type engine struct {
 	signKey crypto.PrivKey
 	// dir is the account dir the lock, pid and addr files live in.
 	dir string
+	// walletPath is the wallet file path when booted in standalone mode.
+	walletPath string
+	// createdDir records whether this boot freshly created dir for new keys.
+	createdDir bool
 	// derived is the derived-space registry resolved against this
 	// account (see derivedspaces.go).
 	derived []resolvedDerivedSpace
@@ -181,11 +185,9 @@ var (
 	errLoginNotDiscardable = errors.New("login cannot be discarded")
 )
 
-// walletSeed carries the inputs for CREATING a wallet: either a BIP-39
-// mnemonic with its derivation index, or a 32-byte Ed25519 accountSeed.
-// All fields are zero for the load-an-existing-wallet path (an existing
-// wallet's stored values win); fresh-generate and restore paths pass the
-// resolved index explicitly (auth.DefaultAccountIndex unless chosen).
+// walletSeed carries inputs for creating or upgrading a wallet: either a
+// BIP-39 mnemonic with its derivation index, or a 32-byte Ed25519 accountSeed.
+// Zero values open an existing wallet as-is.
 type walletSeed struct {
 	accountSeed []byte
 	mnemonic    string
@@ -246,6 +248,9 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	pinned, err := checkNetworkPin(id.Dir, networkId)
 	if err != nil {
 		_ = lock.Release()
+		if !dirExisted && id.Dir != root {
+			_ = os.RemoveAll(id.Dir)
+		}
 		return nil, err
 	}
 	steps.step("lock", nil)
@@ -253,7 +258,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	provider, createdKeys, err := open(ctx)
 	if err != nil {
 		_ = lock.Release()
-		if createdKeys && !dirExisted && id.Dir != root {
+		if !dirExisted && id.Dir != root {
 			_ = os.RemoveAll(id.Dir)
 		}
 		return nil, err
@@ -262,8 +267,18 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	eng := newEngine()
 	eng.lock = lock
 	eng.dir = id.Dir
+	eng.walletPath = id.WalletPath
+	eng.createdDir = createdKeys && !dirExisted && id.Dir != root
 	eng.chunkers = NewIndexRegistry()
 	eng.loginPending = loginPending(id.Dir)
+	initialDeviceName := id.DeviceName
+	if eng.loginPending {
+		if initialDeviceName != "" {
+			_ = saveLoginDeviceName(id.Dir, initialDeviceName)
+		} else {
+			initialDeviceName = recordedLoginDeviceName(id.Dir)
+		}
+	}
 	// Everything opened from here belongs to the engine: on failure
 	// closeResources releases it in order (goroutines, indexer, push,
 	// SDK, lock), and a dir this call created for freshly minted keys
@@ -354,7 +369,7 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 		// registry is convenience metadata and must never block boot —
 		// and deferred until the SDK's bootstrap pass completes (see
 		// registerDevice).
-		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, id.DeviceName) })
+		eng.spawn(func(ctx context.Context) { registerDevice(ctx, sdk, initialDeviceName) })
 		eng.spawn(func(ctx context.Context) { watchDerivedSpaces(ctx, sdk, derived) })
 		eng.spawn(eng.keys.keepLastUsed)
 
@@ -476,21 +491,29 @@ func registerDevice(ctx context.Context, sdk *anysyncsdk.SDK, initialName string
 // bootAccount boots an engine and publishes it on d. Serialized by
 // authMu; at most one engine live at a time.
 func (d *deps) bootAccount(id *Identity, open credential) (*engine, error) {
-	d.authMu.Lock()
-	defer d.authMu.Unlock()
-	return d.bootAccountLocked(id, open)
+	return d.bootAccountWithCommit(d.runCtx, id, open, nil)
 }
 
-// bootAccountLocked is bootAccount with authMu held by the caller — the
-// switch path tears the previous engine down and boots the next one
-// under a single hold. With an engine already live it decides by
-// account: the same one is errAlreadyAuthorized (returned with that
-// engine — a no-op for the caller), any other errAccountMismatch. An
-// id with no known account (the legacy root wallet before it is
-// opened) never matches a live engine.
+// bootAccountWithCommit boots an engine under ctx and invokes onCommit under
+// authMu right before publishing. If ctx is cancelled or onCommit returns an
+// error, the engine is closed and any freshly created account dir is removed.
+func (d *deps) bootAccountWithCommit(ctx context.Context, id *Identity, open credential, onCommit func(*engine) error) (*engine, error) {
+	d.authMu.Lock()
+	defer d.authMu.Unlock()
+	return d.bootAccountLockedWithCommit(ctx, id, open, onCommit)
+}
+
+// bootAccountLocked is bootAccount with authMu held by the caller.
 func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error) {
+	return d.bootAccountLockedWithCommit(d.runCtx, id, open, nil)
+}
+
+func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, open credential, onCommit func(*engine) error) (*engine, error) {
 	if d.shuttingDown {
 		return nil, errServerShuttingDown
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	if d.eng != nil {
 		if id.Account != "" && d.eng.account == id.Account {
@@ -501,12 +524,33 @@ func (d *deps) bootAccountLocked(id *Identity, open credential) (*engine, error)
 	if dirHeld(id.Dir) {
 		return nil, errAccountHeld
 	}
+	if ctx == nil {
+		ctx = d.runCtx
+	}
 	defer d.bootingSDK.Store(nil)
-	eng, err := bootEngine(d.runCtx, d.bootConfig(), d.root, id, open, d.indexerProcessFor, d.indexerLinksFor, d.noteBootingSDK)
+	eng, err := bootEngine(ctx, d.bootConfig(), d.root, id, open, d.indexerProcessFor, d.indexerLinksFor, d.noteBootingSDK)
 	if err != nil {
 		// the failed boot may have removed a dir it made for new keys
 		d.authWatch.bump()
 		return nil, err
+	}
+	if ctx.Err() != nil {
+		eng.closeResources(engineLog)
+		if eng.createdDir {
+			_ = os.RemoveAll(eng.dir)
+		}
+		d.authWatch.bump()
+		return nil, ctx.Err()
+	}
+	if onCommit != nil {
+		if err := onCommit(eng); err != nil {
+			eng.closeResources(engineLog)
+			if eng.createdDir {
+				_ = os.RemoveAll(eng.dir)
+			}
+			d.authWatch.bump()
+			return nil, err
+		}
 	}
 	d.publishEngine(eng)
 	return eng, nil

@@ -282,6 +282,28 @@ func TestStartWithOptions(t *testing.T) {
 	assert.True(t, status.Capabilities.Pair)
 	require.NoError(t, Stop())
 
+	// GlobalP2PEnabled on custom network without relays is rejected up front.
+	noRelays := StartWithOptions(&StartOptions{
+		DataDir:      t.TempDir(),
+		ListenAddr:   loopbackEphemeral,
+		NodeconfYAML: nodeconfFixture(t),
+		GlobalP2P:    GlobalP2PEnabled,
+	})
+	require.Equal(t, embedded.CodeBadOptions, noRelays.Code)
+	assert.NotEmpty(t, noRelays.Message)
+
+	// StartOptions.String must redact ControlToken.
+	s := (&StartOptions{
+		DataDir:      "/d",
+		ListenAddr:   loopbackEphemeral,
+		Mode:         "managed",
+		ControlToken: "super-secret-control-token",
+		RelayUrls:    "https://relay.example.com",
+	}).String()
+	assert.NotContains(t, s, "super-secret-control-token")
+	assert.Contains(t, s, "[REDACTED]")
+	assert.Equal(t, "<nil>", (*StartOptions)(nil).String())
+
 	// GlobalP2PEnabled and GlobalP2PDefault with RequireTokens boot cleanly.
 	for _, g := range []int32{GlobalP2PDefault, GlobalP2PEnabled} {
 		res = StartWithOptions(&StartOptions{

@@ -190,10 +190,8 @@ type Options struct {
 	// node needs both PushPeerId and PushAddrs (see PushPeerId).
 	PushAddrs string
 	// RelayUrls are comma-separated HTTPS iroh relay URLs for global P2P
-	// and relay-only device pairing. Empty falls back to the packaged
-	// production relays when NodeconfYAML is also empty; on a custom
-	// network, passing RelayUrls enables pairing even when
-	// GlobalP2PEnabled is false.
+	// and pairing. Empty defaults to production relays when NodeconfYAML is
+	// empty; explicit relays enable pairing even with GlobalP2PEnabled false.
 	RelayUrls string
 	// GlobalP2PEnabled overrides the internet-wide p2p layer: an iroh
 	// UDP endpoint, a permanent relay session, and a dialable ticket
@@ -254,6 +252,10 @@ func validateOptions(opts Options) error {
 		if _, err := pairing.NormalizeRelayURL(raw, false); err != nil {
 			return fmt.Errorf("%w: relayUrls: %w", ErrBadOptions, err)
 		}
+	}
+	assembled := assembleConfig(opts)
+	if assembled.P2P.GlobalEnabled() && len(assembled.P2P.Global.RelayUrls) == 0 {
+		return fmt.Errorf("%w: globalP2P requires relayUrls on a custom network", ErrBadOptions)
 	}
 	return nil
 }

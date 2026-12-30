@@ -94,6 +94,20 @@ type StartOptions struct {
 	RequireTokens bool
 }
 
+// String formats StartOptions without leaking ControlToken into Java toString()
+// or crash logs.
+func (o *StartOptions) String() string {
+	if o == nil {
+		return "<nil>"
+	}
+	tok := ""
+	if o.ControlToken != "" {
+		tok = "[REDACTED]"
+	}
+	return fmt.Sprintf("StartOptions{DataDir:%q ListenAddr:%q Mode:%q RelayUrls:%q GlobalP2P:%d RequireTokens:%t ControlToken:%s}",
+		o.DataDir, o.ListenAddr, o.Mode, o.RelayUrls, o.GlobalP2P, o.RequireTokens, tok)
+}
+
 // StartResult is the outcome of StartWithResult and SetDeviceState. Code is
 // the result code (embedded.Code, matching the iOS shim): 0 means the server
 // is up with Address bound and ListenerGeneration >= 1; any other code means
