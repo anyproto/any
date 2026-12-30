@@ -15,7 +15,7 @@ On the unauthorized joining server (`any run` started with no account), start pa
 
 ```bash
 # Joining device (displays QR + ANYPAIR1 token on stderr)
-any auth pair --device-name "SSH Box"
+any auth pair --device-name "SSH Box" [--invert-qr]
 
 # Existing authorized device (reads ANYPAIR1 token from stdin)
 any devices pair
@@ -25,13 +25,13 @@ To reverse the direction — display on the existing device and scan on the join
 
 ```bash
 # Existing authorized device
-any devices pair --display
+any devices pair --display [--invert-qr]
 
 # Joining device
 any auth pair --scan --device-name "SSH Box"
 ```
 
-Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art, sanitized peer/offer details (marked `[self-reported]` on holder approval) and warnings go to stderr; Ctrl-C cancels the active server session before exiting. On completion, stdout prints the sanitized final snapshot JSON without `payload` or `code` (on a managed server, `any auth pair` includes the claimed `accountKey` so the caller can persist it for future launches).
+Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr` or light-background `COLORFGBG` auto-detection for light terminals), sanitized peer/offer details (marked `[self-reported]` on holder approval) and warnings go to stderr; `SIGINT`, `SIGTERM`, and `SIGHUP` cancel the active server session before exiting. On completion, stdout prints the sanitized final snapshot JSON without `payload` or `code`; on a managed server, `any auth pair` prints the claimed `accountKey` JSON to stdout even if the subsequent `POST /v1/auth` fails or is interrupted so the caller can still persist the seed. Keep the pairing screen open in the foreground (do not close or background mobile apps) while pairing is active.
 
 ## HTTP and SSE flow
 
@@ -60,7 +60,7 @@ Both sides subscribe immediately to their SSE stream (`GET /v1/auth/pair/:id/sub
    - **Standalone joiner** persists a seed-only `wallet.key`, boots in place (entering `login_pending` until the tech space syncs), seeds the device registry name from `deviceName`, and confirms boot so both sides reach `state: "completed"`.
    - **Managed joiner** enters `state: "granted"`. The host claims the seed once via `POST /v1/auth/pair/:id/claim` (`{"accountId": "…", "accountKey": "<base64 32B seed>"}`), stores `accountKey`, and boots the account via `POST /v1/auth` with `{"accountKey": "…"}` (and `"replace": true` when switching). That boot completes both sides' pairing sessions.
 
-Treat `peerId` in a completed snapshot as peer-reported until the account's device registry syncs. If the holder reaches `state: "failed"` with `keySent: true` (`pair.grant_unconfirmed`), warn the user that the account seed was already transmitted and the other device may still boot the account.
+Treat `peerId` in a completed snapshot as peer-reported until the account's device registry syncs. If the holder reaches any non-completed end after `keySent: true` (`pair.grant_unconfirmed`, cancel, disconnect, or shutdown), warn the user that the account seed was already transmitted and the other device may still boot the account.
 
 ## Seed-backed login and `/v1/auth/derive`
 

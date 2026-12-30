@@ -148,13 +148,14 @@ If the engine fails to boot after this call created the account dir, the half-cr
 |--------|------|------|
 | 400 | `auth.bad_mnemonic` | phrase fails BIP-39 validation |
 | 400 | `auth.bad_account_key` | `accountKey` is not valid base64 of a 32-byte Ed25519 seed |
-| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
+| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, standalone empty credential string (companion empty strings are ignored when one non-empty credential is supplied), `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
 | 403 | `control.forbidden` | managed server, control token missing or wrong |
 | 403 | `auth.not_managed` | standalone server: a different account, or `DELETE` |
 | 404 | `auth.account_not_found` | `accountId` has no local wallet |
 | 409 | `auth.account_in_use` | another process holds that account's instance lock, or a request of its previous session in this process still holds its resources |
 | 409 | `auth.account_mismatch` | managed server runs another account; pass `replace: true` to switch |
 | 409 | `auth.mnemonic_mismatch` | the wallet on disk disagrees with the supplied phrase / index |
+| 409 | `auth.account_key_mismatch` | the wallet on disk disagrees with the supplied `accountKey` |
 | 409 | `auth.already_authorized` | `{}` while an account runs — a fresh account is never minted in place |
 | 400 | `auth.passkey_required` | encrypted wallet with a missing or wrong passkey; the passkey comes from the configured env var, never the body |
 | 409 | `sdk.crdt_version_newer` | the account's data was written by a newer release; upgrade before opening it |
@@ -162,6 +163,7 @@ If the engine fails to boot after this call created the account dir, the half-cr
 | 500 | `auth.device_key_corrupt` | managed: the cached `device.key` is unreadable; remove it to mint a new device identity (this install then registers as a new peer) |
 | 500 | `auth.network_pin_corrupt` | the account's `network.json` is unreadable; it is never rewritten from config — remove it and start on the account's network |
 | 500 | `sdk.store_corrupt` | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
+| 503 | `server.shutting_down` | server is shutting down |
 | 507 | `storage.no_space` | the device has no disk space left — the account dir, the device key or a store could not be written; free space and retry |
 
 ## Deleting the account from the network

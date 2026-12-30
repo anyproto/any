@@ -151,9 +151,12 @@ no space-record ticket). This is the single enablement rule
 (`config.P2P.PairingEnabled()`, surfaced in `GET /v1/auth` →
 `capabilities.pair`):
 
-- Pairing is enabled iff `p2p.global.relayUrls` is non-empty **and** either
-  global P2P is enabled or the relays were configured explicitly and
-  `p2p.enabled` is not `false`.
+- Pairing is enabled iff `config.P2P.PairingRelayURLs()` is non-empty —
+  that is, `p2p.global.relayUrls` contains at least one clean HTTP(S)
+  origin/path URL accepted by `pairing.NormalizeRelayURL` (no userinfo,
+  query, or fragment, which general global P2P allows) **and** either global
+  P2P is enabled or the relays were configured explicitly and `p2p.enabled`
+  is not `false`.
 - On the embedded production network, packaged relays enable pairing by
   default unless `p2p.enabled: false` or `p2p.global.enabled: false`
   (with no explicit `relayUrls`) suppresses them. In particular, a
@@ -166,4 +169,6 @@ no space-record ticket). This is the single enablement rule
 - Embedded mobile hosts supply comma-separated HTTPS relay URLs and the
   `GlobalP2P` tristate through `embedded.Options.RelayUrls`, Android
   `Mobile.startWithOptions(StartOptions)`, or iOS
-  `AnyLibStartWithOptions(AnyLibStartOptions)`.
+  `AnyLibStartWithOptions(AnyLibStartOptions)`. Invalid `relayUrls` (not
+  HTTPS or rejected by `pairing.NormalizeRelayURL`) or `globalP2P = 1`
+  without relays fail up front with code `5` (`CodeBadOptions`).

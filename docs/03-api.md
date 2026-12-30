@@ -494,9 +494,11 @@ a login waits for the account's first sync; `GET /v1/auth` reports the
 wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
 `400 auth.bad_account_key` (`accountKey` is not valid base64 of a 32-byte Ed25519 seed),
-`400 request.invalid_field` (mnemonic/accountKey/accountId combined, index
-without mnemonic, `replace` without a credential, `accountId` on a
-managed server), `403 control.forbidden` (managed, token missing or
+`400 request.invalid_field` (mnemonic/accountKey/accountId combined,
+standalone empty credential string, index without mnemonic, `replace`
+without a credential, `accountId` on a managed server — companion empty
+strings are ignored when one non-empty credential is supplied),
+`403 control.forbidden` (managed, token missing or
 wrong), `403 auth.not_managed` (standalone: a different account, or
 `DELETE /v1/auth`), `409 auth.account_mismatch` (managed: a different account
 without `replace`), `409 auth.login_not_discardable` (above),
@@ -507,7 +509,8 @@ wallet), `409 auth.account_in_use` (another process holds that
 account's single-instance lock, `details.pid` naming it when known, or
 a request of its previous session in this process still holds its
 resources), `409 auth.mnemonic_mismatch` (existing wallet file
-disagrees with the supplied phrase/index), `400 auth.passkey_required`
+disagrees with the supplied phrase/index), `409 auth.account_key_mismatch`
+(existing wallet file disagrees with the supplied `accountKey`), `400 auth.passkey_required`
 (encrypted wallet — the passkey still comes from the configured env
 var, never the request body), `500 auth.device_key_corrupt` (managed:
 the account's cached `device.key` is unreadable; it is never re-minted
@@ -529,7 +532,7 @@ synced trees into a fresh one; what lived only in `sdk.db` is lost:
 the local store, local-scope values and the files bookkeeping — durable
 files download again, files not yet durable are gone),
 `507 storage.no_space` (the device has no disk space left; free space
-and retry). A search index this build refuses is removed and rebuilt
+and retry), `503 server.shutting_down` (server is shutting down). A search index this build refuses is removed and rebuilt
 by the boot itself (`13-index.md`); only a rebuild that fails is
 reported, as `500 internal` (`507 storage.no_space` when the disk is
 full).
@@ -5885,8 +5888,8 @@ rule: `docs/23-devices.md`.
 | POST   | `/v1/devices/activate`         | `Spaces.ClaimActive` — `{app, peerId?}`; writes this device's claim for `peerId`, or for this device when absent (a self claim also sets `apps.<app>`) → 204 |
 | POST   | `/v1/devices/pair`             | start a holder pairing session (`display` or `scan`; owner-only, loopback `Host`) — see `33-pairing.md` |
 | GET    | `/v1/devices/pair/:id`         | current holder pairing snapshot (`payload` and `code` cleared once terminal) |
-| GET    | `/v1/devices/pair/:id/subscribe` | SSE stream of holder pairing snapshots (`ready`, `snapshot`, `closed`; `payload` and `code` omitted) |
-| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`) |
+| GET    | `/v1/devices/pair/:id/subscribe` | SSE stream of holder pairing snapshots (`ready`, `snapshot`, `closed` with `session_ended` \| `deauthorized` \| `server_shutdown`; `payload` and `code` omitted) |
+| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`; `429 pair.cooldown` during wrong-code cooldown) |
 | DELETE | `/v1/devices/pair/:id`         | cancel an active holder pairing session (idempotent) |
 | DELETE | `/v1/devices/:peerId`          | `Spaces.DeleteDevice` — prune a row, permanently for that peer id → 204 |
 

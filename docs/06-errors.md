@@ -111,7 +111,7 @@ pair.wrong_role                  # 400 — scanned token carries the same role a
 pair.bad_code                    # 400 — verification code is not 6 ASCII digits
 pair.invalid_state               # 409 — pairing action is not valid in the session's current state
 pair.already_claimed             # 409 — POST /v1/auth/pair/:id/claim was already called for this session
-pair.cooldown                    # 429 — holder hit wrong-code cooldown (Retry-After header and details.retryAfterSeconds)
+pair.cooldown                    # 429 — holder hit wrong-code cooldown on start or confirm (Retry-After header and details.retryAfterSeconds)
 pair.relay_unreachable           # 503 (HTTP or snapshot) — no pairing relay could be reached
 pair.peer_disconnected           # 503 (HTTP or snapshot) — peer disconnected before pairing finished
 pair.expired                     # 409 (HTTP or snapshot) — pairing session deadline elapsed

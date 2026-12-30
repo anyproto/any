@@ -592,10 +592,11 @@ With tokens required:
   `localhost` or a loopback IP, on any port. This stops a web page whose
   own domain resolves to `127.0.0.1`: it is same-origin with itself, so
   CORS does not. The Android emulator's `10.0.2.2` is refused too; forward
-  the port instead (`adb reverse`). `POST /v1/tokens`, `POST /v1/keys`, `PUT
-  /v1/keys/:id`, `PUT /v1/key-requests/:id`, `POST /v1/auth/derive`,
-  `/v1/auth/pair/*` and `/v1/devices/pair/*` refuse it while tokens are
-  optional too: a key, seed or pairing grant made then would still work later.
+  the port instead (`adb reverse`). Seventeen routes refuse it while tokens
+  are optional too — `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id`,
+  `PUT /v1/key-requests/:id`, `POST /v1/auth/derive`, all seven
+  `/v1/auth/pair*` routes, and all five `/v1/devices/pair*` routes — because
+  a key, seed or pairing grant made then would still work later.
 - **`GET /v1/health` without a token tells only this much**, enough to find
   the server and learn that it wants a token:
 

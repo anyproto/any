@@ -45,7 +45,8 @@ whose relay URL matches one of the scanner's configured
    succeeds the holder enters `awaiting_accept`. A wrong code aborts the
    session (`pair.wrong_code`) and counts toward the holder's wrong-code
    cooldown (3 failures in 10 minutes → 60 s `429 pair.cooldown` with
-   `Retry-After`).
+   `Retry-After`, enforced on both `POST /v1/devices/pair` and
+   `POST /v1/devices/pair/:id/confirm`).
 4. **Signed account offer (joiner).** After PAKE succeeds, the holder sends a
    signed offer carrying `accountId`, `accountName`, and `networkId`. The
    joiner verifies the Ed25519 signature against `accountId`, checks
@@ -56,12 +57,13 @@ whose relay URL matches one of the scanner's configured
    before sealing and transmitting the 32-byte account seed (irreversible once
    sent) and waits for boot confirmation:
    - **Standalone joiner:** the server automatically persists a seed-only
-     `wallet.key` (with a fresh device key, never a mnemonic), boots the
-     engine in place (entering `login_pending` until the tech space syncs over
-     sync nodes or P2P), seeds the device display name from `deviceName`, and
-     sends the new `peerId` back to the holder so both sides reach `completed`.
-     Treat `peerId` in the completed snapshot as peer-reported until the
-     account's device registry syncs.
+     `wallet.key` (with a fresh device key, never a mnemonic), persists the
+     sanitized `deviceName` in `login.json` until device registration
+     succeeds (clearing it once registered), boots the engine in place
+     (entering `login_pending` until the tech space syncs over sync nodes or
+     P2P), and sends the new `peerId` back to the holder so both sides reach
+     `completed`. Treat `peerId` in the completed snapshot as peer-reported
+     until the account's device registry syncs.
    - **Managed joiner:** the server pauses in `granted`. The host claims the
      seed once via `POST /v1/auth/pair/:id/claim` (`{accountId, accountKey}`),
      persists `accountKey` in its own keystore, and boots the account with
@@ -81,8 +83,9 @@ whose relay URL matches one of the scanner's configured
   optional `index`) whose derived account matches a seed-only `wallet.key` —
   including on a running standalone server (`alreadyAuthorized: true`) —
   writes the upgraded `wallet.key` directly in place with the mnemonic while
-  preserving `deviceKey` (same `peerId`); a crash mid-write is recoverable
-  from the recovery phrase.
+  preserving `deviceKey` (same `peerId`). An interrupted upgrade while
+  running is repaired by repeating `POST /v1/auth`; after a crash mid-write,
+  re-supplying the recovery phrase recovers.
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -148,9 +151,11 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   `DevicePairSnapshot` carries `pairingId`, `mode`, `state`, `expiresAt`
   (UTC RFC 3339), `keySent`, optional `payload`, `code`, `peer` (`name`,
   `os`, `version`), `peerId`, and `error`.
-- **Deadlines:** each interactive step gets 120 s (capped at 5 min total
+- **Deadlines:** each interactive step gets 120 s (capped at 10 min total
   session lifetime), so `expiresAt` moves forward on state transitions; after
-  a managed `/claim`, `expiresAt` tracks the post-claim boot deadline.
+  a managed `/claim`, `expiresAt` tracks the 2 min post-claim boot deadline.
+  Mobile and desktop UIs should keep the pairing screen in the foreground and
+  instruct users not to close or background the app while pairing is active.
 - **`keySent` and `pair.grant_unconfirmed`:** `keySent` turns `true` right
   before the holder seals and writes the account seed onto the tunnel; once
   sent, the grant cannot be undone. If the tunnel drops or times out before
@@ -166,18 +171,23 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
 
 ```bash
 # Joiner (default: display QR + ANYPAIR1 token on stderr)
-any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr]
+any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr] [--invert-qr]
 
 # Holder (default: read ANYPAIR1 token from stdin)
-any devices pair [--display | --scan] [--yes] [--no-qr]
+any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]
 ```
 
 - Tokens are never accepted as positional arguments; scan mode reads from
-  stdin. Ctrl-C / `SIGTERM` cancels the active server session before exiting.
+  stdin. `SIGINT`, `SIGTERM`, and `SIGHUP` cancel the active server session
+  before exiting (`SIGKILL` leaves the session to expire after its 120 s step
+  deadline).
 - Terminal QR codes (`internal/qr`) pack 2 modules per row with a 2-module
-  light quiet zone so a 136-character `ANYPAIR1` token fits an 80×24 screen.
+  quiet zone so a 136-character `ANYPAIR1` token fits an 80×24 screen;
+  `--invert-qr` (or light-background `COLORFGBG` auto-detection) inverts dark
+  and light modules for light terminals.
 - Prompts, QR art, sanitized peer/offer metadata (`[self-reported]` on holder
   approval), and `keySent` warnings go to stderr.
 - On completion, stdout prints the sanitized final snapshot JSON without
-  `payload` or `code`; on a managed server, `any auth pair` includes the
-  claimed `accountKey` so the caller can persist it for future launches.
+  `payload` or `code`; on a managed server, `any auth pair` emits the claimed
+  `accountKey` JSON to stdout even if the subsequent `POST /v1/auth` fails or
+  is interrupted, so the caller can still persist the seed.

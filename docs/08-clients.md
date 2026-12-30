@@ -1484,22 +1484,31 @@ Client contract for relay-only device pairing (protocol and HTTP details in
 
 - **Gate the UI on `GET /v1/auth` → `capabilities.pair`.** When `false`,
   pairing is disabled (`409 pair.disabled`; see `30-global-p2p.md`).
+- **Keep pairing in the foreground.** Ephemeral pairing tunnels pause or drop
+  when a mobile OS suspends the process; instruct the user to keep the
+  pairing screen open and not to close or background the app until pairing
+  finishes.
 - **Treat the `ANYPAIR1` token as a secret.** It carries the ephemeral tunnel
   authentication secret; never log it or pass it in URLs or process arguments.
 - **Gate holder approval behind OS device unlock.** Label `peer.name` /
   `peer.os` / `peer.version` as self-reported before calling
-  `POST /v1/devices/pair/:id/confirm`, and subscribe to SSE before acting
-  (SSE frames omit `payload` and `code`; read them from start / `confirm` or
-  `GET` while active).
-- **Managed hosts claim and persist `accountKey`.** In `granted`, call
-  `POST /v1/auth/pair/:id/claim` once, persist the 32-byte base64 `accountKey`
-  in the host keystore, and boot via `POST /v1/auth {"accountKey": …,
-  "replace": …}`. Use `POST /v1/auth/derive` to migrate a stored phrase to a
-  seed.
-- **Grants are irreversible once `keySent` is true.** If the holder fails
-  with `keySent: true` (`pair.grant_unconfirmed`), warn the user that the
-  joining device may still boot the account. Treat `peerId` in completed
-  snapshots as peer-reported until the device registry syncs.
+  `POST /v1/devices/pair/:id/confirm`, wrap self-reported `peer.name` and
+  `offer.accountName` in Unicode bidi isolation (`U+2068`…`U+2069`) when
+  rendering them alongside UI text, and subscribe to SSE before acting (SSE
+  frames omit `payload` and `code`; read them from start / `confirm` or `GET`
+  while active).
+- **Managed hosts persist `accountKey` immediately on `/claim`.** In
+  `granted`, call `POST /v1/auth/pair/:id/claim` once, persist the 32-byte
+  base64 `accountKey` (which grants full account control) in the host
+  keystore **before** calling `POST /v1/auth {"accountKey": …, "replace": …}`
+  so a boot failure or interruption never loses the claimed seed. Use
+  `POST /v1/auth/derive` to migrate a stored phrase to a seed.
+- **Grants are irreversible once `keySent` is true.** The transferred 32-byte
+  `accountKey` gives the joining device full control of the account. If the
+  holder ends in any non-completed state after `keySent` turns `true`
+  (`pair.grant_unconfirmed`, disconnect, cancel, or shutdown), warn the user
+  that the joining device may still boot the account. Treat `peerId` in
+  completed snapshots as peer-reported until the device registry syncs.
 
 ## See also
 
