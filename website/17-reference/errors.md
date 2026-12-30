@@ -144,7 +144,7 @@ Panics are converted to `500 internal` with a generic message.
 | `acl.no_guest_role` | 409 | an organization and its [child spaces](../collaboration/child-spaces.html#no-guest-role) have no guest role: the guest key routes always, and a direct add, a permission change or an accept that names `guest`; for any caller, with nothing sent. A [refused child](../collaboration/child-spaces.html#a-refused-child) answers it on a device that stores the child: on any other device the guest key routes and a direct add at `guest` answer the code of its refusal |
 | `acl.space_deleted` | 409 | the network refuses an ACL change for a space it holds as deleted or in pending deletion: its owner [requested the deletion of their account](../auth/accounts.html#deleting-the-account-from-the-network), or the space is deleted on the network |
 | `invite.invalid` | 400 | invite token malformed or not decodable as an invite |
-| `invite.not_found` | 404 | unknown invite record |
+| `invite.not_found` | 404 | unknown or revoked invite record |
 | `invite.duplicate` | 409 | this device's copy of the ACL holds the space's invite: a space holds one, and a mint replaces nothing. A mint fails when another invite reaches the ACL while it runs, or has not reached this device yet, and is safe to repeat: it then answers this code |
 | `invite.revoked` | 410 | join by a non-member with an invite the space no longer holds: revoked, replaced or never minted |
 | `guest_key.not_found` | 404 | revoke with no active guest key |

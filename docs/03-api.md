@@ -1853,8 +1853,9 @@ carry further extension keywords in the document:
 ```
 
 All three fields are optional but at least one must be present —
-an all-empty body returns `400 request.missing_field`. A guest, a reader
-or a removed member gets `403 space.read_only`. Field semantics
+an all-empty body returns `400 request.missing_field`. A member
+without write permission gets `403 space.read_only`; so does a removed one
+until its row turns `deleted`, then `409 space.deleted`. Field semantics
 mirror the SDK's pointer-to-string contract: a key absent from the JSON
 body leaves the field unchanged; a key present with an empty string
 clears the field. `spaceType` is intentionally not patchable; it's

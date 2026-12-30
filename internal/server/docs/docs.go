@@ -10202,7 +10202,17 @@ const docTemplate = `{
                                 }
                             }
                         },
-                        "description": "space.read_only — a guest, a reader or a removed member"
+                        "description": "space.read_only — a member without write permission, or a removed one whose row is not deleted yet"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "space.deleted — the space is deleted, or the account was removed from it"
                     },
                     "500": {
                         "content": {
@@ -13931,6 +13941,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "acl.forbidden — the account is neither an admin nor the owner of the space"
                     },
                     "404": {
                         "content": {

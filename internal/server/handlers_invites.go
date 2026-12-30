@@ -140,6 +140,7 @@ func inviteInfoToAPI(spaceId string, inv space.InviteInfo) api.InviteInfo {
 //	@Param		recordId	path	string	true	"Invite record ID"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
+//	@Failure	403	{object}	api.ErrorEnvelope	"acl.forbidden — the account is neither an admin nor the owner of the space"
 //	@Failure	404	{object}	api.ErrorEnvelope	"invite.not_found — the space's ACL holds no such invite: unknown or revoked already"
 //	@Failure	409	{object}	api.ErrorEnvelope	"account.plan_required — a sync plan is required to write to the network"
 //	@Failure	500	{object}	api.ErrorEnvelope

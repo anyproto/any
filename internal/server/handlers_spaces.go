@@ -434,7 +434,8 @@ func (d *deps) spaceGet(c echo.Context) error {
 //	@Param		body	body	api.SpaceUpdateRequest	true	"At least one field required"
 //	@Success	204
 //	@Failure	400	{object}	api.ErrorEnvelope
-//	@Failure	403	{object}	api.ErrorEnvelope	"space.read_only — a guest, a reader or a removed member"
+//	@Failure	403	{object}	api.ErrorEnvelope	"space.read_only — a member without write permission, or a removed one whose row is not deleted yet"
+//	@Failure	409	{object}	api.ErrorEnvelope	"space.deleted — the space is deleted, or the account was removed from it"
 //	@Failure	500	{object}	api.ErrorEnvelope
 //	@Router		/spaces/{spaceId} [patch]
 func (d *deps) spaceUpdate(c echo.Context) error {

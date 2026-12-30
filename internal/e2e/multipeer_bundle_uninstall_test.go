@@ -7,12 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/api"
 )
 
 // TestE2E_MultipeerBundleUninstallRoles: only a member who may write
 // uninstalls. A reader and a removed writer, whose store the SDK leaves
-// writable, are refused before the registry gate.
+// writable, are refused before the registry gate. A reader's metadata
+// write is refused too.
 func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -55,12 +58,13 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("reader: %d %s, want 403 space.read_only", status, code)
 	}
-	rename := func() {
-		t.Helper()
-		wantError(t, joiner, http.MethodPatch, "/v1/spaces/"+sp.Id, `{"name":"renamed"}`,
-			http.StatusForbidden, "space.read_only")
-	}
-	rename()
+	// The mirrored name shows that the metadata object is on this device.
+	require.True(t, pollUntil(60*time.Second, func() bool {
+		si, ok := listedSpace(t, joiner, sp.Id)
+		return ok && si.Name == "uninstall-roles"
+	}), "the space's name never reached the joiner")
+	wantError(t, joiner, http.MethodPatch, "/v1/spaces/"+sp.Id, `{"name":"renamed"}`,
+		http.StatusForbidden, "space.read_only")
 
 	// meIs reports whether the joiner's own ACL reads permission.
 	meIs := func(permission string) bool {
@@ -100,5 +104,4 @@ func TestE2E_MultipeerBundleUninstallRoles(t *testing.T) {
 	if status, code := uninstall(); status != http.StatusForbidden || code != "space.read_only" {
 		t.Fatalf("removed writer: %d %s, want 403 space.read_only", status, code)
 	}
-	rename()
 }

@@ -37,10 +37,10 @@ func waitListedStatus(t *testing.T, p *peer, spaceId, status string) {
 }
 
 // TestE2E_MultipeerKeylessMember: a member whose permission the owner
-// takes away keeps the space. A type written after the next change of
-// the read key reaches the member's server and answers 409
-// object.no_read_key there; once the owner gives the permission back it
-// is read.
+// takes away keeps the space and cannot write its metadata. A type
+// written after the next change of the read key reaches the member's
+// server and answers 409 object.no_read_key there; once the owner gives
+// the permission back it is read.
 func TestE2E_MultipeerKeylessMember(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -60,6 +60,12 @@ func TestE2E_MultipeerKeylessMember(t *testing.T) {
 	addToSpace(t, owner, sp.Id, api.SpacePermissionWriter, member)
 	acceptAdd(t, member, sp.Id)
 	waitNote(t, member, sp.Id, before, "Before")
+	patch := func() int {
+		resp, _ := doRequest(t, http.MethodPatch, member.base+"/v1/spaces/"+sp.Id, `{"description":"d"}`)
+		return resp.StatusCode
+	}
+	require.True(t, pollUntil(60*time.Second, func() bool { return patch() == http.StatusNoContent }),
+		"the member never wrote the metadata")
 
 	// Revoking a guest key changes the read key; an account without a
 	// permission gets no copy of the new one.
@@ -69,6 +75,10 @@ func TestE2E_MultipeerKeylessMember(t *testing.T) {
 	require.NoError(t, err)
 	acl := owner.base + "/v1/spaces/" + sp.Id
 	mustStatus(t, http.MethodPost, acl+"/acl/permissions", string(demote), http.StatusNoContent)
+	require.True(t, pollUntil(60*time.Second, func() bool { return patch() != http.StatusNoContent }),
+		"the member writes the metadata without a permission")
+	wantError(t, member, http.MethodPatch, "/v1/spaces/"+sp.Id, `{"description":"d"}`,
+		http.StatusForbidden, "space.read_only")
 	mustStatus(t, http.MethodPost, acl+"/guest-key", "", http.StatusCreated)
 	mustStatus(t, http.MethodDelete, acl+"/guest-key", "", http.StatusNoContent)
 	hidden := createType(t, owner.base, sp.Id, "Quokka")

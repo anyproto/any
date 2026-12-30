@@ -99,7 +99,7 @@ curl -X PATCH http://127.0.0.1:2046/v1/spaces/$SPACE \
 any space update $SPACE --name Phoenix --description ""
 ```
 
-`PATCH /v1/spaces/:spaceId` takes `{name?, description?, iconCid?}` and returns `204`. A key absent from the body leaves the field alone; a key present with `""` clears it. At least one key is required (`400 request.missing_field`). A guest, a reader or a removed member gets `403 space.read_only`.
+`PATCH /v1/spaces/:spaceId` takes `{name?, description?, iconCid?}` and returns `204`. A key absent from the body leaves the field alone; a key present with `""` clears it. At least one key is required (`400 request.missing_field`). A member without write permission gets `403 space.read_only`; so does a removed one until its row turns `deleted`, then `409 space.deleted`.
 
 The write lands in the space and replicates to every member. Each peer mirrors the converged value back into its own space list asynchronously, so an immediate re-`GET` can briefly return the old name. Attach a subscription filtered on `spaceIndexObjectId` when you need the converged state.
 
