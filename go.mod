@@ -9,8 +9,8 @@ godebug x509sslcertoverrideplatform=0
 require (
 	github.com/anyproto/any-store v1.0.4
 	github.com/anyproto/any-store/v2 v2.6.1
-	github.com/anyproto/any-sync v0.14.5
-	github.com/anyproto/any-sync-sdk v0.10.6-0.20261230202024-327c23f6a2ab
+	github.com/anyproto/any-sync v0.14.6-0.20261230224415-30dfba757909
+	github.com/anyproto/any-sync-sdk v0.10.6-0.20261230232247-72cc3b22b2b7
 	github.com/anyproto/anytype-push-server/pushclient v0.0.0-20261014142855-af71aa8b1662
 	github.com/anyproto/go-sqlite v1.4.2-any
 	github.com/anyproto/lexid v0.0.6
@@ -25,7 +25,7 @@ require (
 	github.com/spf13/cobra v1.10.1
 	github.com/stretchr/testify v1.12.1
 	github.com/swaggo/swag/v2 v2.0.0-rc5
-	github.com/tmc/go-iroh v0.6.1
+	github.com/tmc/go-iroh v0.7.0
 	github.com/valyala/fastjson v1.6.10
 	github.com/yuin/goldmark v1.8.5
 	github.com/zeebo/xxh3 v1.1.0
