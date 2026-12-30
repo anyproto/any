@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/anyproto/any-sync-sdk/pairing"
 	"github.com/anyproto/any-sync/app/logger"
 
 	"github.com/anyproto/any/internal/api"
@@ -174,19 +175,29 @@ func (p P2P) GlobalEnabled() bool {
 	return p.Global.isEnabled(p.Enabled != nil && !*p.Enabled)
 }
 
-// PairingEnabled reports whether relay-only device pairing may run:
-// relays must be configured, and either GlobalEnabled() is true or
-// non-defaulted relays were configured without an explicit
-// p2p.enabled: false.
-func (p P2P) PairingEnabled() bool {
+// PairingRelayURLs returns configured relay URLs compatible with relay-only
+// device pairing in configured order, or nil when pairing is disabled.
+func (p P2P) PairingRelayURLs() []string {
 	if len(p.Global.RelayUrls) == 0 {
-		return false
-	}
-	if p.GlobalEnabled() {
-		return true
+		return nil
 	}
 	lanOptOut := p.Enabled != nil && !*p.Enabled
-	return !p.Global.relaysDefaulted && !lanOptOut
+	if !p.GlobalEnabled() && (p.Global.relaysDefaulted || lanOptOut) {
+		return nil
+	}
+	out := make([]string, 0, len(p.Global.RelayUrls))
+	for _, raw := range p.Global.RelayUrls {
+		if norm, err := pairing.NormalizeRelayURL(raw, p.Global.InsecureRelay); err == nil {
+			out = append(out, norm)
+		}
+	}
+	return out
+}
+
+// PairingEnabled reports whether relay-only device pairing may run: at least
+// one pairing-compatible relay URL must be configured and enabled.
+func (p P2P) PairingEnabled() bool {
+	return len(p.PairingRelayURLs()) > 0
 }
 
 // GlobalP2P controls the internet-wide device-to-device layer: iroh
