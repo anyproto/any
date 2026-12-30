@@ -798,6 +798,10 @@ func TestPairCLI_ManagedPrecheckAndSlowBoot(t *testing.T) {
 				assert.NotContains(t, c.stderr.String(), "SEEDSEEDSEED")
 				assert.Contains(t, strings.ToLower(c.stderr.String()), "account key")
 				assert.Equal(t, tc.wantDel, f.hasCall(joinDel), tc.name)
+				if tc.name == "authorize_connection_drop" {
+					assert.Contains(t, c.stderr.String(), "outcome is unknown")
+					assert.Contains(t, c.stderr.String(), "GET /v1/auth")
+				}
 			})
 		}
 	})
@@ -919,6 +923,203 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		err := <-done
 		require.Error(t, err)
 		assert.Contains(t, errBuf.String(), "WARNING: account key was already sent")
+	})
+
+	t.Run("start_post_cancel_grace_cancels_session", func(t *testing.T) {
+		inStart := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakePairServer()
+		f.startFn = func(w http.ResponseWriter, _ *http.Request) {
+			close(inStart)
+			<-release
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(api.PairStartResponse{
+				PairingId: "p1",
+				Mode:      "display",
+				Payload:   "ANYPAIR1" + strings.Repeat("A", 64),
+				ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
+			})
+		}
+		addr := startFakePairHTTP(t, f)
+
+		parentCtx := context.Background()
+		sigCtx, cancelSig := context.WithCancel(parentCtx)
+		var outBuf, errBuf bytes.Buffer
+		lr := newLineReader(strings.NewReader(""))
+		defer lr.close()
+
+		r := &authPairRunner{
+			parentCtx: parentCtx,
+			ctx:       sigCtx,
+			opts:      authPairOpts{noQR: true},
+			stdout:    &outBuf,
+			outErr:    &pairStderr{w: &errBuf},
+			lr:        lr,
+			cl:        client.New(addr, 5*time.Second),
+			streamCl:  client.New(addr, 0).WithoutTimeout(),
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.run() }()
+		select {
+		case <-inStart:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /v1/auth/pair was never reached")
+		}
+		cancelSig()
+		time.Sleep(30 * time.Millisecond)
+		close(release)
+		err := <-done
+		require.Error(t, err)
+		assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"), "expected session cancel after in-flight start completed")
+	})
+
+	t.Run("managed_post_claim_cancel_finishes_authorize_without_delete", func(t *testing.T) {
+		inAuth := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
+			close(inAuth)
+			<-release
+			_ = json.NewEncoder(w).Encode(api.AuthResponse{AccountId: "Aacc"})
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		addr := startFakePairHTTP(t, f)
+
+		parentCtx := context.Background()
+		sigCtx, cancelSig := context.WithCancel(parentCtx)
+		var outBuf, errBuf bytes.Buffer
+		lr := newLineReader(strings.NewReader(""))
+		defer lr.close()
+
+		r := &authPairRunner{
+			parentCtx: parentCtx,
+			ctx:       sigCtx,
+			opts:      authPairOpts{noQR: true, yes: true},
+			stdout:    &outBuf,
+			outErr:    &pairStderr{w: &errBuf},
+			lr:        lr,
+			cl:        client.New(addr, 5*time.Second),
+			streamCl:  client.New(addr, 0).WithoutTimeout(),
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.run() }()
+		select {
+		case <-inAuth:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /v1/auth was never reached")
+		}
+		cancelSig()
+		time.Sleep(30 * time.Millisecond)
+		close(release)
+		err := <-done
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "authorized on server before signal")
+		assert.Contains(t, outBuf.String(), "SEEDSEEDSEED")
+		assert.False(t, f.hasCall("DELETE /v1/auth/pair/p1"), "must not send DELETE after key was claimed and authorized")
+	})
+
+	t.Run("managed_authorize_outliving_grace_cancels_and_reports_unknown", func(t *testing.T) {
+		prevGrace := pairClaimCancelGrace
+		pairClaimCancelGrace = 120 * time.Millisecond
+		t.Cleanup(func() { pairClaimCancelGrace = prevGrace })
+
+		inAuth := make(chan struct{})
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.authFn = func(w http.ResponseWriter, r *http.Request) {
+			close(inAuth)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		addr := startFakePairHTTP(t, f)
+
+		parentCtx := context.Background()
+		sigCtx, cancelSig := context.WithCancel(parentCtx)
+		var outBuf, errBuf bytes.Buffer
+		lr := newLineReader(strings.NewReader(""))
+		defer lr.close()
+
+		r := &authPairRunner{
+			parentCtx: parentCtx,
+			ctx:       sigCtx,
+			opts:      authPairOpts{noQR: true, yes: true},
+			stdout:    &outBuf,
+			outErr:    &pairStderr{w: &errBuf},
+			lr:        lr,
+			cl:        client.New(addr, 5*time.Second),
+			streamCl:  client.New(addr, 0).WithoutTimeout(),
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.run() }()
+		select {
+		case <-inAuth:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /v1/auth was never reached")
+		}
+		start := time.Now()
+		cancelSig()
+		var err error
+		select {
+		case err = <-done:
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "post-claim grace was not bounded")
+		}
+		assert.Less(t, time.Since(start), time.Second)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "outcome is unknown")
+		assert.Contains(t, err.Error(), "GET /v1/auth")
+		assert.Contains(t, outBuf.String(), "SEEDSEEDSEED")
+		assert.Contains(t, errBuf.String(), "outcome is unknown")
+		assert.Contains(t, errBuf.String(), "GET /v1/auth")
+		assert.False(t, f.hasCall("DELETE /v1/auth/pair/p1"))
+	})
+}
+
+func TestPairCLI_PipeIsNotNullDevice(t *testing.T) {
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer r.Close()
+	defer w.Close()
+	assert.False(t, isNullDeviceWriter(w))
+}
+
+func TestPairCLI_PromptRetryCapStopsSpin(t *testing.T) {
+	blanks := strings.Repeat("\n", maxPromptRetries+20)
+
+	t.Run("code_prompt", func(t *testing.T) {
+		f := newFakePairServer()
+		f.snaps <- api.AuthPairSnapshot{State: "awaiting_code"}
+		_, stderr, err := runCLICmd(t, startFakePairHTTP(t, f), "", blanks, "auth", "pair", "--no-qr")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "too many invalid verification code attempts")
+		assert.Equal(t, maxPromptRetries, strings.Count(stderr, "Code must be 6 digits."))
+		assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"))
+	})
+
+	t.Run("offer_prompt", func(t *testing.T) {
+		f := newFakePairServer()
+		f.snaps <- api.AuthPairSnapshot{State: "offered", Offer: &api.PairOffer{AccountId: "Aacc", NetworkId: "N"}}
+		_, stderr, err := runCLICmd(t, startFakePairHTTP(t, f), "", blanks, "auth", "pair", "--no-qr")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "too many blank responses")
+		assert.Equal(t, maxPromptRetries, strings.Count(stderr, "Accept this account? [y/N]: "))
+		assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"))
+	})
+
+	t.Run("approval_prompt", func(t *testing.T) {
+		f := newFakePairServer()
+		f.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: &api.PairPeerInfo{Name: "x"}}
+		_, stderr, err := runCLICmd(t, startFakePairHTTP(t, f), "", blanks, "devices", "pair", "--display", "--no-qr")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "too many blank responses")
+		assert.Equal(t, maxPromptRetries, strings.Count(stderr, "Approve this device? [y/N]: "))
+		assert.True(t, f.hasCall("DELETE /v1/devices/pair/p1"))
 	})
 }
 

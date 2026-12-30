@@ -144,24 +144,56 @@ func runPairUnixE2ESubtests(t *testing.T, env *pairEnv, devA *peer, clA *client.
 		if err != nil {
 			t.Skip("sh unavailable")
 		}
-		for _, mode := range []string{"broken_pipe", "closed_fd"} {
-			t.Run(mode, func(t *testing.T) {
-				devM, tokM := env.startManaged(t, "devM-dead-out-"+mode)
+		t.Run("broken_pipe", func(t *testing.T) {
+			devM, tokM := env.startManaged(t, "devM-dead-out-broken_pipe")
+			jCLI := &pairCLIProc{done: make(chan int, 1)}
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			require.NoError(t, r.Close())
+			t.Cleanup(func() { _ = w.Close() })
+			jCLI.cmd = exec.Command(env.bin, "--addr", devM.addr, "auth", "pair", "--no-qr", "--yes")
+			jCLI.cmd.Stdout = w
+			jCLI.cmd.Env = append(os.Environ(), "ANY_DATA_DIR="+devM.dataDir, "ANY_CONTROL_TOKEN="+tokM)
+			jCLI.cmd.Stderr = &jCLI.stderr
+			jCLI.stdin, err = jCLI.cmd.StdinPipe()
+			require.NoError(t, err)
+			require.NoError(t, jCLI.cmd.Start())
+			go func() {
+				_ = jCLI.cmd.Wait()
+				jCLI.done <- jCLI.cmd.ProcessState.ExitCode()
+			}()
+			t.Cleanup(func() { _ = jCLI.cmd.Process.Kill() })
+
+			tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
+			hCLI := env.runCLI(t, devA, "", "devices", "pair", "--yes", "--no-qr")
+			_, _ = io.WriteString(hCLI.stdin, tok+"\n")
+			code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
+			_, _ = io.WriteString(jCLI.stdin, code+"\n")
+
+			assert.NotEqual(t, 0, jCLI.waitExit(t), jCLI.stderr.String())
+			assert.Equal(t, 0, hCLI.waitExit(t), hCLI.stderr.String())
+			assert.Contains(t, jCLI.stderr.String(), "ERROR: account key was claimed")
+			assert.NotContains(t, jCLI.stderr.String(), "written to stdout")
+
+			clM := client.New(devM.addr, 30*time.Second).WithControlToken(tokM)
+			st, err := clM.AuthStatus(t.Context())
+			require.NoError(t, err)
+			assert.True(t, st.Authorized || st.Login != nil)
+		})
+
+		for _, tc := range []struct {
+			name   string
+			script string
+		}{
+			{name: "closed_fd", script: `exec "$1" --addr "$2" auth pair --no-qr --yes >&-`},
+			{name: "dev_null", script: `exec "$1" --addr "$2" auth pair --no-qr --yes >/dev/null`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				devM, tokM := env.startManaged(t, "devM-dead-out-"+tc.name)
 				jCLI := &pairCLIProc{done: make(chan int, 1)}
-				if mode == "broken_pipe" {
-					r, w, err := os.Pipe()
-					require.NoError(t, err)
-					require.NoError(t, r.Close())
-					t.Cleanup(func() { _ = w.Close() })
-					jCLI.cmd = exec.Command(env.bin, "--addr", devM.addr, "auth", "pair", "--no-qr", "--yes")
-					jCLI.cmd.Stdout = w
-				} else {
-					jCLI.cmd = exec.Command(sh, "-c", `exec "$1" --addr "$2" auth pair --no-qr --yes >&-`, "sh", env.bin, devM.addr)
-				}
+				jCLI.cmd = exec.Command(sh, "-c", tc.script, "sh", env.bin, devM.addr)
 				jCLI.cmd.Env = append(os.Environ(), "ANY_DATA_DIR="+devM.dataDir, "ANY_CONTROL_TOKEN="+tokM)
 				jCLI.cmd.Stderr = &jCLI.stderr
-				jCLI.stdin, err = jCLI.cmd.StdinPipe()
-				require.NoError(t, err)
 				require.NoError(t, jCLI.cmd.Start())
 				go func() {
 					_ = jCLI.cmd.Wait()
@@ -169,21 +201,15 @@ func runPairUnixE2ESubtests(t *testing.T, env *pairEnv, devA *peer, clA *client.
 				}()
 				t.Cleanup(func() { _ = jCLI.cmd.Process.Kill() })
 
-				tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
-				hCLI := env.runCLI(t, devA, "", "devices", "pair", "--yes", "--no-qr")
-				_, _ = io.WriteString(hCLI.stdin, tok+"\n")
-				code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
-				_, _ = io.WriteString(jCLI.stdin, code+"\n")
-
-				assert.NotEqual(t, 0, jCLI.waitExit(t), jCLI.stderr.String())
-				assert.Equal(t, 0, hCLI.waitExit(t), hCLI.stderr.String())
-				assert.Contains(t, jCLI.stderr.String(), "ERROR: account key was claimed")
-				assert.NotContains(t, jCLI.stderr.String(), "written to stdout")
+				assert.Equal(t, 1, jCLI.waitExit(t), jCLI.stderr.String())
+				assert.Contains(t, jCLI.stderr.String(), os.DevNull)
+				assert.NotContains(t, jCLI.stderr.String(), "Pairing token:")
 
 				clM := client.New(devM.addr, 30*time.Second).WithControlToken(tokM)
 				st, err := clM.AuthStatus(t.Context())
 				require.NoError(t, err)
-				assert.True(t, st.Authorized || st.Login != nil)
+				assert.False(t, st.Authorized)
+				assert.Nil(t, st.Login)
 			})
 		}
 	})

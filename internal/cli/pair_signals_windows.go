@@ -14,4 +14,5 @@ func pairSignals() []os.Signal {
 
 func ignoreBrokenPipe() {}
 
-func wrapPairStdout(w io.Writer) io.Writer { return w }
+// isNullDeviceWriter is always false: os.SameFile cannot tell NUL from a pipe or a console.
+func isNullDeviceWriter(io.Writer) bool { return false }

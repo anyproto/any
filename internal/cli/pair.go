@@ -29,10 +29,18 @@ const (
 	pairCancelTimeout    = 3 * time.Second
 	pairStartCancelGrace = 150 * time.Millisecond
 	pairClaimMinTimeout  = 30 * time.Second
-	pairClaimCancelGrace = 5 * time.Second
 	maxPairDisplayID     = 128
 	pairSSEBufferDepth   = 16
+	maxPromptRetries     = 32
 )
+
+var pairClaimCancelGrace = 5 * time.Second
+
+// pairAuthOutcome carries post-claim authorization state for exit normalization.
+type pairAuthOutcome struct {
+	authorized bool
+	uncertain  bool
+}
 
 // authPairOpts holds CLI flags for `any auth pair`.
 type authPairOpts struct {
@@ -233,6 +241,7 @@ type authPairRunner struct {
 	offerConfirmed     bool
 	grantHandled       bool
 	authorizedOnServer bool
+	authorizeUncertain bool
 	claimedAccount     string
 	claimedKey         string
 	lastSnap           api.AuthPairSnapshot
@@ -249,7 +258,10 @@ func (r *authPairRunner) run() (err error) {
 				err = fmt.Errorf("%w; %v", err, writeErr)
 			}
 		}
-		err = normalizePairExitErr(r.parentCtx, r.ctx, r.authorizedOnServer, err)
+		err = normalizePairExitErr(r.parentCtx, r.ctx, pairAuthOutcome{
+			authorized: r.authorizedOnServer,
+			uncertain:  r.authorizeUncertain,
+		}, err)
 	}()
 
 	if err := r.preflightAndStart(); err != nil {
@@ -292,6 +304,9 @@ func (r *authPairRunner) preflightAndStart() error {
 		return err
 	}
 	r.managed = authStatus.Mode == config.ModeManaged
+	if r.managed && isNullDeviceWriter(r.stdout) {
+		return fmt.Errorf("managed pairing requires writable stdout for the claimed accountKey JSON (stdout points to %s)", os.DevNull)
+	}
 	if r.managed && (authStatus.Authorized || authStatus.Login != nil) && !r.opts.replace {
 		return errors.New("server already runs an account; pass --replace to switch")
 	}
@@ -377,6 +392,7 @@ func (r *authPairRunner) promptCode() (done bool, err error) {
 		isTerminal: isJoinerTerminal,
 		onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
 	}
+	invalid := 0
 	for {
 		out := p.readLine("Enter 6-digit verification code: ")
 		if out.fromSSE {
@@ -388,12 +404,22 @@ func (r *authPairRunner) promptCode() (done bool, err error) {
 		}
 		if err := pairing.ValidateCode(out.line); err != nil {
 			r.outErr.println("Code must be 6 digits.")
+			invalid++
+			if invalid >= maxPromptRetries {
+				r.cancelSession()
+				return true, errors.New("too many invalid verification code attempts")
+			}
 			continue
 		}
 		if err := r.cl.AuthPairSubmitCode(r.ctx, r.pairingID, out.line); err != nil {
 			var srvErr *client.ServerError
 			if errors.As(err, &srvErr) && srvErr.API.Code == "pair.bad_code" {
 				r.outErr.println("Code must be 6 digits.")
+				invalid++
+				if invalid >= maxPromptRetries {
+					r.cancelSession()
+					return true, errors.New("too many invalid verification code attempts")
+				}
 				continue
 			}
 			r.cancelSession()
@@ -418,6 +444,7 @@ func (r *authPairRunner) promptOffer(snap api.AuthPairSnapshot) (done bool, err 
 			isTerminal: isJoinerTerminal,
 			onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
 		}
+		blanks := 0
 		for {
 			out := p.readLine("Accept this account? [y/N]: ")
 			if out.fromSSE {
@@ -428,6 +455,11 @@ func (r *authPairRunner) promptOffer(snap api.AuthPairSnapshot) (done bool, err 
 				return true, fmt.Errorf("read confirmation: %w", out.err)
 			}
 			if out.line == "" {
+				blanks++
+				if blanks >= maxPromptRetries {
+					r.cancelSession()
+					return true, errors.New("too many blank responses at confirmation prompt")
+				}
 				continue
 			}
 			if !isYesAnswer(out.line) {
@@ -472,6 +504,8 @@ func (r *authPairRunner) handleGrant() (done bool, err error) {
 		var srvErr *client.ServerError
 		if errors.As(err, &srvErr) {
 			r.cancelSession()
+		} else {
+			r.authorizeUncertain = true
 		}
 		return true, err
 	}
@@ -528,7 +562,7 @@ func (r *authPairRunner) refreshStandaloneAfterCancel(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Millisecond):
+		case <-time.After(25 * time.Millisecond):
 		}
 	}
 }
@@ -555,9 +589,12 @@ func (r *authPairRunner) writeAuthOutput(snap api.AuthPairSnapshot) error {
 		return fmt.Errorf("write pairing output to stdout: %w", err)
 	}
 	if r.claimedKey != "" {
-		if r.authorizedOnServer {
+		switch {
+		case r.authorizedOnServer:
 			r.outErr.println("Paired and authorized on server; full account key JSON written to stdout — store it securely.")
-		} else {
+		case r.authorizeUncertain:
+			r.outErr.println("Full account key JSON written to stdout — store it securely; POST /v1/auth outcome is unknown, so check GET /v1/auth before retrying.")
+		default:
 			r.outErr.println("Full account key JSON written to stdout — store it securely before retrying POST /v1/auth.")
 		}
 	}
@@ -609,7 +646,7 @@ func (r *devicePairRunner) run() (err error) {
 		if r.sawKeySent && !r.completed {
 			warnKeySent(r.outErr)
 		}
-		err = normalizePairExitErr(r.parentCtx, r.ctx, false, err)
+		err = normalizePairExitErr(r.parentCtx, r.ctx, pairAuthOutcome{}, err)
 	}()
 
 	req := api.DevicePairStartRequest{Mode: "scan"}
@@ -720,6 +757,7 @@ func (r *devicePairRunner) promptApproval(snap api.DevicePairSnapshot) (done boo
 			isTerminal: isHolderTerminal,
 			onSnap:     r.noteSnap,
 		}
+		blanks := 0
 		for {
 			out := p.readLine("Approve this device? [y/N]: ")
 			if out.fromSSE {
@@ -730,6 +768,11 @@ func (r *devicePairRunner) promptApproval(snap api.DevicePairSnapshot) (done boo
 				return true, fmt.Errorf("read approval: %w", out.err)
 			}
 			if out.line == "" {
+				blanks++
+				if blanks >= maxPromptRetries {
+					r.cancelSession()
+					return true, errors.New("too many blank responses at confirmation prompt")
+				}
 				continue
 			}
 			if !isYesAnswer(out.line) {
@@ -844,7 +887,7 @@ func runAuthPair(cmd *cobra.Command, opts authPairOpts) error {
 		parentCtx: parentCtx,
 		ctx:       sigCtx,
 		opts:      opts,
-		stdout:    wrapPairStdout(cmd.OutOrStdout()),
+		stdout:    cmd.OutOrStdout(),
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
@@ -872,7 +915,7 @@ func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
 		parentCtx: parentCtx,
 		ctx:       sigCtx,
 		opts:      opts,
-		stdout:    wrapPairStdout(cmd.OutOrStdout()),
+		stdout:    cmd.OutOrStdout(),
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
@@ -929,15 +972,19 @@ func pairGraceContext(sigCtx context.Context, totalTimeout, cancelGrace time.Dur
 	}
 }
 
-func normalizePairExitErr(parentCtx, sigCtx context.Context, authorizedOnServer bool, err error) error {
+func normalizePairExitErr(parentCtx, sigCtx context.Context, outcome pairAuthOutcome, err error) error {
 	if err == nil {
 		return nil
 	}
 	if sigCtx.Err() != nil && parentCtx.Err() == nil {
-		if authorizedOnServer {
+		switch {
+		case outcome.authorized:
 			return errors.New("pairing authorized on server before signal")
+		case outcome.uncertain:
+			return errors.New("pairing interrupted by signal while POST /v1/auth was in flight — login outcome is unknown; check GET /v1/auth")
+		default:
+			return errors.New("pairing interrupted by signal")
 		}
-		return errors.New("pairing interrupted by signal")
 	}
 	if parentCtx.Err() != nil {
 		return parentCtx.Err()
@@ -1155,18 +1202,4 @@ func writeIndentedJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
-}
-
-func isNullDeviceWriter(w io.Writer) bool {
-	f, ok := w.(*os.File)
-	return ok && isNullDeviceFile(f)
-}
-
-func isNullDeviceFile(f *os.File) bool {
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	ni, err := os.Stat(os.DevNull)
-	return err == nil && os.SameFile(fi, ni)
 }

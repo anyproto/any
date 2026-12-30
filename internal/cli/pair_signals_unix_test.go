@@ -129,33 +129,87 @@ func TestPairCLI_DeadPipeHandling(t *testing.T) {
 		assert.NotContains(t, stderr.String(), "SEEDSEEDSEED")
 	})
 
-	t.Run("closed_stdout_fd_redirect_reports_undelivered_key", func(t *testing.T) {
+	t.Run("managed_null_and_closed_stdout_refused_before_claim", func(t *testing.T) {
 		sh, err := exec.LookPath("sh")
 		if err != nil {
 			t.Skip("sh unavailable")
 		}
-		f := newFakePairServer()
-		f.mode = "managed"
-		f.authFn = func(rw http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(rw).Encode(api.AuthResponse{AccountId: "Aacc"})
-			f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc"}
+		for _, tc := range []struct {
+			name   string
+			script string
+		}{
+			{name: "closed_fd", script: `exec "$1" -test.run=^TestPairCLIChildHelper$ >&-`},
+			{name: "dev_null", script: `exec "$1" -test.run=^TestPairCLIChildHelper$ >/dev/null`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFakePairServer()
+				f.mode = "managed"
+				f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+
+				var stderr pairCLISyncBuf
+				cmd := exec.Command(sh, "-c", tc.script, "sh", os.Args[0])
+				cmd.Env = append(os.Environ(),
+					"ANY_PAIR_CLI_TEST_ARGS="+strings.Join([]string{"--addr", startFakePairHTTP(t, f), "auth", "pair", "--no-qr"}, "\x1f"),
+					"ANY_DATA_DIR="+t.TempDir(),
+				)
+				cmd.Stderr = &stderr
+				require.NoError(t, cmd.Start())
+				_ = cmd.Wait()
+
+				assert.Equal(t, 1, cmd.ProcessState.ExitCode(), "stderr=%s", stderr.String())
+				assert.Contains(t, stderr.String(), os.DevNull)
+				assert.False(t, f.hasCall("POST /v1/auth/pair"), "must refuse before starting pairing session")
+				assert.False(t, f.hasCall("POST /v1/auth/pair/p1/claim"), "must refuse before claiming key")
+				assert.NotContains(t, stderr.String(), "SEEDSEEDSEED")
+			})
 		}
-		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+	})
 
-		var stderr pairCLISyncBuf
-		cmd := exec.Command(sh, "-c", `exec "$1" -test.run=^TestPairCLIChildHelper$ >&-`, "sh", os.Args[0])
-		cmd.Env = append(os.Environ(),
-			"ANY_PAIR_CLI_TEST_ARGS="+strings.Join([]string{"--addr", startFakePairHTTP(t, f), "auth", "pair", "--no-qr"}, "\x1f"),
-			"ANY_DATA_DIR="+t.TempDir(),
-		)
-		cmd.Stderr = &stderr
-		require.NoError(t, cmd.Start())
-		_ = cmd.Wait()
+	t.Run("write_auth_output_null_guard_defense_in_depth", func(t *testing.T) {
+		null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		require.NoError(t, err)
+		defer null.Close()
 
-		assert.NotEqual(t, 0, cmd.ProcessState.ExitCode(), "closed fd 1 (>&-) must not exit 0; stderr=%s", stderr.String())
-		assert.Contains(t, stderr.String(), "ERROR: account key was claimed")
-		assert.NotContains(t, stderr.String(), "written to stdout")
-		assert.NotContains(t, stderr.String(), "SEEDSEEDSEED")
+		var errBuf bytes.Buffer
+		r := &authPairRunner{
+			stdout:     null,
+			outErr:     &pairStderr{w: &errBuf},
+			claimedKey: "SEEDSEEDSEED",
+		}
+		err = r.writeAuthOutput(api.AuthPairSnapshot{State: "completed", AccountId: "Aacc"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), os.DevNull)
+		assert.Contains(t, errBuf.String(), "ERROR: account key was claimed")
+		assert.NotContains(t, errBuf.String(), "SEEDSEEDSEED")
+	})
+
+	t.Run("null_device_opened_read_write_allowed_for_non_claim", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			args []string
+			snap any
+		}{
+			"standalone_joiner": {[]string{"auth", "pair", "--no-qr"}, api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}},
+			"holder":            {[]string{"devices", "pair", "--display", "--no-qr"}, api.DevicePairSnapshot{State: "completed", PeerId: "12D3KooW", KeySent: true}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newFakePairServer()
+				f.snaps <- tc.snap
+				f.snaps <- api.SubscribeClosedSessionEnded
+				null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+				require.NoError(t, err)
+				defer null.Close()
+
+				var stderr pairCLISyncBuf
+				cmd := exec.Command(os.Args[0], "-test.run=^TestPairCLIChildHelper$")
+				cmd.Env = append(os.Environ(),
+					"ANY_DATA_DIR="+t.TempDir(),
+					"ANY_PAIR_CLI_TEST_ARGS="+strings.Join(append([]string{"--addr", startFakePairHTTP(t, f)}, tc.args...), "\x1f"),
+				)
+				cmd.Stdout, cmd.Stderr = null, &stderr
+				_ = cmd.Run()
+				assert.Equal(t, 0, cmd.ProcessState.ExitCode(), stderr.String())
+			})
+		}
 	})
 
 	t.Run("devices_pair_closed_stdout_ignores_sigpipe", func(t *testing.T) {

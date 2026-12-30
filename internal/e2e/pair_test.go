@@ -898,6 +898,10 @@ func TestE2E_Pair(t *testing.T) {
 			return err == nil && snap.State == "failed" && snap.Error != nil && snap.Error.Code == "pair.network_mismatch"
 		}, 10*time.Second, 25*time.Millisecond)
 		_ = clA.DevicePairCancel(ctx, hStart.PairingId)
+		require.Eventually(t, func() bool {
+			snap, err := clA.DevicePairGet(ctx, hStart.PairingId)
+			return err == nil && snap.State == "failed"
+		}, 10*time.Second, 25*time.Millisecond)
 
 		// Three wrong codes trigger 429 pair.cooldown with Retry-After on holder start.
 		for range 3 {
@@ -923,6 +927,10 @@ func TestE2E_Pair(t *testing.T) {
 			require.Eventually(t, func() bool {
 				snap, err := clA.DevicePairGet(ctx, h.PairingId)
 				return err == nil && snap.State == "failed" && snap.Error != nil && snap.Error.Code == "pair.wrong_code"
+			}, 10*time.Second, 25*time.Millisecond)
+			require.Eventually(t, func() bool {
+				snap, err := clPin.AuthPairGet(ctx, j.PairingId)
+				return err == nil && snap.State == "failed"
 			}, 10*time.Second, 25*time.Millisecond)
 		}
 
