@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -123,8 +124,64 @@ func TestPairCLI_DeadPipeHandling(t *testing.T) {
 		ws := cmd.ProcessState.Sys().(syscall.WaitStatus)
 		assert.NotEqual(t, 0, cmd.ProcessState.ExitCode())
 		assert.False(t, ws.Signaled(), "must not die from SIGPIPE")
+		assert.Contains(t, stderr.String(), "ERROR: account key was claimed")
 		assert.Contains(t, strings.ToLower(stderr.String()), "stdout")
 		assert.NotContains(t, stderr.String(), "SEEDSEEDSEED")
+	})
+
+	t.Run("closed_stdout_fd_redirect_reports_undelivered_key", func(t *testing.T) {
+		sh, err := exec.LookPath("sh")
+		if err != nil {
+			t.Skip("sh unavailable")
+		}
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.authFn = func(rw http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(rw).Encode(api.AuthResponse{AccountId: "Aacc"})
+			f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc"}
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+
+		var stderr pairCLISyncBuf
+		cmd := exec.Command(sh, "-c", `exec "$1" -test.run=^TestPairCLIChildHelper$ >&-`, "sh", os.Args[0])
+		cmd.Env = append(os.Environ(),
+			"ANY_PAIR_CLI_TEST_ARGS="+strings.Join([]string{"--addr", startFakePairHTTP(t, f), "auth", "pair", "--no-qr"}, "\x1f"),
+			"ANY_DATA_DIR="+t.TempDir(),
+		)
+		cmd.Stderr = &stderr
+		require.NoError(t, cmd.Start())
+		_ = cmd.Wait()
+
+		assert.NotEqual(t, 0, cmd.ProcessState.ExitCode(), "closed fd 1 (>&-) must not exit 0; stderr=%s", stderr.String())
+		assert.Contains(t, stderr.String(), "ERROR: account key was claimed")
+		assert.NotContains(t, stderr.String(), "written to stdout")
+		assert.NotContains(t, stderr.String(), "SEEDSEEDSEED")
+	})
+
+	t.Run("devices_pair_closed_stdout_ignores_sigpipe", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		require.NoError(t, err)
+		require.NoError(t, r.Close())
+		defer w.Close()
+
+		f := newFakePairServer()
+		f.snaps <- api.DevicePairSnapshot{State: "completed", PeerId: "12D3KooW", KeySent: true}
+		f.snaps <- api.SubscribeClosedSessionEnded
+
+		var stderr pairCLISyncBuf
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPairCLIChildHelper$")
+		cmd.Env = append(os.Environ(),
+			"ANY_PAIR_CLI_TEST_ARGS="+strings.Join([]string{"--addr", startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr"}, "\x1f"),
+			"ANY_DATA_DIR="+t.TempDir(),
+		)
+		cmd.Stdout = w
+		cmd.Stderr = &stderr
+		require.NoError(t, cmd.Start())
+		_ = cmd.Wait()
+
+		ws := cmd.ProcessState.Sys().(syscall.WaitStatus)
+		assert.NotEqual(t, 0, cmd.ProcessState.ExitCode())
+		assert.False(t, ws.Signaled(), "devices pair must ignore SIGPIPE on closed stdout")
 	})
 
 	t.Run("closed_stderr_still_cancels_on_sigint", func(t *testing.T) {
@@ -165,4 +222,169 @@ func TestPairCLI_NonPairingStdinExitsOnSignal(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
 	assert.NotEqual(t, 0, c.waitExit(t))
+}
+
+func TestPairCLI_SignalCancelsSession(t *testing.T) {
+	const joinDel, holdDel = "DELETE /v1/auth/pair/p1", "DELETE /v1/devices/pair/p1"
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run("joiner_waiting_"+sig.String(), func(t *testing.T) {
+			f := newFakePairServer()
+			c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
+			c.waitStderr(t, "Waiting for the other device")
+			require.NoError(t, c.cmd.Process.Signal(sig))
+			assert.Equal(t, 1, c.waitExit(t))
+			assert.True(t, f.hasCall(joinDel))
+		})
+		t.Run("holder_at_prompt_"+sig.String(), func(t *testing.T) {
+			f := newFakePairServer()
+			f.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: &api.PairPeerInfo{Name: "x"}}
+			c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair")
+			_, _ = io.WriteString(c.stdin, "TOK\n")
+			c.waitStderr(t, "Approve this device?")
+			require.NoError(t, c.cmd.Process.Signal(sig))
+			assert.Equal(t, 1, c.waitExit(t))
+			assert.True(t, f.hasCall(holdDel))
+		})
+		t.Run("holder_code_shown_"+sig.String(), func(t *testing.T) {
+			f := newFakePairServer()
+			f.snaps <- api.DevicePairSnapshot{State: "awaiting_approval", Peer: &api.PairPeerInfo{Name: "x"}}
+			c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--yes")
+			_, _ = io.WriteString(c.stdin, "TOK\n")
+			c.waitStderr(t, "Verification code:")
+			require.NoError(t, c.cmd.Process.Signal(sig))
+			assert.Equal(t, 1, c.waitExit(t))
+			assert.True(t, f.hasCall(holdDel))
+		})
+	}
+}
+
+func TestPairCLI_ManagedSignalGrace(t *testing.T) {
+	const joinDel = "DELETE /v1/auth/pair/p1"
+
+	t.Run("signal_during_in_flight_claim_finishes_authorize_without_delete", func(t *testing.T) {
+		inClaim := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.claimFn = func(w http.ResponseWriter, _ *http.Request) {
+			close(inClaim)
+			<-release
+			_ = json.NewEncoder(w).Encode(api.AuthPairClaimResponse{AccountId: "Aacc", AccountKey: "SEEDSEEDSEED"})
+		}
+		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(api.AuthResponse{AccountId: "Aacc"})
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr", "--yes")
+		select {
+		case <-inClaim:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /claim was never reached")
+		}
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		time.Sleep(40 * time.Millisecond)
+		close(release)
+		assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
+		assert.Contains(t, c.stdout.String(), "SEEDSEEDSEED")
+		assert.NotContains(t, c.stderr.String(), "SEEDSEEDSEED")
+		assert.Contains(t, c.stderr.String(), "authorized on server before signal")
+		assert.True(t, f.hasCall("POST /v1/auth"))
+		assert.False(t, f.hasCall(joinDel), "must not send DELETE once key was claimed and authorized")
+	})
+
+	t.Run("signal_during_authorize_finishes_within_grace_without_delete", func(t *testing.T) {
+		inAuth := make(chan struct{})
+		release := make(chan struct{})
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
+			close(inAuth)
+			<-release
+			_ = json.NewEncoder(w).Encode(api.AuthResponse{AccountId: "Aacc"})
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr", "--yes")
+		select {
+		case <-inAuth:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /v1/auth was never reached")
+		}
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		time.Sleep(40 * time.Millisecond)
+		close(release)
+		assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
+		assert.Contains(t, c.stdout.String(), "SEEDSEEDSEED")
+		assert.Contains(t, c.stderr.String(), "authorized on server before signal")
+		assert.False(t, f.hasCall(joinDel))
+	})
+}
+
+func TestPairCLI_HolderKeySentSignalWarnings(t *testing.T) {
+	t.Run("sigint_after_key_sent_warns", func(t *testing.T) {
+		f := newFakePairServer()
+		f.snaps <- api.DevicePairSnapshot{State: "granted", KeySent: true}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr")
+		c.waitStderr(t, "Account key sent")
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
+		assert.Contains(t, c.stderr.String(), "WARNING: account key was already sent")
+	})
+
+	t.Run("does_not_warn_when_key_not_sent", func(t *testing.T) {
+		f := newFakePairServer()
+		f.holderGetSnap = &api.DevicePairSnapshot{PairingId: "p1", State: "failed", KeySent: false}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr")
+		c.waitStderr(t, "Waiting for the joining device")
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		assert.Equal(t, 1, c.waitExit(t))
+		assert.NotContains(t, c.stderr.String(), "WARNING: account key was already sent")
+	})
+
+	t.Run("warns_via_post_cancel_get_when_grant_raced_sigint", func(t *testing.T) {
+		f := newFakePairServer()
+		f.holderGetSnap = &api.DevicePairSnapshot{PairingId: "p1", State: "failed", KeySent: true}
+		c := startPairCLIChild(t, startFakePairHTTP(t, f), "devices", "pair", "--display", "--no-qr")
+		c.waitStderr(t, "Waiting for the joining device")
+		require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+		assert.Equal(t, 1, c.waitExit(t))
+		assert.Contains(t, c.stderr.String(), "WARNING: account key was already sent")
+	})
+}
+
+func TestPairCLI_StartPostSignalGraceCancelsSession(t *testing.T) {
+	inStart := make(chan struct{})
+	release := make(chan struct{})
+	f := newFakePairServer()
+	f.startFn = func(w http.ResponseWriter, _ *http.Request) {
+		close(inStart)
+		<-release
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(api.PairStartResponse{
+			PairingId: "p1",
+			Mode:      "display",
+			Payload:   "ANYPAIR1" + strings.Repeat("A", 64),
+			ExpiresAt: time.Now().UTC().Add(2 * time.Minute),
+		})
+	}
+	c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
+	select {
+	case <-inStart:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "POST /v1/auth/pair was never reached")
+	}
+	require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+	time.Sleep(30 * time.Millisecond)
+	close(release)
+	assert.Equal(t, 1, c.waitExit(t), "stderr=%s", c.stderr.String())
+	assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"), "expected session cancel after in-flight start completed")
+}
+
+func TestPairCLI_FailedCancelWarnsOnStderr(t *testing.T) {
+	f := newFakePairServer()
+	f.deleteErr = http.StatusInternalServerError
+	c := startPairCLIChild(t, startFakePairHTTP(t, f), "auth", "pair", "--no-qr")
+	c.waitStderr(t, "Waiting for the other device")
+	require.NoError(t, c.cmd.Process.Signal(syscall.SIGINT))
+	assert.Equal(t, 1, c.waitExit(t))
+	assert.Contains(t, c.stderr.String(), "WARNING: failed to cancel pairing session")
 }

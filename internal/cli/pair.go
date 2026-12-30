@@ -34,6 +34,7 @@ const (
 	pairSSEBufferDepth   = 16
 )
 
+// authPairOpts holds CLI flags for `any auth pair`.
 type authPairOpts struct {
 	deviceName string
 	scan       bool
@@ -43,6 +44,7 @@ type authPairOpts struct {
 	invertQR   bool
 }
 
+// devicePairOpts holds CLI flags for `any devices pair`.
 type devicePairOpts struct {
 	display  bool
 	scan     bool
@@ -58,11 +60,14 @@ type authPairCLIOutput struct {
 	AccountKey string `json:"accountKey,omitempty"`
 }
 
+// lineResult carries one trimmed stdin line or read error from lineReader.
 type lineResult struct {
 	line string
 	err  error
 }
 
+// lineReader reads trimmed stdin lines asynchronously so interactive prompts
+// can be interrupted by signals or terminal SSE frames.
 type lineReader struct {
 	r         io.Reader
 	lines     chan lineResult
@@ -118,6 +123,8 @@ func (lr *lineReader) close() {
 	lr.stopOnce.Do(func() { close(lr.stop) })
 }
 
+// pairStderr tracks whether a no-newline status line is open on stderr so
+// subsequent prompts or warnings always begin on a fresh line.
 type pairStderr struct {
 	w           io.Writer
 	needNewline bool
@@ -153,6 +160,7 @@ func (p *pairStderr) finishLine() {
 	}
 }
 
+// pairSSEItem delivers one parsed pairing SSE snapshot or stream termination.
 type pairSSEItem[T any] struct {
 	snap         T
 	closedReason string
@@ -161,6 +169,8 @@ type pairSSEItem[T any] struct {
 	done         bool
 }
 
+// promptOutcome reports whether an interactive prompt ended with user input,
+// an error/signal, or a terminal SSE update from the server.
 type promptOutcome[T any] struct {
 	line    string
 	sseItem pairSSEItem[T]
@@ -168,6 +178,8 @@ type promptOutcome[T any] struct {
 	fromSSE bool
 }
 
+// pairStreamPrompt multiplexes interactive stdin prompts with live SSE updates
+// and cancellation signals.
 type pairStreamPrompt[T any] struct {
 	ctx        context.Context
 	outErr     *pairStderr
@@ -201,6 +213,7 @@ func (p *pairStreamPrompt[T]) readLine(prompt string) promptOutcome[T] {
 	}
 }
 
+// authPairRunner drives the interactive joiner CLI workflow (`any auth pair`).
 type authPairRunner struct {
 	parentCtx          context.Context
 	ctx                context.Context
@@ -239,6 +252,41 @@ func (r *authPairRunner) run() (err error) {
 		err = normalizePairExitErr(r.parentCtx, r.ctx, r.authorizedOnServer, err)
 	}()
 
+	if err := r.preflightAndStart(); err != nil {
+		return err
+	}
+
+	r.ch, r.stopStream = startPairStream[api.AuthPairSnapshot](r.ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
+		return r.streamCl.StreamAuthPairSubscribe(sctx, r.pairingID, fn)
+	})
+	defer r.stopStream()
+
+	for {
+		if r.ctx.Err() != nil {
+			if r.claimedKey == "" {
+				r.cancelSession()
+			}
+			return r.ctx.Err()
+		}
+		select {
+		case <-r.ctx.Done():
+			if r.claimedKey == "" {
+				r.cancelSession()
+			}
+			return r.ctx.Err()
+		case item := <-r.ch:
+			if item.done {
+				return r.finishItem(item)
+			}
+			done, err := r.handleSnapshot(item)
+			if done || err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (r *authPairRunner) preflightAndStart() error {
 	authStatus, err := r.cl.AuthStatus(r.ctx)
 	if err != nil {
 		return err
@@ -284,35 +332,7 @@ func (r *authPairRunner) run() (err error) {
 		}
 		r.outErr.printStatus("Waiting for the other device to scan...")
 	}
-
-	r.ch, r.stopStream = startPairStream[api.AuthPairSnapshot](r.ctx, func(sctx context.Context, fn func(client.SSEFrame) error) error {
-		return r.streamCl.StreamAuthPairSubscribe(sctx, r.pairingID, fn)
-	})
-	defer r.stopStream()
-
-	for {
-		if r.ctx.Err() != nil {
-			if r.claimedKey == "" {
-				r.cancelSession()
-			}
-			return r.ctx.Err()
-		}
-		select {
-		case <-r.ctx.Done():
-			if r.claimedKey == "" {
-				r.cancelSession()
-			}
-			return r.ctx.Err()
-		case item := <-r.ch:
-			if item.done {
-				return r.finishItem(item)
-			}
-			done, err := r.handleSnapshot(item)
-			if done || err != nil {
-				return err
-			}
-		}
-	}
+	return nil
 }
 
 func (r *authPairRunner) handleSnapshot(item pairSSEItem[api.AuthPairSnapshot]) (done bool, err error) {
@@ -398,17 +418,23 @@ func (r *authPairRunner) promptOffer(snap api.AuthPairSnapshot) (done bool, err 
 			isTerminal: isJoinerTerminal,
 			onSnap:     func(s api.AuthPairSnapshot) { r.lastSnap, r.haveSnap = s, true },
 		}
-		out := p.readLine("Accept this account? [y/N]: ")
-		if out.fromSSE {
-			return true, r.finishItem(out.sseItem)
-		}
-		if out.err != nil {
-			r.cancelSession()
-			return true, fmt.Errorf("read confirmation: %w", out.err)
-		}
-		if !isYesAnswer(out.line) {
-			r.cancelSession()
-			return true, errors.New("pairing rejected by user")
+		for {
+			out := p.readLine("Accept this account? [y/N]: ")
+			if out.fromSSE {
+				return true, r.finishItem(out.sseItem)
+			}
+			if out.err != nil {
+				r.cancelSession()
+				return true, fmt.Errorf("read confirmation: %w", out.err)
+			}
+			if out.line == "" {
+				continue
+			}
+			if !isYesAnswer(out.line) {
+				r.cancelSession()
+				return true, errors.New("pairing rejected by user")
+			}
+			break
 		}
 	}
 	if err := r.cl.AuthPairConfirm(r.ctx, r.pairingID); err != nil {
@@ -436,16 +462,15 @@ func (r *authPairRunner) handleGrant() (done bool, err error) {
 	}
 	r.claimedAccount = claimed.AccountId
 	r.claimedKey = claimed.AccountKey
-	if r.ctx.Err() != nil {
-		r.cancelSession()
-		return true, r.ctx.Err()
-	}
-	if _, err := r.streamCl.Authorize(r.ctx, api.AuthRequest{
+	authCtx, stopAuth := pairGraceContext(r.ctx, 0, pairClaimCancelGrace)
+	_, err = r.streamCl.Authorize(authCtx, api.AuthRequest{
 		AccountKey: claimed.AccountKey,
 		Replace:    r.opts.replace,
-	}); err != nil {
+	})
+	stopAuth()
+	if err != nil {
 		var srvErr *client.ServerError
-		if errors.As(err, &srvErr) || r.ctx.Err() != nil {
+		if errors.As(err, &srvErr) {
 			r.cancelSession()
 		}
 		return true, err
@@ -480,17 +505,52 @@ func (r *authPairRunner) cancelSession() {
 	cctx, cancel := context.WithTimeout(context.Background(), pairCancelTimeout)
 	defer cancel()
 	warnCancelFailure(r.outErr, r.cl.AuthPairCancel(cctx, r.pairingID))
+	if !r.managed && !r.authorizedOnServer {
+		r.refreshStandaloneAfterCancel(cctx)
+	}
+}
+
+func (r *authPairRunner) refreshStandaloneAfterCancel(ctx context.Context) {
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for {
+		snap, err := r.cl.AuthPairGet(ctx, r.pairingID)
+		if err != nil || snap == nil {
+			return
+		}
+		r.lastSnap, r.haveSnap = *snap, true
+		if snap.State == "completed" {
+			r.authorizedOnServer = true
+			return
+		}
+		if snap.State != "granted" || !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func (r *authPairRunner) writeAuthOutput(snap api.AuthPairSnapshot) error {
 	r.outputPrinted = true
-	err := writeIndentedJSON(r.stdout, authPairCLIOutput{
-		AuthPairSnapshot: sanitizeAuthPairSnapshot(snap),
-		AccountKey:       r.claimedKey,
-	})
+	var err error
+	if r.claimedKey != "" && isNullDeviceWriter(r.stdout) {
+		err = fmt.Errorf("stdout points to %s", os.DevNull)
+	} else {
+		err = writeIndentedJSON(r.stdout, authPairCLIOutput{
+			AuthPairSnapshot: sanitizeAuthPairSnapshot(snap),
+			AccountKey:       r.claimedKey,
+		})
+	}
 	if err != nil {
 		if r.claimedKey != "" {
-			r.outErr.println("ERROR: account key was claimed from the server, but writing it to stdout failed; the one-shot claim cannot be repeated — pair again to obtain a new grant.")
+			if r.authorizedOnServer {
+				r.outErr.println("ERROR: account key was claimed and authorized on the managed server, but writing it to stdout failed; the one-shot claim cannot be repeated — check GET /v1/auth (or pair with --replace to obtain a new grant).")
+			} else {
+				r.outErr.println("ERROR: account key was claimed from the server, but writing it to stdout failed; the one-shot claim cannot be repeated — check GET /v1/auth in case the server finished authorizing, or pair again to obtain a new grant.")
+			}
 		}
 		return fmt.Errorf("write pairing output to stdout: %w", err)
 	}
@@ -522,6 +582,7 @@ func (r *authPairRunner) emitClaimedKeyIfUnprinted() error {
 	return r.writeAuthOutput(snap)
 }
 
+// devicePairRunner drives the interactive holder CLI workflow (`any devices pair`).
 type devicePairRunner struct {
 	parentCtx    context.Context
 	ctx          context.Context
@@ -659,17 +720,23 @@ func (r *devicePairRunner) promptApproval(snap api.DevicePairSnapshot) (done boo
 			isTerminal: isHolderTerminal,
 			onSnap:     r.noteSnap,
 		}
-		out := p.readLine("Approve this device? [y/N]: ")
-		if out.fromSSE {
-			return true, r.finishItem(out.sseItem)
-		}
-		if out.err != nil {
-			r.cancelSession()
-			return true, fmt.Errorf("read approval: %w", out.err)
-		}
-		if !isYesAnswer(out.line) {
-			r.cancelSession()
-			return true, errors.New("pairing rejected by user")
+		for {
+			out := p.readLine("Approve this device? [y/N]: ")
+			if out.fromSSE {
+				return true, r.finishItem(out.sseItem)
+			}
+			if out.err != nil {
+				r.cancelSession()
+				return true, fmt.Errorf("read approval: %w", out.err)
+			}
+			if out.line == "" {
+				continue
+			}
+			if !isYesAnswer(out.line) {
+				r.cancelSession()
+				return true, errors.New("pairing rejected by user")
+			}
+			break
 		}
 	}
 	confirmResp, err := r.cl.DevicePairConfirm(r.ctx, r.pairingID)
@@ -777,7 +844,7 @@ func runAuthPair(cmd *cobra.Command, opts authPairOpts) error {
 		parentCtx: parentCtx,
 		ctx:       sigCtx,
 		opts:      opts,
-		stdout:    cmd.OutOrStdout(),
+		stdout:    wrapPairStdout(cmd.OutOrStdout()),
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
@@ -805,7 +872,7 @@ func runDevicePair(cmd *cobra.Command, opts devicePairOpts) error {
 		parentCtx: parentCtx,
 		ctx:       sigCtx,
 		opts:      opts,
-		stdout:    cmd.OutOrStdout(),
+		stdout:    wrapPairStdout(cmd.OutOrStdout()),
 		outErr:    outErr,
 		lr:        lr,
 		cl:        newClient(flags.Timeout),
@@ -1088,4 +1155,18 @@ func writeIndentedJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+func isNullDeviceWriter(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && isNullDeviceFile(f)
+}
+
+func isNullDeviceFile(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	ni, err := os.Stat(os.DevNull)
+	return err == nil && os.SameFile(fi, ni)
 }

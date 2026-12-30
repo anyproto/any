@@ -62,15 +62,52 @@ webUI:
 func (e *pairEnv) startStandalone(t *testing.T, name string) *peer {
 	t.Helper()
 	dataDir := t.TempDir()
-	addr := freeLoopbackAddr(t)
+	captureDir := t.TempDir()
 	cfgPath := filepath.Join(dataDir, "config.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(e.configYAML(config.ModeStandalone)), 0o600))
-	t.Logf("peer %s: addr=%s data=%s (standalone)", name, addr, dataDir)
-	srv := execServer(t, e.bin, cfgPath, dataDir, addr)
+
+	stdoutPath := filepath.Join(captureDir, "stdout.log")
+	stderrPath := filepath.Join(captureDir, "stderr.log")
+	stdoutFile, err := os.Create(stdoutPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stdoutFile.Close() })
+	stderrFile, err := os.Create(stderrPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stderrFile.Close() })
+
+	cmd := exec.Command(e.bin, "run", "--config", cfgPath, "--data-dir", dataDir, "--addr", "127.0.0.1:0")
+	cmd.Env = append(os.Environ(), "ANY_DATA_DIR="+dataDir)
+	cmd.Stdout = stdoutFile
+	cmd.Stderr = stderrFile
+	require.NoError(t, cmd.Start())
+
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		default:
+			stopPairServerProcess(cmd)
+			select {
+			case <-done:
+			case <-time.After(15 * time.Second):
+				_ = cmd.Process.Kill()
+				<-done
+			}
+		}
+		if t.Failed() || os.Getenv("ANY_E2E_DUMP") != "" {
+			t.Logf("standalone peer %s output:\n%s", name, dumpCaptures(stdoutPath, stderrPath))
+		}
+	})
+
+	addr := readListeningAddr(t, stdoutPath, stderrPath, done)
 	waitForReady(t, addr, 30*time.Second)
-	p := &peer{name: name, addr: addr, dataDir: dataDir, base: "http://" + addr, srv: srv}
-	t.Cleanup(func() { p.stop(t) })
-	return p
+	t.Logf("peer %s: addr=%s data=%s (standalone)", name, addr, dataDir)
+	return &peer{name: name, addr: addr, dataDir: dataDir, base: "http://" + addr}
 }
 
 func (e *pairEnv) startManaged(t *testing.T, name string) (p *peer, controlTok string) {
@@ -116,6 +153,28 @@ func (e *pairEnv) startManaged(t *testing.T, name string) (p *peer, controlTok s
 	})
 
 	return &peer{name: name, addr: addr, dataDir: dataDir, base: "http://" + addr}, tok
+}
+
+func readListeningAddr(t *testing.T, stdoutPath, stderrPath string, done <-chan struct{}) string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, _ := os.ReadFile(stdoutPath)
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if rest, ok := strings.CutPrefix(line, "LISTENING "); ok {
+				if addr := strings.TrimSpace(rest); addr != "" && !strings.HasSuffix(addr, ":0") {
+					return addr
+				}
+			}
+		}
+		select {
+		case <-done:
+			t.Fatalf("server exited before announcing:\n%s", dumpCaptures(stdoutPath, stderrPath))
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	t.Fatalf("no LISTENING line on stdout within 30s\n%s", dumpCaptures(stdoutPath, stderrPath))
+	return ""
 }
 
 type pairExchangeOpts struct {
@@ -587,19 +646,22 @@ func TestE2E_Pair(t *testing.T) {
 		waitForDeviceName(t, devC.base, selfC, "Chained Box", 2*time.Minute)
 	})
 
-	// 4. End-to-end CLI flow (`any auth pair` + `any devices pair`) against real servers.
+	// 4. End-to-end CLI flow (`any auth pair` + `any devices pair`) against real servers,
+	//    including typed-ahead blank lines after token and verification code.
 	t.Run("cli_both_sides", func(t *testing.T) {
 		devB := env.startStandalone(t, "devB-cli")
 		jCLI := env.runCLI(t, devB, "", "auth", "pair", "--device-name", "CLI Box")
 		tok := jCLI.waitStderrMatch(t, `Pairing token: (\S+)`)
 
 		hCLI := env.runCLI(t, devA, "", "devices", "pair")
-		_, _ = io.WriteString(hCLI.stdin, " "+strings.ToLower(tok)+" \r\ny\n")
+		_, _ = io.WriteString(hCLI.stdin, " "+strings.ToLower(tok)+" \r\n\ny\n")
 		code := hCLI.waitStderrMatch(t, `Verification code: (\d{6})`)
-		_, _ = io.WriteString(jCLI.stdin, code+"\ny\n")
+		_, _ = io.WriteString(jCLI.stdin, code+"\n\ny\n")
 
 		require.Equal(t, 0, jCLI.waitExit(t), jCLI.stderr.String())
 		require.Equal(t, 0, hCLI.waitExit(t), hCLI.stderr.String())
+		assert.GreaterOrEqual(t, strings.Count(hCLI.stderr.String(), "Approve this device? [y/N]: "), 2)
+		assert.GreaterOrEqual(t, strings.Count(jCLI.stderr.String(), "Accept this account? [y/N]: "), 2)
 
 		var jOut api.AuthPairSnapshot
 		require.NoError(t, json.Unmarshal([]byte(jCLI.stdout.String()), &jOut))
@@ -614,6 +676,8 @@ func TestE2E_Pair(t *testing.T) {
 		assert.Empty(t, hOut.Code)
 		assert.Empty(t, hOut.Payload)
 	})
+
+	runPairUnixE2ESubtests(t, env, devA, clA, created.AccountId)
 
 	// 5. Managed CLI post-claim POST /v1/auth failure still prints accountKey on stdout,
 	//    and holder warns that the account key was already sent.

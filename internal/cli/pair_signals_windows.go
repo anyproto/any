@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"syscall"
 )
@@ -12,3 +13,5 @@ func pairSignals() []os.Signal {
 }
 
 func ignoreBrokenPipe() {}
+
+func wrapPairStdout(w io.Writer) io.Writer { return w }
