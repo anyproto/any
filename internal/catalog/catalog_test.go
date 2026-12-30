@@ -194,6 +194,7 @@ usecases:
                 xFormat: { type: relation, relation: { targetTypes: [ contact ] }, config: { multiple: true } } }
   - id: crm
     name: CRM
+    guide: Deals move through a pipeline.
     requires: [ company ]
     bundles:
       - id: system:crm/v1
@@ -300,6 +301,18 @@ func TestCatalog_Problems(t *testing.T) {
 				return strings.Replace(s, "    name: Contact\n", "    name: Contact\n    colour: red\n", 1)
 			},
 			code: CodeUnknownField, path: "usecases[0].colour",
+		},
+		{
+			name:   "miniapp usecase without a guide",
+			mutate: func(s string) string { return strings.Replace(s, "    guide: Deals move through a pipeline.\n", "", 1) },
+			code:   CodeMissing, path: "usecases[2].guide",
+		},
+		{
+			name: "miniapp usecase with a blank guide",
+			mutate: func(s string) string {
+				return strings.Replace(s, "guide: Deals move through a pipeline.", `guide: "  \n"`, 1)
+			},
+			code: CodeMissing, path: "usecases[2].guide",
 		},
 		{
 			name: "guide over the cap",

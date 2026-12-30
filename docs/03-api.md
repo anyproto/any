@@ -2546,7 +2546,7 @@ collection?: {xKey, properties?}, miniapp?, parts?}]}` — `type` and
 …/types/:typeId/properties` / `…/parts` draft shapes. `guide` is
 markdown for an agent — what the app is for, its flows and what its data
 means — of at most 4000 characters (`docs/28-well-known-bundles.md`
-§ Guides). Usecase ids are slugs and need
+§ Guides); every usecase with a `miniapp` bundle has one. Usecase ids are slugs and need
 no encoding in the path.
 
 **Setup** resolves the usecase's transitive dependency closure

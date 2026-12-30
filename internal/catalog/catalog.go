@@ -410,6 +410,9 @@ func (c *Catalog) validate(opts Options) Problems {
 		if u.Name == "" {
 			add(up+".name", CodeMissing, "name required")
 		}
+		if strings.TrimSpace(u.Guide) == "" && slices.ContainsFunc(u.Bundles, func(b api.CatalogBundle) bool { return b.Miniapp != nil }) {
+			add(up+".guide", CodeMissing, "a usecase with a miniapp bundle needs a guide")
+		}
 		if n := utf8.RuneCountInString(u.Guide); n > maxGuideChars {
 			add(up+".guide", CodeBadField, fmt.Sprintf("guide is %d characters, the limit is %d", n, maxGuideChars))
 		}

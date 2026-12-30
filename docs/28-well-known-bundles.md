@@ -116,8 +116,9 @@ collection — so cross-bundle references need no id resolution.
 ## Guides
 
 A usecase's `guide` is markdown that teaches an agent the app: enough to
-help a person use it and to work with its data. It is at most 4000
-characters, because `GET /v1/catalog` carries every guide.
+help a person use it and to work with its data. A usecase with a
+`miniapp` bundle must have one; any other may omit it. It is at most
+4000 characters, because `GET /v1/catalog` carries every guide.
 
 What a guide says:
 
@@ -135,7 +136,11 @@ How it is written:
   client's layout, gestures or shortcuts;
 - without repeating the property list the bundles declare. It explains
   what the properties MEAN in use: what makes a task done, what a
-  journal entry is keyed by.
+  journal entry is keyed by;
+- as facts of the app and its data. A guide does not set policy for an
+  agent's conduct: each agent has its own rules for when to act. Advice
+  that follows from the data model belongs in it, such as one object per
+  contact with several roles.
 
 A change to what an app's data means changes its guide in the same
 commit.
@@ -883,7 +888,7 @@ Problem codes of the structural layer (`internal/catalog`):
 | `catalog.unknown_field` | a key no catalog struct declares (strict decoding) |
 | `catalog.bad_id` | a usecase id that is not a slug, a bundle id off `system:<name>/v<n>`, a type, collection or property xKey or a part key off its grammar |
 | `catalog.duplicate` | a usecase id, bundle id, xKey (types and collections share one namespace, except between a bundle and one it supersedes; also when it equals a built-in id), property xKey, part key, dataset key or `requires` entry declared twice |
-| `catalog.missing` | a required piece absent — an empty catalog, usecase name or bundles, bundle name, a declaration (`type` / `collection` / `miniapp` / `parts`), `rootType` on a bundle that declares nothing (every object has a type; `page` for a plain document), property xKey or kind, a dataset key, a relation's `targetTypes` |
+| `catalog.missing` | a required piece absent — an empty catalog, usecase name or bundles, the `guide` of a usecase with a `miniapp` bundle, bundle name, a declaration (`type` / `collection` / `miniapp` / `parts`), `rootType` on a bundle that declares nothing (every object has a type; `page` for a plain document), property xKey or kind, a dataset key, a relation's `targetTypes` |
 | `catalog.bad_field` | a field that contradicts the rest — `type` next to `collection` ("a root defines a type or a collection, not both"), `parts` next to `collection` ("a collection declares no parts"), `hidden` without `type`, `collection` or `parts`, `rootType` next to a declaration or naming an id that is not a registered type, `meta` beyond `index`, `relation.filter`, a wrong module, a `chat` dataset under another key, fields on a module dataset, `deleteBy: author` or a `mutableBy: author` field without a creator stamp, a `search` mapping naming a field the dataset does not declare, a mapping key that is not a string, a node of the wrong shape, and the bounds (name ≤1024 B, guide ≤4000 characters, ≤32 parts, ≤64 properties per declaration); a `type` that declares neither a `layout` nor a part ("a definition that only adds properties is a collection" — a superseded bundle is exempt); a `supersedes` entry naming a bundle that supersedes another (one step only); a collection `meta` key that is not single-level, or a value that is not a string, boolean or number |
 | `catalog.unknown_usecase` | a `requires` entry naming no usecase |
 | `catalog.cycle` | a self-require, a bundle superseding itself, or a cycle in `requires` — reported as its path (`a → b → a`) |
