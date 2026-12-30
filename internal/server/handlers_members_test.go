@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anyproto/any/internal/api"
 )
 
@@ -160,6 +163,13 @@ func TestServer_MembersInvites_Owner(t *testing.T) {
 		"/v1/spaces/"+sp.Id+"/invites/"+recordId, "")
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke invite: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A repeated revoke and one of an unknown id → 404 invite.not_found.
+	for _, id := range []string{recordId, "no-such-record"} {
+		rec = doJSON(t, e, http.MethodDelete, "/v1/spaces/"+sp.Id+"/invites/"+id, "")
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+		assert.Equal(t, "invite.not_found", errEnvCode(t, rec.Body.Bytes()))
 	}
 
 	// GET /invites → empty again.

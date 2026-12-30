@@ -13932,6 +13932,16 @@ const docTemplate = `{
                         },
                         "description": "Bad Request"
                     },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "invite.not_found — the space's ACL holds no such invite: unknown or revoked already"
+                    },
                     "409": {
                         "content": {
                             "application/json": {

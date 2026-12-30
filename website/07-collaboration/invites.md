@@ -15,7 +15,7 @@ An invite is a shareable token. The owner mints it, passes the string out of ban
 | GET | `/v1/spaces/:spaceId/invites` | list active invite records |
 | GET | `/v1/spaces/:spaceId/invites/:recordId` | one record; `404 invite.not_found` |
 | DELETE | `/v1/spaces/:spaceId/invites` | revoke all invites |
-| DELETE | `/v1/spaces/:spaceId/invites/:recordId` | revoke one invite |
+| DELETE | `/v1/spaces/:spaceId/invites/:recordId` | revoke one invite; `404 invite.not_found` |
 | POST | `/v1/spaces/join` | join with a token (invite or guest, auto-detected) |
 | POST | `/v1/spaces/:spaceId/guest-key` | mint the public read-only guest key → `201` (owner only, idempotent) |
 | DELETE | `/v1/spaces/:spaceId/guest-key` | revoke the guest key and rotate the read key; `404 guest_key.not_found` when none is active |

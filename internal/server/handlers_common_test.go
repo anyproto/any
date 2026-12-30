@@ -154,6 +154,18 @@ func TestAclOpError_RecordNotFound(t *testing.T) {
 	}
 }
 
+// A revoke of an unknown or already revoked invite is the 404 the read of
+// the record answers, not a server fault.
+func TestAclOpError_InviteNotFound(t *testing.T) {
+	code, env := mapError(t, func(c echo.Context) error {
+		return aclOpError(c, fmt.Errorf("acl: revoke: %w", space.ErrInviteNotFound),
+			map[string]any{"spaceId": "s", "recordId": "r"})
+	})
+	require.Equal(t, http.StatusNotFound, code)
+	assert.Equal(t, "invite.not_found", env.Error.Code)
+	assert.Equal(t, "r", env.Error.Details["recordId"])
+}
+
 // any-sync's ACL refuses a write by a member removed from the space:
 // space.read_only on a content route, acl.forbidden on an ACL route.
 func TestOpError_InsufficientPermissions(t *testing.T) {
