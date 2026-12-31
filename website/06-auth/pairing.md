@@ -31,7 +31,7 @@ any devices pair --display
 any auth pair --scan --device-name "SSH Box"
 ```
 
-Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr`), sanitized metadata (`[self-reported]` on holder approval), and warnings go to stderr; signals cancel an active server session before exiting. Stdout prints the sanitized final snapshot JSON, including the claimed `accountKey` on managed servers. Keep the pairing screen open in the foreground while pairing is active; see [CLI reference](../reference/cli.html) for flags, signal grace, and stdout rules.
+Tokens are read from stdin and never accepted as positional arguments (treat the `ANYPAIR1` token as a short-lived secret). Prompts, QR art (`--invert-qr`), sanitized metadata (`[self-reported]` on holder approval), and warnings go to stderr; signals cancel an active server session before exiting. Stdout prints the sanitized final snapshot JSON, including the claimed `accountKey` on managed servers. Keep the pairing screen open in the foreground while pairing is active; see [CLI reference](../reference/cli.html#meta-and-auth) for flags, signal grace, and stdout rules.
 
 ## HTTP and SSE flow
 

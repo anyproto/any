@@ -86,10 +86,11 @@ whose relay URL matches one of the scanner's configured
   preserving `deviceKey` (same `peerId`). An interrupted upgrade in the same
   running process is repaired by repeating `POST /v1/auth` (or on a clean
   stop once disk space returns; if a clean stop runs while the disk is still
-  full or `wallet.key` is unwritable, the server logs a warning and cannot
-  restore it). After a process crash or unrecovered stop mid-write, delete
-  the truncated `wallet.key` and restore with the recovery phrase (which
-  mints a fresh device key).
+  full or `wallet.key` is unreadable, unwritable, or replaced by a
+  non-restorable target, the server logs a warning and cannot restore it).
+  After a process crash or unrecovered stop mid-write, delete the truncated
+  `wallet.key` and restore with the recovery phrase (which mints a fresh
+  device key).
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -159,24 +160,22 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   10 min total session lifetime), so `expiresAt` moves forward on state
   transitions; once granted, the 2 min boot-confirmation deadline runs from
   the grant (a managed `/claim` never extends it). In scan mode,
-  `POST …/pair` answers `201` once the local session starts; if the displayer
-  does not admit the scan in time (5 s wait), the session ends in `failed`
-  (`pair.peer_disconnected`). Mobile and desktop UIs should keep the pairing
-  screen in the foreground and tell users not to close or background the app
-  while pairing is active.
-- **Slot release & `pair.grant_unconfirmed`:** `keySent` turns `true` after
-  sealing and right before the holder writes the grant onto the tunnel (so a
-  refused key read leaves `keySent: false`; once written, the grant cannot be
-  undone). The joiner frees its active slot as soon
-  as `completed` is recorded (`POST /v1/auth` waits briefly for wire `done`
-  delivery, so on high-RTT or unreachable relays the holder's slot remains
-  `granted` — answering `409 pair.busy` — until `done` arrives, the holder
-  cancels, or the post-grant timer expires). If the tunnel drops or times out
-  before confirmation, the joiner may still be `completed` while the holder
-  ends in `failed` (`pair.grant_unconfirmed`, `keySent: true`) and must warn
-  the user. Clean local cancel, logout, or shutdown delivers a wire cancel
-  (`pair.rejected`) to the remote peer while the local SSE stream closes with
-  `closed{reason}`.
+  `POST …/pair` dials the displayer and waits up to 5 s for admission before
+  answering `201`; if the displayer is unreachable, busy, or does not admit
+  the scan in time, `POST …/pair` fails directly (`503 pair.peer_disconnected`,
+  `503 pair.relay_unreachable`, or `409 pair.busy`) and no session is created.
+  Mobile and desktop UIs should keep the pairing screen in the foreground and
+  tell users not to close or background the app while pairing is active.
+- **Slot release & `pair.grant_unconfirmed`:** the joiner frees its active
+  slot as soon as `completed` is recorded (`POST /v1/auth` waits briefly for
+  wire `done` delivery, so on high-RTT or unreachable relays the holder's
+  slot remains `granted` — answering `409 pair.busy` — until `done` arrives,
+  the holder cancels, or the post-grant timer expires). If the tunnel drops
+  or times out after `keySent: true` before confirmation, the joiner may
+  still be `completed` while the holder ends in `failed`
+  (`pair.grant_unconfirmed`, `keySent: true`) and must warn the user. Clean
+  local cancel, logout, or shutdown delivers a wire cancel (`pair.rejected`)
+  to the remote peer while the local SSE stream closes with `closed{reason}`.
 - **Redaction:** `GET` includes `payload` (display mode) and `code` (holder
   in `awaiting_code`) while active and clears them once terminal (`code` also
   clears on `awaiting_accept`). SSE `snapshot` frames always omit `payload`

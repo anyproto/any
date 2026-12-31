@@ -108,8 +108,9 @@ token from stdin (never a positional argument); prompts, QR art
 (`--invert-qr` / `--invert-qr=false` overriding `COLORFGBG`), sanitized
 metadata, and `keySent` warnings go to stderr. Non-6-digit codes re-prompt;
 at `[y/N]` prompts blank lines re-prompt while `n`, any other non-`y`/`yes`
-answer, or `EOF` declines and cancels the session (consecutive invalid or
-blank lines are capped at 32 attempts before cancelling). `--timeout` bounds
+answer, or `EOF` declines and cancels the session (input typed ahead before a
+prompt answers the upcoming prompt; consecutive invalid or blank lines are
+capped at 32 attempts before cancelling). `--timeout` bounds
 the short RPCs (`GET /v1/auth`, start, code, confirm), while SSE subscribe and
 post-claim `POST /v1/auth` are unbounded and `/claim` uses at least 30 s.
 On completion stdout prints the sanitized snapshot JSON; on a managed server
