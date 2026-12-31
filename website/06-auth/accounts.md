@@ -41,7 +41,7 @@ Creating an account and logging in to one are different paths.
 
 **Create** (`any init`, `POST /v1/auth {}`) works with no network. The account is open at once: create spaces, set them up, and everything syncs when the network returns.
 
-**Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
+**Log in** (`any init --mnemonic`, `POST /v1/auth {"mnemonic": …}` or `{"accountKey": …}` on a device that holds nothing of the account) means the account exists elsewhere, so the server keeps it closed until its list of spaces has synced once — from a sync node, or from another device of the account reached directly. Until then:
 
 - `GET /v1/auth` reads `authorized: false` and carries a `login` object naming the account and what it can sync from; `GET /v1/health` carries it too.
 - every other route answers `503 auth.login_pending`, except the [revert of a pending deletion](#deleting-the-account-from-the-network) and `POST /v1/account/access-code`.
@@ -62,11 +62,11 @@ rev=$(curl -s http://127.0.0.1:2046/v1/auth | jq -r .revision)
 curl -s "http://127.0.0.1:2046/v1/auth?wait=$rev"   # answers once the auth state changes
 ```
 
-A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase on a device that already holds the account opens at once, like `accountId`.
+A client shows this as "waiting for sync" while `login` is reported, rather than opening before the space list has had its first sync (redeeming an access code on an account with nothing on the network opens once that new empty space list pushes). A phrase or `accountKey` on a device that already holds the account opens at once, like `accountId`.
 
 ## Who owns the server: `--mode`
 
-`any run --mode standalone` (the default) is **the user's** server: keys live in `wallet.key`, the account resolves from the data dir, and logout or HTTP shutdown are refused — stop it with `any stop` or Ctrl-C. `any run --mode managed` is **a host's** server (the desktop shell, a mobile app): it never resolves an account from disk, the host supplies the recovery phrase over `POST /v1/auth` on every launch and the account key never touches disk, and sign-out, account switching and `POST /v1/shutdown` are accepted behind a **control token** only the host holds. A CLI-spawned managed server prints the token as the second stdout line (`CONTROL_TOKEN <hex>`, after `LISTENING <addr>`); an in-process host passes its own. The token travels as the `X-Any-Control-Token` header; without it those calls answer `403 control.forbidden`.
+`any run --mode standalone` (the default) is **the user's** server: keys live in `wallet.key`, the account resolves from the data dir, and logout or HTTP shutdown are refused — stop it with `any stop` or Ctrl-C. `any run --mode managed` is **a host's** server (the desktop shell, a mobile app): it never resolves an account from disk, the host supplies the recovery phrase or 32-byte `accountKey` over `POST /v1/auth` on every launch and the account key never touches disk, and sign-out, account switching and `POST /v1/shutdown` are accepted behind a **control token** only the host holds. A CLI-spawned managed server prints the token as the second stdout line (`CONTROL_TOKEN <hex>`, after `LISTENING <addr>`); an in-process host passes its own. The token travels as the `X-Any-Control-Token` header; without it those calls answer `403 control.forbidden`.
 
 The mode is fixed at launch and cannot be changed over HTTP. Clients never branch on it directly: `GET /v1/auth` reports what the server accepts as `capabilities` bits.
 
@@ -74,7 +74,7 @@ A managed login carries the account key only. The device key — what the peerId
 
 ## Authorizing over HTTP: `/v1/auth`
 
-`any run` does not create wallets. When no account resolves from the data dir — a fresh root, several accounts and no `--account` / `ANY_ACCOUNT` selector, or any managed server — the server starts **unauthorized**. Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and `/v1/local-discovery` returns `401 auth.required`.
+`any run` does not create wallets. When no account resolves from the data dir — a fresh root, several accounts and no `--account` / `ANY_ACCOUNT` selector, or any managed server — the server starts **unauthorized**. Every `/v1` route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens` and `/v1/local-discovery` returns `401 auth.required`.
 
 ```bash
 curl -s http://127.0.0.1:2046/v1/auth
@@ -83,13 +83,13 @@ curl -s http://127.0.0.1:2046/v1/auth
 ```json
 { "revision": "…", "authorized": false,
   "mode": "standalone",
-  "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false },
+  "capabilities": { "deauthorize": false, "switchAccount": false, "shutdown": false, "pair": true },
   "accounts": [ { "id": "A8tR…", "default": true }, { "id": "A8g1…" } ] }
 ```
 
-A managed server reports every capability `true` and an empty `accounts` list — it holds no keys, so the client owns the account list.
+A managed server reports `deauthorize`, `switchAccount` and `shutdown` `true` (`pair` reflects whether pairing-compatible relays are enabled — see [Device pairing](pairing.html)) and an empty `accounts` list — it holds no keys, so the client owns the account list.
 
-`POST /v1/auth` boots the engine in place — no restart. `mnemonic` and `accountId` are mutually exclusive:
+`POST /v1/auth` boots the engine in place — no restart. `mnemonic`, `accountKey` (base64-encoded 32-byte Ed25519 account seed from [Device pairing](pairing.html) or `POST /v1/auth/derive`), and `accountId` are mutually exclusive:
 
 ```bash
 # create
@@ -98,6 +98,8 @@ curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"mnemonic": "w1 … w12"}'
 # log in to an anytype-derived account
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"mnemonic": "w1 … w12", "index": 0}'
+# log in with a 32-byte account seed (standalone writes a seed-only wallet; managed holds it in memory)
+curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"accountKey": "<base64 32B seed>"}'
 # select a wallet already on disk (standalone only)
 curl -s -X POST http://127.0.0.1:2046/v1/auth -H 'Content-Type: application/json' -d '{"accountId": "A8g1…"}'
 # managed: switch to another account in place
@@ -113,14 +115,14 @@ curl -s -X POST http://127.0.0.1:2046/v1/auth -H "X-Any-Control-Token: $TOKEN" \
 
 `created` reports that the account had no local state before this call. `mnemonic` is present **only** when the server generated it. A reply that carries `login` is a login that still waits for its first sync (above): the account is not open yet. `index` is valid only together with `mnemonic`; a selected account's index is baked into its wallet.
 
-While an account is running, the reply follows the account the request derives to — the server never reads a wallet or boots anything to decide:
+While an account is running, the reply follows the account the request derives to without booting a new engine:
 
 | | `{}` | same account | different account |
 |---|---|---|---|
-| standalone | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` | `403 auth.not_managed` |
+| standalone | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` (verifies on-disk `wallet.key`) | `403 auth.not_managed` |
 | managed | `409 auth.already_authorized` | `200 {"alreadyAuthorized": true}` | `409 auth.account_mismatch`, or a switch with `"replace": true` |
 
-The same account is always a no-op — a retry never drops your streams, and `alreadyAuthorized` on a mnemonic request confirms the phrase you hold belongs to the running account (an `accountId` request confirms only the id). A refusal never echoes the account a rejected phrase derives to. A switch ends every open stream with `closed{"reason": "deauthorized"}`; if the new account fails to boot after the teardown the server is left unauthorized — re-read `GET /v1/auth`.
+On a managed server the same account is always a no-op — a retry never drops your streams. On a standalone server, same-account `POST /v1/auth` reopens and verifies `wallet.key` on disk: a matching `mnemonic` upgrades a seed-only wallet in place while keeping its device key, while a missing, foreign, corrupt, or unwritable `wallet.key` refuses (`404 auth.account_not_found` for `accountId` when missing, `409 auth.mnemonic_mismatch` / `auth.account_key_mismatch` for another account's wallet, `507 storage.no_space` when disk space is exhausted, `500 internal` when missing on a credential post, damaged, or read-only on upgrade). `alreadyAuthorized` on a mnemonic request confirms the phrase you hold belongs to the running account (an `accountId` request confirms only the id). A refusal never echoes the account a rejected phrase derives to. A switch ends every open stream with `closed{"reason": "deauthorized"}`; if the new account fails to boot after the teardown the server is left unauthorized — re-read `GET /v1/auth`.
 
 `DELETE /v1/auth` (managed, control token) signs out in place: the engine is torn down, streams end with `deauthorized`, and the server stays up unauthorized. Delete the stored phrase too, or the account is not actually signed out on that device.
 
@@ -145,13 +147,15 @@ If the engine fails to boot after this call created the account dir, the half-cr
 | Status | Code | When |
 |--------|------|------|
 | 400 | `auth.bad_mnemonic` | phrase fails BIP-39 validation |
-| 400 | `request.invalid_field` | `mnemonic` + `accountId` together, `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
+| 400 | `auth.bad_account_key` | `accountKey` is not valid base64 of a 32-byte Ed25519 seed |
+| 400 | `request.invalid_field` | `mnemonic` / `accountKey` / `accountId` combined, an empty or null credential field with no other credential (companion empty/null values are ignored when one non-empty credential is supplied), `index` without `mnemonic`, `replace` without a credential, or `accountId` on a managed server |
 | 403 | `control.forbidden` | managed server, control token missing or wrong |
 | 403 | `auth.not_managed` | standalone server: a different account, or `DELETE` |
 | 404 | `auth.account_not_found` | `accountId` has no local wallet |
 | 409 | `auth.account_in_use` | another process holds that account's instance lock, or a request of its previous session in this process still holds its resources |
 | 409 | `auth.account_mismatch` | managed server runs another account; pass `replace: true` to switch |
 | 409 | `auth.mnemonic_mismatch` | the wallet on disk disagrees with the supplied phrase / index |
+| 409 | `auth.account_key_mismatch` | the wallet on disk disagrees with the supplied `accountKey` |
 | 409 | `auth.already_authorized` | `{}` while an account runs — a fresh account is never minted in place |
 | 400 | `auth.passkey_required` | encrypted wallet with a missing or wrong passkey; the passkey comes from the configured env var, never the body |
 | 409 | `sdk.crdt_version_newer` | the account's data was written by a newer release; upgrade before opening it |
@@ -159,6 +163,7 @@ If the engine fails to boot after this call created the account dir, the half-cr
 | 500 | `auth.device_key_corrupt` | managed: the cached `device.key` is unreadable; remove it to mint a new device identity (this install then registers as a new peer) |
 | 500 | `auth.network_pin_corrupt` | the account's `network.json` is unreadable; it is never rewritten from config — remove it and start on the account's network |
 | 500 | `sdk.store_corrupt` | the account's SDK store `sdk.db` has a broken header or a page that fails its checksum while opening (in the quick check on a dirty open or a later read); it is never repaired in place — remove `sdk.db` and the files named after it from the account's `sdk/` dir and boot again: the SDK replays the synced trees into a fresh one; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone) |
+| 503 | `server.shutting_down` | server is shutting down |
 | 507 | `storage.no_space` | the device has no disk space left — the account dir, the device key or a store could not be written; free space and retry |
 
 ## Deleting the account from the network

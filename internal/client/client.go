@@ -49,6 +49,13 @@ func (c *Client) WithToken(token string) *Client {
 	return c
 }
 
+// WithoutTimeout removes the per-request HTTP client timeout so long-lived
+// streams and slow initial account boots are bounded only by request context.
+func (c *Client) WithoutTimeout() *Client {
+	c.http.Timeout = 0
+	return c
+}
+
 // newRequest builds a request against the server, stamping the
 // tokens that are configured. Every request path goes
 // through here so the headers can never be forgotten on a new one.

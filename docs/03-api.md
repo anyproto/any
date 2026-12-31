@@ -267,15 +267,24 @@ and a client shows "upgrade required" off this field. See
 
 | Method | Path        | Purpose                                                                 |
 |--------|-------------|-------------------------------------------------------------------------|
-| GET    | `/v1/auth`  | authorization state, ownership mode + capabilities, local accounts      |
-| POST   | `/v1/auth`  | create an account, log in to one with its phrase, or select a local one, boot SDK; `replace` switches; `409 sdk.crdt_version_newer` for an account a newer release wrote |
+| GET    | `/v1/auth`  | authorization state, ownership mode + capabilities (`pair` included), local accounts |
+| POST   | `/v1/auth`  | create an account, log in with a mnemonic or 32-byte `accountKey` seed, or select a local one, boot SDK; `replace` switches; `409 sdk.crdt_version_newer` for an account a newer release wrote |
+| POST   | `/v1/auth/derive` | derive `{accountId, accountKey}` from `{mnemonic, index?}` without touching disk or booting an engine (owner-only, loopback `Host`) |
 | DELETE | `/v1/auth`  | tear the account down in place, stay up unauthorized (managed only)     |
 | DELETE | `/v1/auth/login` | discard a login that waits for its first sync: end it and remove what it made on this device |
+| POST   | `/v1/auth/pair` | start a joiner pairing session (`display` or `scan`) — see `33-pairing.md` |
+| GET    | `/v1/auth/pair/:id` | current joiner pairing snapshot (`payload` cleared once terminal) |
+| GET    | `/v1/auth/pair/:id/subscribe` | SSE stream of joiner pairing snapshots (`ready`, `snapshot`, `closed`; `payload` omitted) |
+| POST   | `/v1/auth/pair/:id/code` | submit the 6-digit verification code (`{code}`) |
+| POST   | `/v1/auth/pair/:id/confirm` | accept the verified account offer |
+| POST   | `/v1/auth/pair/:id/claim` | managed only: claim `{accountId, accountKey}` once after grant |
+| DELETE | `/v1/auth/pair/:id` | cancel an active joiner pairing session (idempotent; no-op once standalone login/completion committed — inspect `GET` or `GET /v1/auth` after 204 when racing completion) |
 
 A server started without a resolvable account (fresh data dir, several
 accounts and no selector, or **any managed server** — see `02-server.md`
 § Startup) is **unauthorized**: every `/v1` route except `/v1/health`,
-`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens` and
+`/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`,
+`/v1/auth/pair*`, `/v1/tokens` and
 `/v1/local-discovery` returns `401 auth.required`. `POST /v1/auth` boots the account in place; no
 restart.
 
@@ -283,8 +292,8 @@ restart.
 
 - **Create** (`{}`): works with no network. The account is open when
   the call returns.
-- **Log in** (`mnemonic`, on a device that holds nothing of the
-  account): the account exists elsewhere, so the server keeps it
+- **Log in** (`mnemonic` or `accountKey`, on a device that holds nothing of
+  the account): the account exists elsewhere, so the server keeps it
   closed until its space registry (the tech space) has synced once,
   from a sync node or from another device of the account reached
   directly. Until then `GET /v1/auth` reads `authorized: false` with a
@@ -299,9 +308,9 @@ restart.
   its first sync waits again on the next start. Once the sync has
   happened the account dir records it, and every later start is
   immediate, offline too.
-- A phrase on a device that already holds the account (its wallet or
-  device key, or its data) is not a login: the account opens at once.
-  So does `accountId`. The exception is an account whose own login has
+- A phrase or `accountKey` on a device that already holds the account (its
+  wallet or device key, or its data) is not a login: the account opens at
+  once. So does `accountId`. The exception is an account whose own login has
   not seen its first sync yet: it keeps waiting, however it is opened.
 
 So a client shows "waiting for sync" while a login waits, rather than
@@ -331,7 +340,8 @@ and an account switch to everyone.
   "capabilities": {                           // branch on THESE, never on mode
     "deauthorize":   false,                   // DELETE /v1/auth accepted
     "switchAccount": false,                   // POST /v1/auth {…, replace:true} accepted
-    "shutdown":      false },                 // POST /v1/shutdown accepted
+    "shutdown":      false,                   // POST /v1/shutdown accepted
+    "pair":          true },                  // relay-only device pairing enabled (33-pairing.md)
   "accounts": [                               // wallets on disk — standalone only,
     {"id":"A8tR…","default":true},            //   legacy root wallet.key
     {"id":"A8g1…"} ] }                        //   <root>/<id>/ dirs; [] on managed
@@ -366,22 +376,26 @@ follow a login, read `GET /v1/auth`, then repeat
 above 25 s. A change between two calls is never lost: the next call
 answers at once.
 
-A managed server reports every capability `true` and an empty
-`accounts` list: it holds no keys, so the client owns the account list
-(build the picker from its keystore). Clients read this before rendering
-any sign-out / switch / quit affordance and show each only where its bit
-is true.
+A managed server reports `deauthorize`, `switchAccount` and `shutdown`
+`true` (`pair` follows `30-global-p2p.md`) and an empty `accounts` list:
+it holds no keys, so the client owns the account list (build the picker
+from its keystore). Clients read this before rendering any sign-out /
+switch / quit / pairing affordance and show each only where its bit is
+true.
 
 ```json
-// POST /v1/auth — mnemonic and accountId are mutually exclusive:
+// POST /v1/auth — mnemonic, accountKey and accountId are mutually exclusive:
 {}                                    // create a fresh account (index 1)
 { "mnemonic":"w1 … w12" }             // log in at the default index (1):
                                       // same phrase ⇒ same account
 { "mnemonic":"w1 … w12", "index":0 }  // log in to an anytype-derived account
+{ "accountKey":"<base64 32B seed>" }  // log in with a 32-byte Ed25519 account seed
 { "accountId":"A8g1…" }               // select an existing local wallet
                                       //   (standalone only — 400 on managed)
 { "mnemonic":"w1 … w12",
   "replace": true }                   // managed: switch to this account in place
+{ "accountKey":"<base64 32B seed>",
+  "replace": true }                   // managed: switch with a paired seed
 
 // → 200
 { "accountId":"A8g1…",
@@ -409,12 +423,16 @@ decided**, so the reply while an account is running follows one table:
 | standalone, authorized   | `409 auth.already_authorized`  | `200 {alreadyAuthorized: true}`   | `403 auth.not_managed`                                           |
 | managed, authorized      | `409 auth.already_authorized`  | `200 {alreadyAuthorized: true}`   | `409 auth.account_mismatch`; with `replace: true` → switch, 200  |
 
-- **Same account never tears down.** A retry, reconnect or duplicate
-  mount is a no-op — and `alreadyAuthorized` on a **mnemonic** request
-  is how a client confirms a phrase it holds belongs to the running
-  account, so it is safe to persist afterwards (an `accountId` request
-  confirms only that the id matches, which `GET /v1/auth` already
-  tells).
+- **Same account never tears down.** On a managed server a retry or
+  reconnect is a no-op; on a standalone server it verifies the on-disk
+  `wallet.key` (`200` if intact or upgraded on a matching `mnemonic`,
+  `404 auth.account_not_found` for `accountId` when missing,
+  `409 auth.mnemonic_mismatch` / `auth.account_key_mismatch` for another
+  account's wallet, `507 storage.no_space` when disk space runs out on
+  upgrade, `500 internal` when missing on a credential post, damaged, or
+  otherwise unwritable on upgrade; see `33-pairing.md`).
+  `alreadyAuthorized` on a **mnemonic** request also confirms the phrase
+  belongs to the running account, so it is safe to persist afterwards.
 - **Refusals never echo the derived id** — otherwise the endpoint would
   be a phrase-to-account oracle.
 - **Switching is opt-in.** `replace` tears the running engine down
@@ -479,9 +497,13 @@ Errors: `503 auth.login_pending` (on every guarded route but
 a login waits for the account's first sync; `GET /v1/auth` reports the
 wait),
 `400 auth.bad_mnemonic` (BIP-39 validation),
-`400 request.invalid_field` (mnemonic+accountId together, index
-without mnemonic, `replace` without a credential, `accountId` on a
-managed server), `403 control.forbidden` (managed, token missing or
+`400 auth.bad_account_key` (`accountKey` is not valid base64 of a 32-byte Ed25519 seed),
+`400 request.invalid_field` (mnemonic/accountKey/accountId combined,
+an empty or null credential field with no other credential, index without
+mnemonic, `replace` without a credential, `accountId` on a managed server —
+companion empty/null values are ignored when one non-empty credential is
+supplied),
+`403 control.forbidden` (managed, token missing or
 wrong), `403 auth.not_managed` (standalone: a different account, or
 `DELETE /v1/auth`), `409 auth.account_mismatch` (managed: a different account
 without `replace`), `409 auth.login_not_discardable` (above),
@@ -492,7 +514,8 @@ wallet), `409 auth.account_in_use` (another process holds that
 account's single-instance lock, `details.pid` naming it when known, or
 a request of its previous session in this process still holds its
 resources), `409 auth.mnemonic_mismatch` (existing wallet file
-disagrees with the supplied phrase/index), `400 auth.passkey_required`
+disagrees with the supplied phrase/index), `409 auth.account_key_mismatch`
+(existing wallet file disagrees with the supplied `accountKey`), `400 auth.passkey_required`
 (encrypted wallet — the passkey still comes from the configured env
 var, never the request body), `500 auth.device_key_corrupt` (managed:
 the account's cached `device.key` is unreadable; it is never re-minted
@@ -514,7 +537,7 @@ synced trees into a fresh one; what lived only in `sdk.db` is lost:
 the local store, local-scope values and the files bookkeeping — durable
 files download again, files not yet durable are gone),
 `507 storage.no_space` (the device has no disk space left; free space
-and retry). A search index this build refuses is removed and rebuilt
+and retry), `503 server.shutting_down` (server is shutting down). A search index this build refuses is removed and rebuilt
 by the boot itself (`13-index.md`); only a rebuild that fails is
 reported, as `500 internal` (`507 storage.no_space` when the disk is
 full).
@@ -5870,6 +5893,11 @@ rule: `docs/23-devices.md`.
 | POST   | `/v1/devices/query/subscribe`  | raw windowed live view (SSE, standard frames)              |
 | PUT    | `/v1/devices/me`               | `Spaces.SetDevice` — this device's row only: `{name?, apps?}`; `"apps": {"slug": null}` uninstalls → 204 |
 | POST   | `/v1/devices/activate`         | `Spaces.ClaimActive` — `{app, peerId?}`; writes this device's claim for `peerId`, or for this device when absent (a self claim also sets `apps.<app>`) → 204 |
+| POST   | `/v1/devices/pair`             | start a holder pairing session (`display` or `scan`; owner-only, loopback `Host`) — see `33-pairing.md` |
+| GET    | `/v1/devices/pair/:id`         | current holder pairing snapshot (`payload` and `code` cleared once terminal) |
+| GET    | `/v1/devices/pair/:id/subscribe` | SSE stream of holder pairing snapshots (`ready`, `snapshot`, `closed` with `session_ended` \| `deauthorized` \| `server_shutdown`; `payload` and `code` omitted) |
+| POST   | `/v1/devices/pair/:id/confirm` | approve connected joiner and mint the 6-digit code once (`{code}`) |
+| DELETE | `/v1/devices/pair/:id`         | cancel an active holder pairing session (idempotent; no-op once terminal — inspect `GET` after 204 when racing completion) |
 | DELETE | `/v1/devices/:peerId`          | `Spaces.DeleteDevice` — prune a row, permanently for that peer id → 204 |
 
 `active` is the election already resolved (`space.ActiveDevice`) —
@@ -6255,8 +6283,9 @@ keeps the QUIC listener down.
   of `32-local-auth.md` § Requiring tokens have it.
 - **Unauthorized guard + engine gate** (§ Auth): `401 auth.required`
   on every route except `/v1/health`, `/v1/shutdown`, `/v1/tokens`,
-  `/v1/openapi.json`, `/v1/local-discovery` and `/v1/auth` until an
-  account is booted — it gates server state, not the caller.
+  `/v1/openapi.json`, `/v1/local-discovery`, `/v1/auth`,
+  `/v1/auth/derive` and `/v1/auth/pair*` until an account is booted — it
+  gates server state, not the caller.
 - **Tech-space guard**: a per-space route naming the tech space that is
   not on its allowlist answers `405 space.unsupported` (§ Bundles →
   Tech-space bundles).

@@ -32,11 +32,11 @@ Every error response — regardless of status code — has the same body:
 | 410    | Deleted for good (`object.deleted`, `record.deleted`, `invite.revoked`) |
 | 413    | Body over the 1 MB cap (`request.too_large`; file attach, the avatar upload and the local store import are exempt), `account.icon_too_large`, or `history.view_too_large` |
 | 415    | `request.unsupported_media_type` — a body that is not `application/json`; `account.icon_not_image` — the avatar upload is not one of the accepted image formats (by signature; SVG refused) |
-| 429    | `access.rate_limited`, `key_request.too_many`                  |
+| 429    | `access.rate_limited`, `key_request.too_many`, `pair.cooldown` |
 | 500    | Internal error — unexpected SDK or server failure; typed: `auth.device_key_corrupt`, `auth.network_pin_corrupt`, `sdk.store_corrupt`, `server.internal` |
 | 501    | `sdk.not_implemented` — `GET …/sync-status/peers` |
 | 502    | `access.unavailable`                                           |
-| 503    | Request cancelled or the engine tearing down (`server.unavailable`); embedder unreachable (`index.embedder_unavailable`); the any-sync network out of reach for a call that needs its answer (`network.unreachable`, `account.network_unavailable`); a login waits for the account's first sync (`auth.login_pending`) |
+| 503    | Request cancelled or the engine tearing down (`server.unavailable`, `server.shutting_down`); embedder unreachable (`index.embedder_unavailable`); the any-sync network out of reach for a call that needs its answer (`network.unreachable`, `account.network_unavailable`); a login waits for the account's first sync (`auth.login_pending`); pairing relay/peer unreachable (`pair.relay_unreachable`, `pair.peer_disconnected`) |
 | 507    | `storage.no_space` — the device has no disk space left (`POST /v1/auth`) |
 
 Two 401s of the server itself, and a client must tell them apart:
@@ -74,7 +74,7 @@ request.not_found                # 404 — no such route
 request.too_large                # 413 — body over the 1 MB cap
 request.unsupported_media_type   # 415 — a body whose Content-Type is missing or not application/json (file attach, the avatar upload and the local-store import take raw bodies)
 
-request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id or PUT /v1/key-requests/:id
+request.foreign_host             # 403 — the Host header names something else than localhost or a loopback IP, and the server requires tokens or the call is POST /v1/tokens, POST /v1/keys, PUT /v1/keys/:id, PUT /v1/key-requests/:id, POST /v1/auth/derive, /v1/auth/pair/* or /v1/devices/pair/*
 
 token.invalid                    # 401 — the token is malformed, unknown or ended, or the signature of a file link is wrong (while no account is open that is auth.required), or none was sent and this server requires one; the caller's host decides about a new token (`32-local-auth.md`), never ask for a sign-in
 token.forbidden                  # 403 — the token is valid and does not allow this operation: an owner's operation, or for a key another space, a write where it reads, a bundle under "app:" of another app, a route it never opens; a route without an access rule is a 404, not this
@@ -88,10 +88,12 @@ auth.required                    # 401 — server unauthorized; POST /v1/auth fi
 auth.login_pending               # 503 — a login waits for the account's first sync; follow GET /v1/auth?wait=<revision>
 auth.already_authorized          # 409 — `{}` while an account runs (a fresh account is never minted in place), or DELETE /v1/auth/login on an open account
 auth.login_not_discardable       # 409 — DELETE /v1/auth/login: the waiting login's dir may hold an account that was open (not a dir of its own: explicit wallet, data flat at the root; login.json unreadable; the device is in the account's registry, or the registry is unreadable); nothing is removed
-auth.not_managed                 # 403 — standalone server: a different account on POST, or DELETE (switching = restart)
+auth.not_managed                 # 403 — standalone server: a different account on POST /v1/auth, DELETE /v1/auth, or POST /v1/auth/pair/:id/claim
 auth.account_mismatch            # 409 — managed server runs another account; pass replace:true to switch
 auth.bad_mnemonic                # 400 — BIP-39 validation failed
+auth.bad_account_key             # 400 — accountKey is not a valid base64-encoded 32-byte Ed25519 seed
 auth.mnemonic_mismatch           # 409 — wallet on disk disagrees with the phrase/index
+auth.account_key_mismatch        # 409 — wallet on disk disagrees with the supplied accountKey
 auth.account_not_found           # 404 — accountId has no local wallet
 auth.account_in_use              # 409 — another process holds the account's instance lock (details.pid), or a request of its previous session in this process still holds its resources
 auth.passkey_required            # 400 — wallet encrypted; no or wrong passkey in the configured env
@@ -100,6 +102,26 @@ auth.network_mismatch            # 409 — the account's data belongs to another
 auth.network_pin_corrupt         # 500 — the account's network.json is unreadable; never rewritten from config — remove it and start on the account's network
 control.forbidden                # 403 — managed server: control token (X-Any-Control-Token) missing or wrong
 shutdown.not_managed             # 403 — standalone server refuses POST /v1/shutdown; use `any stop` or a signal
+
+pair.disabled                    # 409 — pairing is disabled (see 30-global-p2p.md § Relay-only device pairing)
+pair.busy                        # 409 (HTTP or snapshot) — another pairing session is active in this role, or peer session already claimed
+pair.not_found                   # 404 — unknown pairing session id
+pair.bad_payload                 # 400 — invalid ANYPAIR1 pairing token or relay URL not in configured p2p.global.relayUrls
+pair.wrong_role                  # 400 — scanned token carries the same role as this device
+pair.bad_code                    # 400 — verification code is not 6 ASCII digits
+pair.invalid_state               # 409 — pairing action is not valid in the session's current state
+pair.already_claimed             # 409 — POST /v1/auth/pair/:id/claim was already called for this session
+pair.cooldown                    # 429 — holder hit wrong-code cooldown on POST /v1/devices/pair (Retry-After header and details.retryAfterSeconds)
+pair.relay_unreachable           # 503 (HTTP or snapshot) — no pairing relay could be reached
+pair.peer_disconnected           # 503 (HTTP or snapshot) — peer disconnected before pairing finished
+pair.expired                     # 409 (HTTP or snapshot) — pairing session deadline elapsed
+pair.rejected                    # 409 (HTTP or snapshot) — pairing cancelled locally or rejected by peer
+pair.wrong_code                  # 400 (HTTP or snapshot) — 6-digit PAKE verification failed
+pair.network_mismatch            # snapshot — offered account belongs to another network than this server's nodeconf or network pin
+pair.bad_offer                   # snapshot — invalid or tampered signed account offer
+pair.grant_unconfirmed           # snapshot — account seed was already sent (keySent: true), but joiner did not confirm boot
+pair.protocol_error              # 400 (HTTP or snapshot) — pairing wire protocol violation
+pair.boot_failed                 # snapshot — standalone joiner failed to boot after receiving the seed (a terminal snapshot may also surface boot codes such as storage.no_space, auth.already_authorized, auth.account_in_use, auth.account_key_mismatch, auth.network_mismatch, auth.network_pin_corrupt, auth.passkey_required, sdk.crdt_version_newer, sdk.store_corrupt)
 
 space.not_found                  # 404 — the account has no such space; on GET …/children and the /v1/children/:childId routes, which ask the network: the coordinator does not know the space. GET …/children answers space.not_pushed instead for a space the account holds as active; the /v1/children/:childId routes answer space.not_found for the account's own child that has not reached the network yet too
 space.not_accepted               # 409 — join pending approval; space not materialized yet
@@ -296,6 +318,7 @@ storage.no_space                 # 507 — the device has no disk space left: PO
 
 network.unreachable              # 503 — a call that needs an answer from the any-sync network reached no coordinator or node: POST …/retry-push, GET …/children and the /v1/children/:childId routes; nothing was changed, retry when the network is back. On retry-push also a node that was reached and gave no answer about the child's own parent in its time; a call whose own request ended first is 503 server.unavailable. Also DELETE /v1/spaces/:spaceId on an organization this account owns, or whose owner this device does not know, when the coordinator gave no answer that settles the delete (not reached, none within five seconds, or a failure): nothing is written on this device, and the deletion can be pending on the network when the coordinator took it and its answer was lost. Repeat the call: 204 says the delete is done, by this call or the one before, and another 503 that the coordinator still gave no answer. Also the ACL routes, invite and guest-key writes, join, cancel join and DELETE of a joining space when the coordinator or the space's nodes could not be reached or did not complete the call. An ACL write cut mid-way may have landed: read the state before retrying it; a join and a cancel join are safe to retry
 server.unavailable               # 503 — request cancelled / engine tearing down; POST …/invites, …/guest-key or …/acl/add, past the wait for the space's first push, when a request that publishes the record is not answered within 30 seconds or the call does not end within its one minute (the record may stand). A logout or a shutdown does not cancel such a call, and its reply can be lost
+server.shutting_down             # 503 — server is shutting down (`POST /v1/auth`, `POST /v1/auth/pair`, `POST /v1/devices/pair`)
 server.internal                  # 500 — the embedded usecase catalog failed to compile (catalog routes, and every write the catalog handles gate: type and collection create, a bundle install, an xkey rename)
 internal                         # 500 — catch-all
 ```

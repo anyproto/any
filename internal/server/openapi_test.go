@@ -92,6 +92,10 @@ func TestOpenAPI_RequiredBodies(t *testing.T) {
 	}{
 		"/children/{childId}/acl/remove":    {"api.ACLRemoveRequest", []string{"identities"}},
 		"/children/{childId}/acl/ownership": {"api.ACLOwnershipRequest", []string{"newOwner", "oldOwnerPerm"}},
+		"/auth/derive":                      {"api.AuthDeriveRequest", []string{"mnemonic"}},
+		"/auth/pair":                        {"api.AuthPairStartRequest", []string{"mode"}},
+		"/auth/pair/{id}/code":              {"api.PairCodeRequest", []string{"code"}},
+		"/devices/pair":                     {"api.DevicePairStartRequest", []string{"mode"}},
 		"/tokens":                           {"api.TokenRequest", []string{"name"}},
 		"/keys":                             {"api.KeyCreateRequest", []string{"name"}},
 		"/key-requests":                     {"api.KeyRequestCreate", []string{"app", "name"}},

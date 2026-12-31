@@ -20,10 +20,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -31,6 +34,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/embedded"
 )
@@ -358,4 +362,187 @@ func TestStartEngine_RequireTokens(t *testing.T) {
 		assert.Equal(t, want, resp.StatusCode, "requireTokens: %t", required)
 		stopEngine(true)
 	}
+}
+
+func TestStartEngineWithOptions(t *testing.T) {
+	cleanupEngine(t)
+
+	nilRes := startEngineWithOptions(nil)
+	require.Equal(t, embedded.CodeBadOptions, nilRes.code)
+	assert.NotEmpty(t, nilRes.message)
+
+	for _, badGlobal := range []int32{-2, 2, 99} {
+		res := startEngineWithOptions(&startOptions{
+			dataDir:      t.TempDir(),
+			listenAddr:   loopbackEphemeral,
+			nodeconfYAML: nodeconfFixture(t),
+			globalP2P:    badGlobal,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.code, "globalP2P=%d", badGlobal)
+		assert.NotEmpty(t, res.message)
+	}
+
+	for _, badRelay := range []string{"http://relay.example.com", "not-a-url"} {
+		res := startEngineWithOptions(&startOptions{
+			dataDir:      t.TempDir(),
+			listenAddr:   loopbackEphemeral,
+			nodeconfYAML: nodeconfFixture(t),
+			relayUrls:    badRelay,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.code, "relayUrls=%q", badRelay)
+		assert.NotEmpty(t, res.message)
+	}
+
+	// Custom nodeconf with explicit relays and globalP2P=-1 keeps pairing enabled.
+	res := startEngineWithOptions(&startOptions{
+		dataDir:      t.TempDir(),
+		listenAddr:   loopbackEphemeral,
+		nodeconfYAML: nodeconfFixture(t),
+		relayUrls:    "https://relay.example.com",
+		globalP2P:    -1,
+	})
+	require.Equal(t, embedded.CodeOK, res.code, res.message)
+	resp, err := http.Get("http://" + res.address + "/v1/auth")
+	require.NoError(t, err)
+	var status api.AuthStatusResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	resp.Body.Close()
+	assert.True(t, status.Capabilities.Pair)
+	stopEngine(true)
+
+	// globalP2P=1 on custom network without relays is rejected up front.
+	noRelays := startEngineWithOptions(&startOptions{
+		dataDir:      t.TempDir(),
+		listenAddr:   loopbackEphemeral,
+		nodeconfYAML: nodeconfFixture(t),
+		globalP2P:    1,
+	})
+	require.Equal(t, embedded.CodeBadOptions, noRelays.code)
+	assert.NotEmpty(t, noRelays.message)
+
+	// globalP2P 0 and 1 with requireTokens boot cleanly.
+	for _, g := range []int32{0, 1} {
+		res = startEngineWithOptions(&startOptions{
+			dataDir:       t.TempDir(),
+			listenAddr:    loopbackEphemeral,
+			nodeconfYAML:  nodeconfFixture(t),
+			relayUrls:     "https://relay.example.com",
+			mode:          "managed",
+			controlToken:  "tok",
+			globalP2P:     g,
+			requireTokens: true,
+		})
+		require.Equal(t, embedded.CodeOK, res.code, "globalP2P=%d: %s", g, res.message)
+		resp, err := http.Get("http://" + res.address + "/v1/auth")
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		stopEngine(true)
+	}
+}
+
+func TestAnyLibStartWithOptions_CArchiveABI(t *testing.T) {
+	if testing.Short() {
+		t.Skip("c-archive build skipped in -short mode")
+	}
+	ccOut, err := exec.Command("go", "env", "CC").Output()
+	require.NoError(t, err)
+	cc := strings.TrimSpace(string(ccOut))
+	if cc == "" {
+		t.Skip("no C compiler configured in go env CC")
+	}
+	if _, err := exec.LookPath(strings.Fields(cc)[0]); err != nil {
+		t.Skipf("C compiler %q not available: %v", cc, err)
+	}
+
+	tmp := t.TempDir()
+	libPath := filepath.Join(tmp, "libany.a")
+	buildCmd := exec.Command("go", "build", "-tags", "mobile", "-buildmode=c-archive", "-o", libPath, ".")
+	buildOut, err := buildCmd.CombinedOutput()
+	require.NoError(t, err, "build c-archive failed:\n%s", buildOut)
+
+	callerSrc := filepath.Join(tmp, "caller.c")
+	const cCode = `#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "libany.h"
+
+_Static_assert(sizeof(const char*) != 8 || sizeof(AnyLibStartOptions) == 72, "unexpected 64-bit AnyLibStartOptions size");
+
+static int expect_code(const char* name, AnyLibStartResult r, int32_t want) {
+    if (r.code != want) {
+        fprintf(stderr, "%s: got code=%d want=%d addr=%s msg=%s\n", name, r.code, want, r.address, r.message);
+        return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: caller <dataDir> <nodeconfYAML>\n");
+        return 2;
+    }
+    if (expect_code("NULL opts", AnyLibStartWithOptions(NULL), 5)) return 1;
+
+    AnyLibStartOptions o;
+    memset(&o, 0, sizeof o);
+    o.dataDir = argv[1];
+    o.listenAddr = "127.0.0.1:0";
+    o.nodeconfYAML = argv[2];
+
+    o.globalP2P = 7;
+    if (expect_code("globalP2P=7", AnyLibStartWithOptions(&o), 5)) return 1;
+
+    o.globalP2P = -1;
+    o.relayUrls = "http://r.example.com";
+    if (expect_code("http relay", AnyLibStartWithOptions(&o), 5)) return 1;
+
+    o.globalP2P = 1;
+    o.relayUrls = NULL;
+    if (expect_code("globalP2P=1 no relays", AnyLibStartWithOptions(&o), 5)) return 1;
+
+    o.globalP2P = -1;
+    o.mode = "managed";
+    o.relayUrls = "https://r.example.com";
+    if (expect_code("managed no token", AnyLibStartWithOptions(&o), 5)) return 1;
+
+    char* tok = strdup("secret-tok");
+    if (!tok) return 2;
+    o.controlToken = tok;
+    o.requireTokens = 1;
+    AnyLibStartResult r = AnyLibStartWithOptions(&o);
+    if (expect_code("managed ok", r, 0)) return 1;
+    if (r.address[0] == '\0' || r.listenerGeneration != 1) {
+        fprintf(stderr, "managed ok: unexpected addr=%q gen=%lld\n", r.address, (long long)r.listenerGeneration);
+        AnyLibStop();
+        return 1;
+    }
+
+    memset(tok, 'x', strlen(tok));
+    free(tok);
+    o.controlToken = "secret-tok";
+    if (expect_code("second start", AnyLibStartWithOptions(&o), 1)) {
+        AnyLibStop();
+        return 1;
+    }
+    AnyLibStop();
+    return 0;
+}
+`
+	require.NoError(t, os.WriteFile(callerSrc, []byte(cCode), 0o600))
+
+	callerBin := filepath.Join(tmp, "caller")
+	ccArgs := append(strings.Fields(cc)[1:], callerSrc, libPath, "-I", tmp, "-o", callerBin, "-pthread")
+	if runtime.GOOS == "linux" {
+		ccArgs = append(ccArgs, "-lm", "-ldl")
+	} else if runtime.GOOS == "darwin" {
+		ccArgs = append(ccArgs, "-framework", "CoreFoundation", "-framework", "Security")
+	}
+	ccCmd := exec.Command(strings.Fields(cc)[0], ccArgs...)
+	ccOut, err = ccCmd.CombinedOutput()
+	require.NoError(t, err, "compile C caller failed:\n%s", ccOut)
+
+	runCmd := exec.Command(callerBin, t.TempDir(), nodeconfFixture(t))
+	runOut, err := runCmd.CombinedOutput()
+	require.NoError(t, err, "C caller failed:\n%s", runOut)
 }

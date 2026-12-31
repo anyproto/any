@@ -26,6 +26,7 @@ func newDevicesCmd() *cobra.Command {
 		newDevicesRemoveCmd(),
 		newDevicesQueryCmd(),
 		newDevicesSubscribeCmd(),
+		newDevicesPairCmd(),
 	)
 	return cmd
 }

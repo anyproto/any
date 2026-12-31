@@ -160,9 +160,10 @@ account is standalone-only — a managed login with its phrase lands in
    **A login waits for the account's first sync.** Creating an account
    and logging in to one are different paths. A created account
    (`any init`, `POST /v1/auth {}`) is open at once, with no network.
-   Logging in with a phrase on a device that holds nothing of the
-   account (`any init --mnemonic`, `POST /v1/auth {mnemonic}`) writes
-   `login.json` as `pending` in the account dir before the keys exist.
+   Logging in with a phrase or `accountKey` on a device that holds nothing
+   of the account (`any init --mnemonic`, `POST /v1/auth {mnemonic|accountKey}`,
+   or standalone pairing) writes `login.json` as `pending` in the account dir
+   before the keys exist.
    The engine then boots but stays closed: `GET /v1/auth` reads
    `authorized: false` with a `login` object, every guarded route but
    `DELETE /v1/account/deletion` and `POST /v1/account/access-code`
@@ -184,10 +185,12 @@ account is standalone-only — a managed login with its phrase lands in
    before its first sync holds storage with nothing synced in it.
 4. Without an account: start **unauthorized**. Every `/v1` route except
    `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`,
-   `/v1/tokens` and `/v1/local-discovery`
+   `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens` and
+   `/v1/local-discovery`
    returns `401 auth.required` until `POST /v1/auth` creates / restores
-   / selects an account and boots the engine in place (no restart).
-   See `03-api.md` § Auth.
+   / selects an account (or `any auth pair` / `/v1/auth/pair` pairs into
+   one) and boots the engine in place (no restart).
+   See `03-api.md` § Auth and `33-pairing.md`.
 5. Bind HTTP listener on `127.0.0.1:<port>` (default `2046`). A
    standalone server writes its token file for that address. Print
    `LISTENING <addr>` (and, managed with a minted token,
@@ -320,7 +323,10 @@ depend on the OS lock, so the mobile build gives it too.
 
 The kernel releases the lock when the holder exits by any means, so
 there is nothing stale to reclaim — a crashed server blocks nobody, and
-neither file below is removed on release or on crash. `server.lock`
+normal release or crashes leave `server.lock` and `server.pid` on disk
+(only an aborted first boot of a newly created account dir — before
+releasing the lock on unix, or right after releasing it on Windows — and
+`DELETE /v1/auth/login` removing a waiting login's dir remove them). `server.lock`
 itself is empty; the holder's pid goes in `<account-dir>/server.pid`
 right after acquiring, purely to name it in the error
 (`details.pid` — best-effort, and absent if that file is unreadable),
@@ -350,7 +356,9 @@ instance) takes no lock.
 ├── server.addr                  #   root, same names as in an account dir
 ├── sdk/  files/  index/
 └── <accountId>/                 # one dir per account
-    ├── wallet.key               # STANDALONE: auth.FileProvider wallet (mode 0600)
+    ├── wallet.key               # STANDALONE: auth.FileProvider wallet (mode 0600);
+    │                            #   holds either mnemonic + deviceKey or a paired 32-byte
+    │                            #   account seed + deviceKey (upgraded in place on mnemonic login)
     ├── device.key               # MANAGED: cached device key (mode 0600, minted
     │                            #   once, never portable — § Modes); the account
     │                            #   key is never written

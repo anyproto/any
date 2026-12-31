@@ -438,10 +438,14 @@ const docTemplate = `{
                 "type": "object"
             },
             "api.AuthCapabilities": {
-                "description": "Capabilities lists which lifecycle operations this server\naccepts; every bit is false on a standalone server.",
+                "description": "Capabilities lists which lifecycle operations this server\naccepts. Deauthorize, SwitchAccount and Shutdown are managed-only;\nPair reflects whether relay-only pairing is enabled.",
                 "properties": {
                     "deauthorize": {
                         "description": "Deauthorize: DELETE /v1/auth tears the account down in place.",
+                        "type": "boolean"
+                    },
+                    "pair": {
+                        "description": "Pair: POST /v1/auth/pair and POST /v1/devices/pair may run\n(relay URLs configured and pairing enabled). Can be true in\neither mode.",
                         "type": "boolean"
                     },
                     "shutdown": {
@@ -455,10 +459,123 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "api.AuthDeriveRequest": {
+                "properties": {
+                    "index": {
+                        "description": "Index is the SLIP-10 account index. Omitted means 1 (the ` + "`" + `any` + "`" + `\ndefault); pass 0 for anytype-derived accounts.",
+                        "type": "integer"
+                    },
+                    "mnemonic": {
+                        "description": "Mnemonic is the BIP-39 recovery phrase to derive from.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "mnemonic"
+                ],
+                "type": "object"
+            },
+            "api.AuthDeriveResponse": {
+                "properties": {
+                    "accountId": {
+                        "type": "string"
+                    },
+                    "accountKey": {
+                        "description": "AccountKey is the base64-encoded 32-byte Ed25519 account seed.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.AuthPairClaimResponse": {
+                "properties": {
+                    "accountId": {
+                        "type": "string"
+                    },
+                    "accountKey": {
+                        "description": "AccountKey is the base64-encoded 32-byte Ed25519 account seed.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.AuthPairSnapshot": {
+                "properties": {
+                    "accountId": {
+                        "type": "string"
+                    },
+                    "error": {
+                        "$ref": "#/components/schemas/api.APIError"
+                    },
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "mode": {
+                        "enum": [
+                            "display",
+                            "scan"
+                        ],
+                        "type": "string"
+                    },
+                    "offer": {
+                        "$ref": "#/components/schemas/api.PairOffer"
+                    },
+                    "pairingId": {
+                        "type": "string"
+                    },
+                    "payload": {
+                        "type": "string"
+                    },
+                    "peerId": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "waiting",
+                            "connected",
+                            "awaiting_code",
+                            "offered",
+                            "granted",
+                            "completed",
+                            "failed"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.AuthPairStartRequest": {
+                "properties": {
+                    "deviceName": {
+                        "description": "DeviceName is an optional display name for this joining device\nshown to the holder during approval and seeded into the device\nregistry on first boot.",
+                        "type": "string"
+                    },
+                    "mode": {
+                        "description": "Mode selects whether this joining device displays an ANYPAIR1\ntoken (\"display\") or scans the holder's token (\"scan\").",
+                        "enum": [
+                            "display",
+                            "scan"
+                        ],
+                        "type": "string"
+                    },
+                    "payload": {
+                        "description": "Payload is the ANYPAIR1 pairing token (required for \"scan\",\nforbidden for \"display\").",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "mode"
+                ],
+                "type": "object"
+            },
             "api.AuthRequest": {
                 "properties": {
                     "accountId": {
                         "description": "AccountId selects an account that already has a local wallet\n(standalone only).",
+                        "type": "string"
+                    },
+                    "accountKey": {
+                        "description": "AccountKey is a base64-encoded 32-byte Ed25519 account seed\n(paired device or host-derived key, without a recovery phrase).",
                         "type": "string"
                     },
                     "index": {
@@ -1780,6 +1897,83 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "api.DevicePairConfirmResponse": {
+                "properties": {
+                    "code": {
+                        "description": "Code is the 6-digit verification code to display to the user.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.DevicePairSnapshot": {
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "error": {
+                        "$ref": "#/components/schemas/api.APIError"
+                    },
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "keySent": {
+                        "type": "boolean"
+                    },
+                    "mode": {
+                        "enum": [
+                            "display",
+                            "scan"
+                        ],
+                        "type": "string"
+                    },
+                    "pairingId": {
+                        "type": "string"
+                    },
+                    "payload": {
+                        "type": "string"
+                    },
+                    "peer": {
+                        "$ref": "#/components/schemas/api.PairPeerInfo"
+                    },
+                    "peerId": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "waiting",
+                            "awaiting_approval",
+                            "awaiting_code",
+                            "awaiting_accept",
+                            "granted",
+                            "completed",
+                            "failed"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.DevicePairStartRequest": {
+                "properties": {
+                    "mode": {
+                        "description": "Mode selects whether this holder displays an ANYPAIR1 token\n(\"display\") or scans the joiner's token (\"scan\").",
+                        "enum": [
+                            "display",
+                            "scan"
+                        ],
+                        "type": "string"
+                    },
+                    "payload": {
+                        "description": "Payload is the ANYPAIR1 pairing token (required for \"scan\",\nforbidden for \"display\").",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "mode"
+                ],
                 "type": "object"
             },
             "api.DeviceUpdateRequest": {
@@ -3708,6 +3902,68 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "state": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.PairCodeRequest": {
+                "properties": {
+                    "code": {
+                        "description": "Code is the 6-digit verification code displayed by the holder.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code"
+                ],
+                "type": "object"
+            },
+            "api.PairOffer": {
+                "properties": {
+                    "accountId": {
+                        "type": "string"
+                    },
+                    "accountName": {
+                        "type": "string"
+                    },
+                    "networkId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.PairPeerInfo": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "os": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.PairStartResponse": {
+                "properties": {
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "mode": {
+                        "enum": [
+                            "display",
+                            "scan"
+                        ],
+                        "type": "string"
+                    },
+                    "pairingId": {
+                        "type": "string"
+                    },
+                    "payload": {
+                        "description": "Payload is the uppercase ANYPAIR1 token when Mode is \"display\".",
                         "type": "string"
                     }
                 },
@@ -5921,13 +6177,13 @@ const docTemplate = `{
                                     {
                                         "$ref": "#/components/schemas/api.AuthRequest",
                                         "summary": "body",
-                                        "description": "Auth mode: empty body generates, mnemonic restores, accountId selects; replace switches on a managed server"
+                                        "description": "Auth mode: empty body generates, mnemonic or accountKey restores, accountId selects; replace switches on a managed server"
                                     }
                                 ]
                             }
                         }
                     },
-                    "description": "Auth mode: empty body generates, mnemonic restores, accountId selects; replace switches on a managed server"
+                    "description": "Auth mode: empty body generates, mnemonic or accountKey restores, accountId selects; replace switches on a managed server"
                 },
                 "responses": {
                     "200": {
@@ -5949,6 +6205,16 @@ const docTemplate = `{
                             }
                         },
                         "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
                     },
                     "403": {
                         "content": {
@@ -5990,6 +6256,16 @@ const docTemplate = `{
                         },
                         "description": "Internal Server Error"
                     },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    },
                     "507": {
                         "content": {
                             "application/json": {
@@ -6001,7 +6277,80 @@ const docTemplate = `{
                         "description": "Insufficient Storage"
                     }
                 },
-                "summary": "Authorize: generate, restore (mnemonic) or select an account; replace switches (managed)",
+                "summary": "Authorize: generate, restore (mnemonic or accountKey) or select an account; replace switches (managed)",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/derive": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.AuthDeriveRequest",
+                                "summary": "body",
+                                "description": "Mnemonic phrase and optional derivation index"
+                            }
+                        }
+                    },
+                    "description": "Mnemonic phrase and optional derivation index",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthDeriveResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    }
+                },
+                "summary": "Derive accountId and 32-byte accountKey seed from a mnemonic",
                 "tags": [
                     "auth"
                 ]
@@ -6055,6 +6404,573 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Discard a login that waits for its first sync",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.AuthPairStartRequest",
+                                "summary": "body",
+                                "description": "Pairing mode, optional payload for scan, optional deviceName"
+                            }
+                        }
+                    },
+                    "description": "Pairing mode, optional payload for scan, optional deviceName",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.PairStartResponse"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Start a joiner pairing session (display QR/token or scan holder token)",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair/{id}": {
+            "delete": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    }
+                },
+                "summary": "Cancel a joiner pairing session",
+                "tags": [
+                    "auth"
+                ]
+            },
+            "get": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthPairSnapshot"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    }
+                },
+                "summary": "Get the current state of a joiner pairing session",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair/{id}/claim": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthPairClaimResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    }
+                },
+                "summary": "Claim the granted 32-byte accountKey seed once (managed servers)",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair/{id}/code": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.PairCodeRequest",
+                                "summary": "body",
+                                "description": "6-digit verification code"
+                            }
+                        }
+                    },
+                    "description": "6-digit verification code",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Submit the holder's 6-digit verification code on the joiner",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair/{id}/confirm": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Confirm the offered account and request the sealed seed",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/auth/pair/{id}/subscribe": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    }
+                },
+                "summary": "Subscribe to joiner pairing state updates (SSE)",
                 "tags": [
                     "auth"
                 ]
@@ -6866,6 +7782,434 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Update this device's registry row (name, installed apps)",
+                "tags": [
+                    "devices"
+                ]
+            }
+        },
+        "/devices/pair": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/api.DevicePairStartRequest",
+                                "summary": "body",
+                                "description": "Pairing mode and optional payload for scan"
+                            }
+                        }
+                    },
+                    "description": "Pairing mode and optional payload for scan",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.PairStartResponse"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Too Many Requests",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying after wrong-code cooldown",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Start a holder pairing session (display QR/token or scan joiner token)",
+                "tags": [
+                    "devices"
+                ]
+            }
+        },
+        "/devices/pair/{id}": {
+            "delete": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Cancel a holder pairing session",
+                "tags": [
+                    "devices"
+                ]
+            },
+            "get": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.DevicePairSnapshot"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Get the current state of a holder pairing session",
+                "tags": [
+                    "devices"
+                ]
+            }
+        },
+        "/devices/pair/{id}/confirm": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.DevicePairConfirmResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Approve the connected joining device and draw the 6-digit verification code",
+                "tags": [
+                    "devices"
+                ]
+            }
+        },
+        "/devices/pair/{id}/subscribe": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "managed servers: the control token",
+                        "in": "header",
+                        "name": "X-Any-Control-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Pairing session ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Not Found"
+                    },
+                    "503": {
+                        "content": {
+                            "text/event-stream": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.ErrorEnvelope"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "summary": "Subscribe to holder pairing state updates (SSE)",
                 "tags": [
                     "devices"
                 ]

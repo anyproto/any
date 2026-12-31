@@ -4,7 +4,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/anyproto/any/internal/config"
 )
@@ -132,4 +139,107 @@ func TestAcquire_StalePIDFileDoesNotBlock(t *testing.T) {
 	if got := readHolderPID(config.PIDPath(dir)); got != os.Getpid() {
 		t.Fatalf("expected pid file rewritten to %d, got %d", os.Getpid(), got)
 	}
+}
+
+func TestAcquire_ReadOnlyLockFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows O_CREATE refuses read-only files")
+	}
+	dir := t.TempDir()
+	lockPath := config.LockPath(dir)
+	require.NoError(t, os.WriteFile(lockPath, nil, 0o400))
+	t.Cleanup(func() { _ = os.Chmod(lockPath, 0o600) })
+
+	lock, err := Acquire(dir)
+	require.NoError(t, err, "Acquire on 0400 server.lock must succeed")
+	require.NoError(t, lock.Release())
+}
+
+// Acquire verifies the locked inode matches server.lock after TryLock, so a
+// peer unlinking server.lock before Release cannot leave two live winners.
+func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		dir := t.TempDir()
+		lockPath := config.LockPath(dir)
+		unlinked := false
+		prev := testOnTryLock
+		testOnTryLock = func(attempt int) {
+			if attempt == 0 && !unlinked {
+				unlinked = true
+				_ = os.Remove(lockPath)
+			}
+		}
+		t.Cleanup(func() { testOnTryLock = prev })
+
+		lock, err := Acquire(dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+		assert.True(t, unlinked, "hook must fire on first TryLock")
+		_, statErr := os.Stat(lockPath)
+		assert.NoError(t, statErr, "Acquire must retry and recreate live server.lock after unlink")
+
+		second, serr := Acquire(dir)
+		if second != nil {
+			_ = second.Release()
+		}
+		var locked *ErrLocked
+		assert.ErrorAs(t, serr, &locked, "winner must hold the live server.lock inode and block another Acquire")
+	}
+
+	for range 5 {
+		dir := t.TempDir()
+		first, err := Acquire(dir)
+		require.NoError(t, err)
+
+		var ready sync.WaitGroup
+		ready.Add(2)
+		done := make(chan *Lock, 2)
+		for range 2 {
+			go func() {
+				ready.Done()
+				l, err := Acquire(dir)
+				if err == nil {
+					done <- l
+					return
+				}
+				done <- nil
+			}()
+		}
+		ready.Wait()
+		time.Sleep(time.Millisecond)
+		_ = os.Remove(config.LockPath(dir))
+		_ = first.Release()
+
+		var winners []*Lock
+		for range 2 {
+			if l := <-done; l != nil {
+				winners = append(winners, l)
+			}
+		}
+		for _, w := range winners {
+			_ = w.Release()
+		}
+		assert.LessOrEqual(t, len(winners), 1, "expected at most 1 lock winner after unlink+release")
+	}
+}
+
+func TestLockedFileMatchesPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not allow unlinking an open lock file")
+	}
+	dir := t.TempDir()
+	lockPath := config.LockPath(dir)
+	fl := flock.New(lockPath)
+	ok, err := fl.TryLock()
+	require.NoError(t, err)
+	require.True(t, ok)
+	defer func() { _ = fl.Unlock() }()
+
+	assert.True(t, lockedFileMatchesPath(fl, lockPath))
+
+	require.NoError(t, os.Remove(lockPath))
+	assert.False(t, lockedFileMatchesPath(fl, lockPath), "unlinked lock path must not match open inode")
+
+	require.NoError(t, os.WriteFile(lockPath, nil, 0o600))
+	assert.False(t, lockedFileMatchesPath(fl, lockPath), "recreated file at lock path must not match old inode")
 }

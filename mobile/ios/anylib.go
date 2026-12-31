@@ -1,10 +1,11 @@
 // Package main is the C-archive surface that embeds the `any` engine in
 // an iOS app. Built with `-tags mobile -buildmode=c-archive` it
 // links the full embedded dependency graph (any-sync + libp2p + QUIC +
-// the modernc SQLite shim) and exposes nine C entry points the Swift
+// the modernc SQLite shim) and exposes ten C entry points the Swift
 // side calls over its lifecycle: AnyLibStart, AnyLibStartWithMode,
-// AnyLibStartWithTokens, AnyLibSetDeviceState, AnyLibStop, AnyLibStopNow,
-// AnyLibTrim, AnyLibDumpGoroutines and AnyLibVersion.
+// AnyLibStartWithTokens, AnyLibStartWithOptions, AnyLibSetDeviceState,
+// AnyLibStop, AnyLibStopNow, AnyLibTrim, AnyLibDumpGoroutines and
+// AnyLibVersion.
 //
 // It lives under mobile/ rather than cmd/ because cmd/ is Go's convention
 // for runnable binaries and a c-archive is not one — the Android gomobile
@@ -25,7 +26,7 @@ package main
 /*
 #include <stdint.h>
 
-// AnyLibStartResult carries the outcome of the three AnyLibStart functions
+// AnyLibStartResult carries the outcome of the four AnyLibStart functions
 // and AnyLibSetDeviceState: the status code, listener generation, bound
 // address, and — on failure — the engine's explanation.
 //
@@ -42,7 +43,8 @@ package main
 //   3  boot failed
 //   4  the boot could not rebuild the search index it refused
 //   5  bad options (unknown mode, managed without a control token, a
-//      nodeconfYAML that isn't YAML or names no networkId, or an invalid
+//      nodeconfYAML that isn't YAML or names no networkId, invalid
+//      relayUrls, out-of-range globalP2P, NULL options, or an invalid
 //      state passed to AnyLibSetDeviceState)
 //   6  the disk is full (free space and retry)
 //   7  the account's sdk.db is damaged (never repaired in place)
@@ -56,10 +58,28 @@ typedef struct {
     char    address[64];        // "127.0.0.1:53421" when code == 0, empty otherwise
     char    message[512];       // the engine's own detail when code != 0, empty on success
 } AnyLibStartResult;
+
+// AnyLibStartOptions carries the host-supplied inputs for
+// AnyLibStartWithOptions. Any string pointer may be NULL and reads as an
+// empty string. globalP2P is a tristate: 0 default, 1 enabled, -1 disabled
+// (explicit relayUrls remain available for relay-only device pairing).
+typedef struct {
+    const char* dataDir;
+    const char* listenAddr;
+    const char* nodeconfYAML;
+    const char* pushPeerId;
+    const char* pushAddrs;
+    const char* relayUrls;
+    const char* mode;
+    const char* controlToken;
+    int32_t     globalP2P;
+    int32_t     requireTokens;
+} AnyLibStartOptions;
 */
 import "C"
 
 import (
+	"fmt"
 	"unicode/utf8"
 	"unsafe"
 
@@ -75,6 +95,55 @@ type startResult struct {
 	message            string
 	listenerGeneration int64
 	code               int32
+}
+
+// startOptions is the Go-side mirror of C.AnyLibStartOptions.
+type startOptions struct {
+	dataDir       string
+	listenAddr    string
+	nodeconfYAML  string
+	pushPeerId    string
+	pushAddrs     string
+	relayUrls     string
+	mode          string
+	controlToken  string
+	globalP2P     int32
+	requireTokens bool
+}
+
+// startEngineWithOptions translates structured options (including nil guard
+// and the globalP2P tristate) into embedded.Options and boots the engine.
+// It is the testable core behind AnyLibStartWithOptions.
+func startEngineWithOptions(opts *startOptions) startResult {
+	if opts == nil {
+		err := fmt.Errorf("%w: nil AnyLibStartOptions", embedded.ErrBadOptions)
+		return startResult{code: embedded.Code(err), message: err.Error()}
+	}
+	var globalP2P *bool
+	switch opts.globalP2P {
+	case 0:
+	case 1:
+		v := true
+		globalP2P = &v
+	case -1:
+		v := false
+		globalP2P = &v
+	default:
+		err := fmt.Errorf("%w: invalid globalP2P %d (want -1, 0, or 1)", embedded.ErrBadOptions, opts.globalP2P)
+		return startResult{code: embedded.Code(err), message: err.Error()}
+	}
+	return startEngine(embedded.Options{
+		DataDir:          opts.dataDir,
+		ListenAddr:       opts.listenAddr,
+		NodeconfYAML:     opts.nodeconfYAML,
+		PushPeerId:       opts.pushPeerId,
+		PushAddrs:        opts.pushAddrs,
+		RelayUrls:        opts.relayUrls,
+		GlobalP2PEnabled: globalP2P,
+		Mode:             opts.mode,
+		ControlToken:     opts.controlToken,
+		RequireTokens:    opts.requireTokens,
+	})
 }
 
 // startEngine boots the embedded engine and blocks until the listener
@@ -226,6 +295,29 @@ func AnyLibStartWithTokens(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAd
 		Mode:          C.GoString(mode),
 		ControlToken:  C.GoString(controlToken),
 		RequireTokens: requireTokens != 0,
+	}))
+}
+
+// AnyLibStartWithOptions boots the embedded engine from AnyLibStartOptions
+// (comma-separated HTTPS relayUrls and globalP2P in {-1, 0, 1}). Returns code
+// 5 (embedded.CodeBadOptions) on NULL or out-of-range globalP2P.
+//
+//export AnyLibStartWithOptions
+func AnyLibStartWithOptions(opts *C.AnyLibStartOptions) C.AnyLibStartResult {
+	if opts == nil {
+		return toCResult(startEngineWithOptions(nil))
+	}
+	return toCResult(startEngineWithOptions(&startOptions{
+		dataDir:       C.GoString(opts.dataDir),
+		listenAddr:    C.GoString(opts.listenAddr),
+		nodeconfYAML:  C.GoString(opts.nodeconfYAML),
+		pushPeerId:    C.GoString(opts.pushPeerId),
+		pushAddrs:     C.GoString(opts.pushAddrs),
+		relayUrls:     C.GoString(opts.relayUrls),
+		mode:          C.GoString(opts.mode),
+		controlToken:  C.GoString(opts.controlToken),
+		globalP2P:     int32(opts.globalP2P),
+		requireTokens: opts.requireTokens != 0,
 	}))
 }
 

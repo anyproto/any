@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/anyproto/any/internal/config"
 )
 
@@ -77,5 +79,33 @@ func TestGlobalP2PMappingCoversEveryConfigField(t *testing.T) {
 	if n := reflect.TypeOf(config.GlobalP2P{}).NumField(); n != mapped+unexported {
 		t.Fatalf("config.GlobalP2P has %d fields, the mapping covers %d — "+
 			"add the new one to globalP2P() (or to this count if it is not the SDK's)", n, mapped+unexported)
+	}
+}
+
+func TestPairingEnabled(t *testing.T) {
+	off := false
+	relays := []string{"https://relay.example"}
+
+	// Packaged prod defaults set relaysDefaulted=true via ApplyGlobalP2PDefaults.
+	prodDefault := config.Defaults()
+	config.ApplyGlobalP2PDefaults(&prodDefault)
+	prodLanOff := prodDefault
+	prodLanOff.P2P.Enabled = &off
+
+	for _, tc := range []struct {
+		name string
+		p2p  config.P2P
+		want bool
+	}{
+		{"no relays configured", config.P2P{}, false},
+		{"explicit relays with default flags", config.P2P{Global: config.GlobalP2P{RelayUrls: relays}}, true},
+		{"explicit relays with global off (staging pairing)", config.P2P{Global: config.GlobalP2P{Enabled: &off, RelayUrls: relays}}, true},
+		{"explicit relays with global off and lan off", config.P2P{Enabled: &off, Global: config.GlobalP2P{Enabled: &off, RelayUrls: relays}}, false},
+		{"packaged defaults suppressed by p2p.enabled false", prodLanOff.P2P, false},
+		{"packaged defaults with default flags", prodDefault.P2P, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, tc.p2p.PairingEnabled())
+		})
 	}
 }

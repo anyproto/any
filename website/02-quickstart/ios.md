@@ -1,6 +1,6 @@
 ---
 title: iOS
-description: Embed the any server in an iOS app with any.xcframework — a C-archive with nine exported functions — then talk HTTP to it on loopback.
+description: Embed the any server in an iOS app with any.xcframework — a C-archive with ten exported functions — then talk HTTP to it on loopback.
 order: 70
 ---
 # iOS
@@ -19,13 +19,14 @@ Unzip and add `any.xcframework` to your target as an embedded binary. The archiv
 
 ## The surface
 
-The header exposes nine functions. Strings are C strings:
+The header exposes ten functions. Strings are C strings:
 
 | Function | Purpose |
 |----------|---------|
 | `AnyLibStart(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs) -> AnyLibStartResult` | Boot the engine (standalone mode). Blocks until the listener is up. |
 | `AnyLibStartWithMode(…, mode, controlToken) -> AnyLibStartResult` | `AnyLibStart` plus the ownership mode: `"managed"` makes the app the owner — the account arrives over `POST /v1/auth` on every launch and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). Code 5 = bad options. |
 | `AnyLibStartWithTokens(…, mode, controlToken, requireTokens) -> AnyLibStartResult` | `AnyLibStartWithMode` plus `requireTokens`: when non-zero, only a few public routes answer a call without a [token](../operations/security-model.html#requiring-tokens). A `"managed"` app creates its token with `POST /v1/tokens` and the control token, before signing in; a standalone one reads the server's own from the [data dir](../operations/data-dir.html). |
+| `AnyLibStartWithOptions(opts: *AnyLibStartOptions) -> AnyLibStartResult` | Structured start taking an `AnyLibStartOptions` struct (`dataDir`, `listenAddr`, `nodeconfYAML`, `pushPeerId`, `pushAddrs`, `relayUrls`, `mode`, `controlToken`, `globalP2P`, `requireTokens`). `relayUrls` is a comma-separated list of HTTPS iroh relay URLs (validated up front; invalid URLs return code `5`); `globalP2P` is a tristate (`0` default, `1` enabled, `-1` disabled). Explicit `relayUrls` with `globalP2P = -1` keep relay-only [device pairing](../auth/pairing.html) enabled on custom/staging networks without starting permanent global P2P. |
 | `AnyLibSetDeviceState(state) -> AnyLibStartResult` | Report the app's lifecycle state (`0` background, `1` foreground). Checks the loopback listener in either state, replaces it only if dead, updates the SDK device state (flushing dead network connections before returning when due), and returns the live `address` and `listenerGeneration`. Call it off the main thread: in rare cases it can take about a second. Safe when not running (returns code `8` and remembers the state for the next start). |
 | `AnyLibStop()` | Graceful shutdown; waits for the engine to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
 | `AnyLibStopNow()` | Hard stop, returns promptly — for `applicationWillTerminate` or an expiring background task. |
@@ -33,7 +34,7 @@ The header exposes nine functions. Strings are C strings:
 | `AnyLibDumpGoroutines(path) -> int32_t` | Writes every goroutine's stack to `path` (0 ok, 1 when the file cannot be written). For a stop that overruns its deadline; needs no listener. |
 | `AnyLibVersion() -> char *` | The linked archive's version string. Valid for the process lifetime; do **not** free it. |
 
-The three start functions and `AnyLibSetDeviceState` hand back a struct, by value, with everything you need to react:
+The four start functions and `AnyLibSetDeviceState` hand back a struct, by value, with everything you need to react:
 
 ```c
 typedef struct {
@@ -53,7 +54,7 @@ Both buffers are always NUL-terminated, so a long message loses its tail rather 
 | `2` | Bad data dir: empty, or not creatable. |
 | `3` | Boot failed. `message` says why. |
 | `4` | The search index could not be rebuilt: the boot removes an index this build cannot open and recreates it, and the removal or the fresh db failed too. Delete the account's index directory and retry; "reset local data" is the fallback. Only a start that boots an account already on disk returns it; a start that comes up unauthorized (managed, or standalone with no account) reports a failed rebuild on `POST /v1/auth` as `500 internal`. |
-| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, a `nodeconfYAML` that isn't YAML or names no `networkId`, or an invalid `state` passed to `AnyLibSetDeviceState`. A host bug — never retryable. |
+| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, a `nodeconfYAML` that isn't YAML or names no `networkId`, an invalid `relayUrls` entry, `globalP2P = 1` without relays, a `NULL` `AnyLibStartOptions` pointer or out-of-range `globalP2P`, or an invalid `state` passed to `AnyLibSetDeviceState`. A host bug — never retryable. |
 | `6` | The disk is full: the data dir, the account dir or a store could not be written. Free space and retry. A full disk is `6` even when it broke the data dir or an index rebuild; on `POST /v1/auth` it is `507 storage.no_space`. |
 | `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). On `POST /v1/auth` it is `500 sdk.store_corrupt`. |
 | `8` | Not running: `AnyLibSetDeviceState` found no running server; the state is remembered for the next start. |
@@ -140,7 +141,7 @@ let (data, _) = try await URLSession.shared.data(for: req)
 // {"accountId":"A8g1…","created":true,"mnemonic":"w1 … w12"}  ← show the phrase, then never again
 ```
 
-Until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens`, `/v1/local-discovery` returns `401 auth.required` ([Accounts](../auth/accounts.html)).
+Until an account is booted, every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens`, `/v1/local-discovery` returns `401 auth.required` ([Accounts](../auth/accounts.html)).
 
 A created account is open when the call returns, with no network. A login on a device that holds nothing of the account is not: the reply carries `login`, and the routes but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) and `POST /v1/account/access-code` answer `503 auth.login_pending` until the account has synced once from the network or from another device of the account. Show a "waiting for sync" screen and [follow `GET /v1/auth?wait=<revision>`](../auth/accounts.html#create-or-log-in) until `authorized` is true; the wait survives an app restart. Later launches of an account that has synced open at once, offline too.
 

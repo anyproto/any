@@ -28,6 +28,16 @@ func (c *Client) Authorize(ctx context.Context, req api.AuthRequest) (*api.AuthR
 	return &out, nil
 }
 
+// AuthDerive derives the accountId and 32-byte base64 accountKey seed
+// for a BIP-39 mnemonic + optional index. POST /v1/auth/derive.
+func (c *Client) AuthDerive(ctx context.Context, req api.AuthDeriveRequest) (*api.AuthDeriveResponse, error) {
+	var out api.AuthDeriveResponse
+	if err := c.do(ctx, http.MethodPost, "/v1/auth/derive", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Deauthorize tears the account down in place on a managed server,
 // which stays up unauthorized. DELETE /v1/auth.
 func (c *Client) Deauthorize(ctx context.Context) error {

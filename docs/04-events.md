@@ -64,11 +64,14 @@ user-space. The CLI (`any query-subscribe`) and Go client
    - `object_deleted` — the object behind a per-object stream (one
      object's dataset or files) was deleted. Drop the view; a new
      POST for it is refused.
+   - `session_ended` — a device pairing session reached a terminal
+     state (`completed` or `failed`; `33-pairing.md`). Do not
+     reconnect.
    - `open_failed` — the open failed after the stream was committed
      (item 3). `status` / `code` / `message` carry the error envelope.
 
-   Every reason but `object_deleted` and a 4xx `open_failed` means
-   "open a fresh POST".
+   Every reason but `object_deleted`, `session_ended` and a 4xx
+   `open_failed` means "open a fresh POST".
    `overflow` and `drifted` are split so clients can log and back
    off; recovery is identical.
 3. **Wait for `ready` before treating the stream as live.** Errors

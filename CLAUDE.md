@@ -121,7 +121,8 @@ CI and release artifacts: `docs/18-ci.md`.
   map 1:1 onto endpoints.** No convenience endpoints that aggregate SDK
   calls. The consumer-side exceptions are search and backlinks (the
   local index), the event bus and processes, the local store, the editor
-  markdown bridge, catalog setup, and tokens, keys and key requests.
+  markdown bridge, catalog setup, device pairing, and tokens, keys and
+  key requests.
 - **Localhost-only.** The listener refuses non-loopback addresses. There
   is no rate limiting. `/v1` answers `401 auth.required` until an account
   is booted. CORS admits only the fixed desktop-shell allowlist in
@@ -269,5 +270,6 @@ server unreachable. When the server is down, print "start it with
 | `docs/30-global-p2p.md` | global p2p: packaged relays, config block, debug and sync-status surfaces |
 | `docs/31-templates.md` | templates: the `template` collection, copy with `from`, the `any.template` stamp |
 | `docs/32-local-auth.md` | who may call the server: tokens, keys for outside tools, the owner's credential, `auth.requireTokens`, `Host` check |
+| `docs/33-pairing.md` | relay-only device pairing: PAKE sessions, seed-backed wallets, `/v1/auth/derive`, HTTP/SSE and CLI flows |
 | `docs/search/` | search evaluation and tuning decisions |
 | `website/` | public docs site (`website/README.md` has its rules) |

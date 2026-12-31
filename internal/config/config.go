@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/anyproto/any-sync-sdk/pairing"
 	"github.com/anyproto/any-sync/app/logger"
 
 	"github.com/anyproto/any/internal/api"
@@ -172,6 +174,57 @@ type P2P struct {
 // this P2P block as a whole. See GlobalP2P.isEnabled.
 func (p P2P) GlobalEnabled() bool {
 	return p.Global.isEnabled(p.Enabled != nil && !*p.Enabled)
+}
+
+// PairingRelayURLs returns configured relay URLs compatible with relay-only
+// device pairing in first-seen order without duplicates, or nil when disabled.
+func (p P2P) PairingRelayURLs() []string {
+	if !p.pairingRelaysConfigured() {
+		return nil
+	}
+	out := make([]string, 0, len(p.Global.RelayUrls))
+	for _, raw := range p.Global.RelayUrls {
+		if norm, err := pairing.NormalizeRelayURL(raw, p.Global.InsecureRelay); err == nil {
+			if !slices.Contains(out, norm) {
+				out = append(out, norm)
+			}
+		}
+	}
+	return out
+}
+
+// PairingEnabled reports whether relay-only device pairing may run: at least
+// one pairing-compatible relay URL must be configured and enabled.
+func (p P2P) PairingEnabled() bool {
+	return len(p.PairingRelayURLs()) > 0
+}
+
+// HasFilteredOnlyPairingRelays reports whether pairing-eligible relayUrls are
+// configured, but every entry was filtered out as incompatible with pairing.
+func (p P2P) HasFilteredOnlyPairingRelays() bool {
+	return p.pairingRelaysConfigured() && len(p.PairingRelayURLs()) == 0
+}
+
+// HasSkippedPairingRelays reports whether pairing-eligible relayUrls are
+// configured and at least one entry was skipped as incompatible with pairing.
+func (p P2P) HasSkippedPairingRelays() bool {
+	if !p.pairingRelaysConfigured() {
+		return false
+	}
+	for _, raw := range p.Global.RelayUrls {
+		if _, err := pairing.NormalizeRelayURL(raw, p.Global.InsecureRelay); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (p P2P) pairingRelaysConfigured() bool {
+	if len(p.Global.RelayUrls) == 0 {
+		return false
+	}
+	lanOptOut := p.Enabled != nil && !*p.Enabled
+	return p.GlobalEnabled() || (!p.Global.relaysDefaulted && !lanOptOut)
 }
 
 // GlobalP2P controls the internet-wide device-to-device layer: iroh

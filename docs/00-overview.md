@@ -119,6 +119,7 @@ any/
 │   ├── indexer/          search + link index, embedders
 │   ├── localstore/       local store naming + tag fence over the SDK's sdk.db
 │   ├── push/             push notifications (token, topic sync, notify)
+│   ├── qr/               compact UTF-8 half-block terminal QR renderer
 │   ├── version/          binary version string
 │   └── e2e/              full-stack tests (real SDK)
 ├── scripts/              build-any.sh, build-xcframework.sh, fetch-llamacpp.sh
@@ -178,4 +179,6 @@ around it here.
 | [28-well-known-bundles.md](28-well-known-bundles.md) | the usecase catalog |
 | [29-client-model.md](29-client-model.md) | the object model for clients |
 | [31-templates.md](31-templates.md) | templates: the `template` collection, copy with `from` |
+| [32-local-auth.md](32-local-auth.md) | local auth: tokens, keys for outside tools, owner's credential, `Host` check |
+| [33-pairing.md](33-pairing.md) | relay-only device pairing: PAKE sessions, seed-backed wallets, HTTP/SSE and CLI |
 | [search/README.md](search/README.md) | search evaluation and tuning decisions |

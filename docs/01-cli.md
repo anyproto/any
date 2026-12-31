@@ -32,6 +32,7 @@ any run [--config PATH] [--data-dir DIR] [--mode standalone|managed] [--account 
         [--wallet PATH] [--log-level LEVEL]
                                  # start the server (foreground; --addr is the bind address)
 any auth login [--mnemonic ...|--mnemonic-stdin|--account ID] [--index N] [--replace]  # POST /v1/auth
+any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr] [--invert-qr] # relay-only device pairing (joiner)
 any auth logout                  # DELETE /v1/auth (managed servers)
 any auth discard                 # DELETE /v1/auth/login — end a login that waits for its first sync, remove what it made
 any auth status                  # GET /v1/auth
@@ -100,6 +101,37 @@ required or not: it reads the server's own from the data dir
 (`32-local-auth.md` § The server token). A managed server that requires
 tokens takes one in `ANY_TOKEN`; `any token create` with the control token
 makes it.
+
+`any auth pair` (joiner) and `any devices pair` (holder) pair a new device
+over a relay-only tunnel (`33-pairing.md`). Scan mode reads the `ANYPAIR1`
+token from stdin (never a positional argument); prompts, QR art
+(`--invert-qr` / `--invert-qr=false` overriding `COLORFGBG`), sanitized
+metadata, and `keySent` warnings go to stderr. Non-6-digit codes re-prompt;
+at `[y/N]` prompts blank lines re-prompt while `n`, any other non-`y`/`yes`
+answer, or `EOF` declines and cancels the session (input typed ahead before a
+prompt answers the upcoming prompt; consecutive invalid or blank lines are
+capped at 32 attempts before cancelling). `--timeout` bounds
+the short RPCs (`GET /v1/auth`, start, code, confirm), while SSE subscribe and
+post-claim `POST /v1/auth` are unbounded and `/claim` uses at least 30 s.
+On completion stdout prints the sanitized snapshot JSON; on a managed server
+`any auth pair` refuses up front on Unix when stdout points to `/dev/null` or
+is closed (`>&-`), and otherwise includes the claimed `accountKey` on stdout
+(announced on stderr, printed even if the subsequent `POST /v1/auth` fails or
+is interrupted — store it securely, because `/claim` is one-shot; `--replace`
+passes `replace: true` on managed servers, and without it preflight refuses
+when a managed server already runs an account). If writing the JSON to a
+broken stdout pipe fails after `/claim`, the CLI exits non-zero without
+printing the key to stderr and reminds you to check `GET /v1/auth` before
+re-pairing. Signals (`SIGINT`, `SIGTERM`, `SIGHUP` unless ignored, `SIGQUIT`)
+cancel an active session; after a managed `/claim`, `POST /v1/auth` gets a
+short post-signal grace window and `DELETE` is sent only if `POST /v1/auth`
+returns a server HTTP error (if `POST /v1/auth` fails without an HTTP
+response — dropped connection or grace timeout — the CLI states that the
+login outcome is unknown and points at `GET /v1/auth`; on standalone, if
+login already committed before `DELETE`, the CLI reports that the server was
+authorized before the signal). Exit codes follow `exit.go`: `1`
+user/4xx/rejected/signal, `2` server/5xx/stream cut, `3` transport
+unreachable.
 
 `any key create` without an access flag makes a key with no space: it opens
 the spaces the tool creates with it. `any key change` needs at least one
@@ -177,6 +209,8 @@ any devices remove <peerId> --yes                   # DELETE /v1/devices/:peerId
 any devices query [--filter ...] [--sort ...] [--limit N] [--offset N] [--total] [--projection ...]
                                                     # POST /v1/devices/query — raw rows
 any devices subscribe [same flags]                  # POST /v1/devices/query/subscribe (SSE)
+any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]
+                                                    # relay-only device pairing (holder)
 ```
 
 The account's device registry (tech-space `devices` dataset): per-app
@@ -184,7 +218,8 @@ install flags and the active-instance election. `os`/`version` are
 server-stamped on boot; `register` only sets the caller-owned fields.
 `remove` is guarded by `--yes` because tombstones are sticky — a pruned
 peer id can never re-register. Election contract and decision matrix:
-[devices](23-devices.md).
+[devices](23-devices.md). See `33-pairing.md` and the auth summary above for
+`any devices pair`.
 
 ### Spaces
 

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
+	"strings"
 )
 
 // The production global-p2p infrastructure: the iroh relays that
@@ -86,31 +88,60 @@ func validateGlobalP2P(cfg *Config) error {
 	// validates them unconditionally, so a malformed one in a disabled
 	// block still aborts the boot — from inside the SDK, naming
 	// neither the key nor the file the operator wrote it in.
-	for _, list := range []struct {
-		name     string
-		urls     []string
-		insecure bool
-		flag     string
-	}{
-		{"relayUrls", g.RelayUrls, g.InsecureRelay, "insecureRelay"},
-		{"pkarrRelayUrls", g.PkarrRelayUrls, g.InsecurePkarr, "insecurePkarr"},
-	} {
-		for _, raw := range list.urls {
-			u, err := url.Parse(raw)
-			if err != nil || u.Host == "" {
-				return fmt.Errorf("p2p.global.%s: %q is not a URL", list.name, raw)
+	for i, raw := range g.RelayUrls {
+		if err := validateRelayURL(i, raw, g.InsecureRelay); err != nil {
+			return err
+		}
+	}
+	for i, raw := range g.PkarrRelayUrls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: is not a URL", i)
+		}
+		switch u.Scheme {
+		case "https":
+		case "http":
+			if !g.InsecurePkarr {
+				return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: plaintext http:// requires p2p.global.insecurePkarr to allow it", i)
 			}
-			switch u.Scheme {
-			case "https":
-			case "http":
-				if !list.insecure {
-					return fmt.Errorf("p2p.global.%s: %q is plaintext; set p2p.global.%s to allow it",
-						list.name, raw, list.flag)
-				}
-			default:
-				return fmt.Errorf("p2p.global.%s: %q must be http(s)", list.name, raw)
-			}
+		default:
+			return fmt.Errorf("p2p.global.pkarrRelayUrls[%d]: must be http(s)", i)
 		}
 	}
 	return nil
+}
+
+func validateRelayURL(idx int, raw string, allowInsecure bool) error {
+	if raw == "" || strings.TrimSpace(raw) != raw || hasASCIIControl(raw) {
+		return fmt.Errorf("p2p.global.relayUrls[%d]: is not a URL", idx)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("p2p.global.relayUrls[%d]: is not a URL", idx)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+	case "http":
+		if !allowInsecure {
+			return fmt.Errorf("p2p.global.relayUrls[%d]: plaintext http:// requires p2p.global.insecureRelay to allow it", idx)
+		}
+	default:
+		return fmt.Errorf("p2p.global.relayUrls[%d]: must be http(s)", idx)
+	}
+	if portStr := u.Port(); portStr != "" {
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("p2p.global.relayUrls[%d]: has an invalid port", idx)
+		}
+	}
+	return nil
+}
+
+func hasASCIIControl(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }

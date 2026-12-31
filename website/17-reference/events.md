@@ -38,6 +38,7 @@ Rules that hold for every stream:
 | `overflow` | the subscriber's mailbox filled before it drained (query/subscribe: capacity `mailboxCapacity`, default 256, min 16; event bus: 16-deep buffer) | query/subscribe, event bus |
 | `drifted` | the engine could not keep the held window equal to storage: its losses reached `driftBudgetPercent` (default 30) of `limit`, a row could not be read, or the window could not be re-read after a rebuild of its rows | query/subscribe |
 | `object_deleted` | the object behind a per-object stream (one object's dataset, one object's files) was deleted; drop the view, a new POST for it is refused | query/subscribe |
+| `session_ended` | a device pairing session reached a terminal state (`completed` or `failed`; [Device pairing](../auth/pairing.html)); do not reconnect | pairing subscribe |
 
 `overflow` and `drifted` are split only so clients can log and back off sensibly — recovery is identical.
 
@@ -116,6 +117,16 @@ A contact whose profile key arrives later surfaces first in `added` with an empt
 | `status` | `{fileId, objectId, state: "durable"\|"inflight"\|"limited"\|"plan_required", cached, attempts?, lastErr?}` |
 | `lagged` | `{total}` |
 | `closed` | `{reason: "server_shutdown" \| "deauthorized"}` |
+
+## Device pairing
+
+`GET /v1/auth/pair/:id/subscribe` (joiner) and `GET /v1/devices/pair/:id/subscribe` (holder) — see [Device pairing](../auth/pairing.html).
+
+| Frame | Payload |
+|---|---|
+| `ready` | `{}` |
+| `snapshot` | `AuthPairSnapshot` or `DevicePairSnapshot` (`payload` and `code` omitted on SSE) |
+| `closed` | `{reason: "session_ended" \| "server_shutdown"}` (holder also emits `"deauthorized"`) |
 
 ## Event bus
 

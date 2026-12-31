@@ -1,6 +1,7 @@
 package embedded
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/server"
 )
@@ -548,4 +550,61 @@ func TestRequireTokens(t *testing.T) {
 		resp.Body.Close()
 		assert.Equal(t, want, resp.StatusCode, "with a token: %t", token != "")
 	}
+}
+
+func TestRelayUrlsEnablesPairingCapabilityAndRejectsInvalid(t *testing.T) {
+	resetState(t)
+	defer resetState(t)
+
+	for _, tc := range []struct {
+		raw     string
+		wantSub string
+	}{
+		{raw: "http://plaintext-relay.example.com", wantSub: "must use https://"},
+		{raw: "relay.example:443", wantSub: "must use https://"},
+		{raw: "localhost:3340", wantSub: "must use https://"},
+		{raw: "https:relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://user:S3cr3tPW@relay.example", wantSub: "credentials, query, or fragment"},
+		{raw: "https://user:S3cr3tPW/x@relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://user:S3cr3tPWexceeds/x@relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://relay.example/%zz missing host", wantSub: "valid https:// relay URL"},
+		{raw: "https://relay.example?token=S3cr3tPW", wantSub: "credentials, query, or fragment"},
+		{raw: "https://relay.example,https://user:S3cr3tPW@relay-2.example", wantSub: "credentials, query, or fragment"},
+		{raw: "https://r\u00e9lay.example", wantSub: "ASCII host"},
+		{raw: "https://[fe80::1%25eth0]", wantSub: "ASCII host"},
+		{raw: "https://relay.example/" + strings.Repeat("a", 255), wantSub: "exceeds 255 bytes"},
+		{raw: "https://relay.example/a\u200bb", wantSub: "control or invisible"},
+	} {
+		_, err := Start(Options{
+			DataDir:      t.TempDir(),
+			ListenAddr:   loopbackEphemeral,
+			NodeconfYAML: nodeconfFixture(t),
+			RelayUrls:    tc.raw,
+		})
+		require.ErrorIs(t, err, ErrBadOptions, tc.raw)
+		assert.Equal(t, CodeBadOptions, Code(err), tc.raw)
+		assert.Contains(t, err.Error(), tc.wantSub, tc.raw)
+		assert.NotContains(t, err.Error(), "S3cr3tPW", tc.raw)
+		assert.Empty(t, Address())
+	}
+
+	off := false
+	addr, err := Start(Options{
+		DataDir:          t.TempDir(),
+		ListenAddr:       loopbackEphemeral,
+		NodeconfYAML:     nodeconfFixture(t),
+		RelayUrls:        "https://relay.example.com",
+		GlobalP2PEnabled: &off,
+	})
+	require.NoError(t, err)
+	defer Stop(true)
+
+	resp, err := http.Get("http://" + addr + "/v1/auth")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var status api.AuthStatusResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	assert.True(t, status.Capabilities.Pair)
 }

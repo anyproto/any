@@ -27,6 +27,9 @@ type routeAccess struct {
 	// fileLink: a signature in the URL opens the route like a token, for an
 	// <img> or a <video>, which sends no header (file_links.go).
 	fileLink bool
+	// localHost: reject non-loopback Host headers unconditionally before the
+	// engine gate runs, even when auth.requireTokens is false.
+	localHost bool
 }
 
 // routeAccessRules gives every route its access rule, keyed "METHOD
@@ -34,22 +37,30 @@ type routeAccess struct {
 // its handler does, not its method; in doubt, be stricter.
 var routeAccessRules = map[string]routeAccess{
 	// The server and the login.
-	"GET /v1/health":          {rule: accessPublic},
-	"POST /v1/shutdown":       {rule: accessControl},
-	"GET /v1/openapi.json":    {rule: accessAnyToken},
-	"GET /v1/auth":            {rule: accessFull},
-	"POST /v1/auth":           {rule: accessControl},
-	"DELETE /v1/auth":         {rule: accessControl},
-	"DELETE /v1/auth/login":   {rule: accessControl},
-	"POST /v1/tokens":         {rule: accessControl},
-	"GET /v1/keys":            {rule: accessControl},
-	"POST /v1/keys":           {rule: accessControl},
-	"PUT /v1/keys/:id":        {rule: accessControl},
-	"DELETE /v1/keys/:id":     {rule: accessControl},
-	"GET /v1/keys/me":         {rule: accessAnyToken},
-	"GET /v1/local-discovery": {rule: accessFull},
-	"PUT /v1/local-discovery": {rule: accessControl},
-	"GET /v1/debug/p2p":       {rule: accessFull},
+	"GET /v1/health":                  {rule: accessPublic},
+	"POST /v1/shutdown":               {rule: accessControl},
+	"GET /v1/openapi.json":            {rule: accessAnyToken},
+	"GET /v1/auth":                    {rule: accessFull},
+	"POST /v1/auth":                   {rule: accessControl},
+	"POST /v1/auth/derive":            {rule: accessControl, localHost: true},
+	"DELETE /v1/auth":                 {rule: accessControl},
+	"DELETE /v1/auth/login":           {rule: accessControl},
+	"POST /v1/auth/pair":              {rule: accessControl, localHost: true},
+	"GET /v1/auth/pair/:id":           {rule: accessControl, localHost: true},
+	"GET /v1/auth/pair/:id/subscribe": {rule: accessControl, localHost: true},
+	"POST /v1/auth/pair/:id/code":     {rule: accessControl, localHost: true},
+	"POST /v1/auth/pair/:id/confirm":  {rule: accessControl, localHost: true},
+	"POST /v1/auth/pair/:id/claim":    {rule: accessControl, localHost: true},
+	"DELETE /v1/auth/pair/:id":        {rule: accessControl, localHost: true},
+	"POST /v1/tokens":                 {rule: accessControl},
+	"GET /v1/keys":                    {rule: accessControl},
+	"POST /v1/keys":                   {rule: accessControl},
+	"PUT /v1/keys/:id":                {rule: accessControl},
+	"DELETE /v1/keys/:id":             {rule: accessControl},
+	"GET /v1/keys/me":                 {rule: accessAnyToken},
+	"GET /v1/local-discovery":         {rule: accessFull},
+	"PUT /v1/local-discovery":         {rule: accessControl},
+	"GET /v1/debug/p2p":               {rule: accessFull},
 
 	// A tool asks for a key without a token and collects it with the secret
 	// of its request.
@@ -59,25 +70,30 @@ var routeAccessRules = map[string]routeAccess{
 	"PUT /v1/key-requests/:id":          {rule: accessControl},
 
 	// The account.
-	"GET /v1/account":                   {rule: accessAnyToken},
-	"PUT /v1/account/metadata":          {rule: accessFull},
-	"PUT /v1/account/icon":              {rule: accessFull},
-	"GET /v1/account/icon":              {rule: accessFull, fileLink: true},
-	"DELETE /v1/account/icon":           {rule: accessFull},
-	"POST /v1/account/access-code":      {rule: accessFull},
-	"GET /v1/account/limits":            {rule: accessFull},
-	"POST /v1/account/deletion":         {rule: accessControl},
-	"DELETE /v1/account/deletion":       {rule: accessControl},
-	"GET /v1/identities":                {rule: accessFull},
-	"GET /v1/identities/subscribe":      {rule: accessFull},
-	"GET /v1/identities/:identity":      {rule: accessFull},
-	"GET /v1/identities/:identity/icon": {rule: accessFull, fileLink: true},
-	"GET /v1/devices":                   {rule: accessFull},
-	"POST /v1/devices/query":            {rule: accessFull},
-	"POST /v1/devices/query/subscribe":  {rule: accessFull},
-	"PUT /v1/devices/me":                {rule: accessAnyToken},
-	"POST /v1/devices/activate":         {rule: accessFull},
-	"DELETE /v1/devices/:peerId":        {rule: accessFull},
+	"GET /v1/account":                    {rule: accessAnyToken},
+	"PUT /v1/account/metadata":           {rule: accessFull},
+	"PUT /v1/account/icon":               {rule: accessFull},
+	"GET /v1/account/icon":               {rule: accessFull, fileLink: true},
+	"DELETE /v1/account/icon":            {rule: accessFull},
+	"POST /v1/account/access-code":       {rule: accessFull},
+	"GET /v1/account/limits":             {rule: accessFull},
+	"POST /v1/account/deletion":          {rule: accessControl},
+	"DELETE /v1/account/deletion":        {rule: accessControl},
+	"GET /v1/identities":                 {rule: accessFull},
+	"GET /v1/identities/subscribe":       {rule: accessFull},
+	"GET /v1/identities/:identity":       {rule: accessFull},
+	"GET /v1/identities/:identity/icon":  {rule: accessFull, fileLink: true},
+	"GET /v1/devices":                    {rule: accessFull},
+	"POST /v1/devices/query":             {rule: accessFull},
+	"POST /v1/devices/query/subscribe":   {rule: accessFull},
+	"PUT /v1/devices/me":                 {rule: accessAnyToken},
+	"POST /v1/devices/activate":          {rule: accessFull},
+	"POST /v1/devices/pair":              {rule: accessControl, localHost: true},
+	"GET /v1/devices/pair/:id":           {rule: accessControl, localHost: true},
+	"GET /v1/devices/pair/:id/subscribe": {rule: accessControl, localHost: true},
+	"POST /v1/devices/pair/:id/confirm":  {rule: accessControl, localHost: true},
+	"DELETE /v1/devices/pair/:id":        {rule: accessControl, localHost: true},
+	"DELETE /v1/devices/:peerId":         {rule: accessFull},
 
 	// What spans every space or belongs to this device.
 	"GET /v1/datasets":                {rule: accessFull},

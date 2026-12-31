@@ -14,14 +14,15 @@ func mintToken() string {
 	return hex.EncodeToString(buf[:])
 }
 
-// capabilities reports the lifecycle operations this server accepts.
-// Every bit follows the mode: a managed host owns the server's
-// session and lifetime, a standalone server refuses all three.
+// capabilities reports the lifecycle and pairing operations this server
+// accepts. Lifecycle bits follow the ownership mode; Pair follows relay
+// configuration.
 func (d *deps) capabilities() api.AuthCapabilities {
 	managed := d.cfg.Managed()
 	return api.AuthCapabilities{
 		Deauthorize:   managed,
 		SwitchAccount: managed,
 		Shutdown:      managed,
+		Pair:          d.cfg.P2P.PairingEnabled(),
 	}
 }

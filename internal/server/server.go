@@ -148,10 +148,16 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 		deps.deviceStateSeq = 1
 		deps.deviceStateInputSeq = opts.InitialDeviceState.Seq
 	}
+	logPairingRelayConfig(cfg)
 	// Covers every early return past a successful boot (a bind
-	// failure, for one): the engine's goroutines are joined and its
+	// failure, for one): pairing stops first so no background boot
+	// races teardown, then the engine's goroutines are joined and its
 	// resources released. A no-op after the explicit teardown below.
-	defer deps.teardownEngine(lg, api.SubscribeClosedServerShutdown)
+	defer func() {
+		deps.beginShutdown()
+		deps.stopPairing()
+		deps.teardownEngine(lg, api.SubscribeClosedServerShutdown)
+	}()
 
 	switch {
 	case identity != nil:
@@ -239,6 +245,11 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	// Before the address is free: its next server writes a file of this name.
 	_ = os.Remove(tokenFile)
 
+	// Stop pairing before engine teardown so an in-flight standalone
+	// pairing boot either completes before teardown or is refused by
+	// shuttingDown, never racing teardownEngine.
+	deps.beginShutdown()
+	deps.stopPairing()
 	// Tear the engine down first so streaming handlers write their
 	// final `closed` frame and every in-flight request drains before
 	// the listener tears the socket down (bounded by
@@ -259,4 +270,13 @@ func RunWith(ctx context.Context, cfg config.Config, opts RunOptions) error {
 	_ = ln.Close()
 	<-serveErr
 	return nil
+}
+
+func logPairingRelayConfig(cfg config.Config) {
+	switch {
+	case cfg.P2P.HasFilteredOnlyPairingRelays():
+		pairLog.Warn(pairFilteredRelaysWarn)
+	case cfg.P2P.HasSkippedPairingRelays():
+		pairLog.Warn(pairSkippedRelaysWarn)
+	}
 }

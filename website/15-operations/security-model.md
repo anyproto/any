@@ -12,7 +12,7 @@ There are two boundaries. The HTTP socket is **localhost-only**, and its callers
 - The server binds `127.0.0.1` (or another loopback address) and refuses anything else with a clear error. There is no TLS and no rate limiting on the API.
 - **App tokens.** The server's owner creates one with `POST /v1/tokens`, and the app sends it as `Authorization: Bearer <token>`. It opens the whole API but the owner's operations. The server keeps only its hash, in memory, so every token ends when the server stops; one tied to the account also ends on logout and on an account switch.
 - **Keys** are for tools that are not ours. A key lasts until you revoke it and opens the spaces you chose, each to read or to read and write ([below](#keys-for-outside-tools)).
-- **The owner's operations** — signing in and out, switching or deleting the account, creating tokens, managing keys, the local-discovery switch, `POST /v1/shutdown` — need the owner's credential, and no app token or key opens them. A managed server takes the control token its host holds, whether or not tokens are required. A standalone server takes its own token, which it leaves in a file for its user and the CLI sends for you, or none while tokens are optional; it refuses `POST /v1/shutdown`, `DELETE /v1/auth` and account switches to everyone (`403`).
+- **The owner's operations** — signing in and out, deriving an account seed (`/v1/auth/derive`), [device pairing](../auth/pairing.html) (`/v1/auth/pair/*`, `/v1/devices/pair/*`), switching or deleting the account, creating tokens, managing keys, the local-discovery switch, `POST /v1/shutdown` — need the owner's credential, and no app token or key opens them. A managed server takes the control token its host holds, whether or not tokens are required. A standalone server takes its own token, which it leaves in a file for its user and the CLI sends for you, or none while tokens are optional; it refuses `POST /v1/shutdown`, `DELETE /v1/auth` and account switches to everyone (`403`).
 - **Tokens are optional by default**: a call without one is served, but for the owner's operations of a managed server. A token that is sent is always checked. [Requiring them](#requiring-tokens) refuses every call without one.
 - Lifetime stays uid-bounded: any same-user process can `any stop` or `kill` a server, token or not.
 
@@ -32,7 +32,7 @@ It is off by default, and fixed until the server restarts. With it on:
 - every call without a token answers `401 token.invalid`, `/debug/pprof/*` included. Only three calls answer without one: `GET /v1/health`, with `status`, `version` and `tokensRequired: true` and nothing about the account or the network, and the two with which a tool [asks for a key](#a-tool-asks-for-its-key) and collects it. The owner's operations of a managed server take the control token instead (`403 control.forbidden` without it);
 - the `/ui` debug page is not served;
 - an `<img>` or a `<video>` needs a [signed link](#file-links);
-- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`. `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id` and `PUT /v1/key-requests/:id` refuse it without this setting too.
+- a request whose `Host` is not `localhost` or a loopback IP answers `403 request.foreign_host`, which stops a web page whose own domain points at `127.0.0.1`. `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id`, `PUT /v1/key-requests/:id`, `POST /v1/auth/derive`, `/v1/auth/pair/*` and `/v1/devices/pair/*` refuse it without this setting too.
 
 On a standalone server, look through `any key list` before you turn it on, and revoke what you don't know: until then any program on the machine can create a key.
 
@@ -170,7 +170,7 @@ Neither boundary covers an inference request. A model provider reads the prompt 
 | Secret | Where | Notes |
 |---|---|---|
 | mnemonic | standalone: inside `wallet.key`; managed: memory only — the host supplies it over `POST /v1/auth` on every boot | printed once by `any init`; back it up, it is the account |
-| `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the mnemonic and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
+| `wallet.key` | `<account-dir>/wallet.key`, mode 0600 | standalone; holds the account credential (mnemonic or paired 32-byte seed) and this device's key as plain JSON unless a passkey encrypts it (`ANY_WALLET_PASSKEY` or `--passkey-stdin`, never an interactive prompt) — whoever reads a plain file holds the account |
 | `device.key` | `<account-dir>/device.key`, mode 0600 | managed; the device key only — the host supplies the account key on each boot and the server holds it in memory |
 | control token | printed once as `CONTROL_TOKEN <hex>` to the spawning host, or passed in-process | managed; never logged, never on disk; the CLI takes it from `ANY_CONTROL_TOKEN`; the key of [file links](#file-links) is made from it |
 | server token | `<root>/server-<ip>-<port>.token`, mode 0600 | standalone; opens everything on the server at that address; new on every start, removed when a clean shutdown starts; one left by a killed server opens nothing |

@@ -2,13 +2,21 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/anyproto/any-sync-sdk/auth"
 	"github.com/anyproto/any-sync/util/crypto"
 
 	"github.com/anyproto/any/internal/config"
 )
+
+// credential opens the keys an engine boots with: the provider the
+// SDK signs with, and whether this call minted local state (a wallet
+// file or a device key) that a failed boot must remove again. Invoked
+// by bootEngine after the account dir's instance lock is held.
+type credential func(ctx context.Context) (provider auth.Provider, created bool, err error)
 
 // OpenWallet loads or creates the file-backed wallet at path. A
 // non-empty mnemonic seeds creation (restore / second-device path; the
@@ -18,7 +26,20 @@ import (
 // On first generation the returned firstRun flag is true, and the
 // caller is expected to display Mnemonic() once.
 func OpenWallet(path, passkey, mnemonic string, index uint32) (provider *auth.FileProvider, firstRun bool, err error) {
-	p, err := auth.NewFileProvider(auth.FileProviderConfig{Path: path, Passkey: passkey, Mnemonic: mnemonic, Index: index})
+	return openWalletWithSeed(path, passkey, walletSeed{mnemonic: mnemonic, index: index})
+}
+
+func openWalletWithSeed(path, passkey string, seed walletSeed) (provider *auth.FileProvider, firstRun bool, err error) {
+	if fi, err := os.Stat(path); err == nil && !fi.Mode().IsRegular() {
+		return nil, false, fmt.Errorf("open wallet: wallet path is not a regular file")
+	}
+	p, err := auth.NewFileProvider(auth.FileProviderConfig{
+		Path:        path,
+		Passkey:     passkey,
+		Mnemonic:    seed.mnemonic,
+		AccountSeed: seed.accountSeed,
+		Index:       seed.index,
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("open wallet: %w", err)
 	}
@@ -49,21 +70,38 @@ func accountKey(ctx context.Context, p auth.Provider) (crypto.PrivKey, error) {
 	return priv, nil
 }
 
-// credential opens the keys an engine boots with: the provider the
-// SDK signs with, and whether this call minted local state (a wallet
-// file or a device key) that a failed boot must remove again. Invoked
-// by bootEngine after the account dir's instance lock is held.
-type credential func(ctx context.Context) (provider auth.Provider, created bool, err error)
-
 // fileCredential is the standalone custody: the wallet file at path
 // (created from seed when absent), unlocked with the configured
 // passkey. Both keys live in the file.
 func fileCredential(cfg config.Config, path string, seed walletSeed) credential {
 	return func(context.Context) (auth.Provider, bool, error) {
+		defer clear(seed.accountSeed)
 		passkey, err := config.ResolvePasskey(cfg, false)
 		if err != nil {
 			return nil, false, err
 		}
-		return OpenWallet(path, passkey, seed.mnemonic, seed.index)
+		return openWalletWithSeed(path, passkey, seed)
 	}
+}
+
+func (d *deps) standaloneCredential(path string, seed walletSeed) credential {
+	return func(context.Context) (auth.Provider, bool, error) {
+		defer clear(seed.accountSeed)
+		passkey, err := config.ResolvePasskey(d.cfg, false)
+		if err != nil {
+			return nil, false, err
+		}
+		return openExistingOrSeededWallet(path, passkey, seed)
+	}
+}
+
+// openExistingOrSeededWallet opens the wallet at path; without a seed a
+// missing file returns errAccountNotFound rather than minting a new wallet.
+func openExistingOrSeededWallet(path, passkey string, seed walletSeed) (provider *auth.FileProvider, firstRun bool, err error) {
+	if seed.mnemonic == "" && len(seed.accountSeed) == 0 {
+		if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
+			return nil, false, errAccountNotFound
+		}
+	}
+	return openWalletWithSeed(path, passkey, seed)
 }

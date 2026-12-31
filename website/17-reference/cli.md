@@ -39,6 +39,7 @@ any run  [--config PATH] [--data-dir PATH] [--mode standalone|managed] [--accoun
          [--addr host:port] [--wallet PATH] [--passkey-stdin]
          [--log-level debug|info|warn|error]
 any auth login [--mnemonic …|--mnemonic-stdin|--account ID] [--index N] [--replace]   # POST /v1/auth
+any auth pair [--scan] [--device-name NAME] [--replace] [--yes] [--no-qr] [--invert-qr]  # relay-only device pairing (joiner)
 any auth logout                                                   # DELETE /v1/auth (managed)
 any auth discard                                                  # DELETE /v1/auth/login: cancel a waiting login
 any auth status                                                   # GET /v1/auth
@@ -59,6 +60,8 @@ any version                                                       # binary versi
 `--mode managed` starts a host-owned server: it never resolves an account from disk, the phrase arrives over `POST /v1/auth` on every launch, and it prints its control token as the second stdout line (`CONTROL_TOKEN <hex>`). `auth login --replace` (switch in place) and `auth logout` are managed-only and need that token (`ANY_CONTROL_TOKEN`); `account delete`, `account revert-deletion`, `token create` and `key` need it on a managed server. `any stop` sends no HTTP and takes no `--addr`: it finds the server by its held account lock and signals it — so it works against a wedged server and one on an ephemeral port; a standalone server refuses `POST /v1/shutdown`. Not available on Windows (no signal to send — stop the server with Ctrl-C).
 
 `any init` creates the data dir and an account wallet, printing the BIP-39 mnemonic to stderr once; a mnemonic that cannot be written fails it (exit 1) with the wallet already created. With `--mnemonic` / `--mnemonic-stdin` it restores an existing account (same phrase, same account id, a fresh device key) — prefer stdin so the phrase stays out of shell history. `--index` defaults to 1 (the any derivation index; 0 restores an anytype-derived account); `--new` forces an additional account. `any run` never creates wallets: with no resolvable account it starts unauthorized and waits for `any auth login`. See [Accounts](../auth/accounts.html).
+
+`any auth pair` (joiner; displays by default, or scans with `--scan`) and `any devices pair` (holder; scans by default, or displays with `--display`; `--scan` is also accepted) run relay-only device pairing. `--device-name` names the joining device (`auth pair`), `--replace` switches a managed server (`auth pair`), `--yes` skips `[y/N]` prompts, `--no-qr` omits QR art, and `--invert-qr` / `--invert-qr=false` overrides `COLORFGBG`. Scan mode reads the `ANYPAIR1` token from stdin (never as a positional argument); prompts, QR art, sanitized metadata, and `keySent` warnings go to stderr, and input typed ahead answers the upcoming prompt. Stdout prints only the final sanitized snapshot JSON; on a managed server, `any auth pair` refuses up front on Unix when stdout points to `/dev/null` or is closed (`>&-`), and otherwise includes the claimed `accountKey` on stdout (store it securely because `/claim` is one-shot). Signals (`SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`) cancel an active session before exiting; after a managed `/claim`, `POST /v1/auth` gets a 5 s post-signal grace window and reports an unknown outcome pointing at `GET /v1/auth` if no HTTP reply arrives. See [Device pairing](../auth/pairing.html).
 
 ## Account, identities, devices
 
@@ -81,6 +84,7 @@ any devices activate <app> [--peer <peerId>]
 any devices remove <peerId> --yes                    # permanent for that peer id
 any devices query     [--filter J] [--sort K] [--limit N] [--offset N] [--total] [--projection P]
 any devices subscribe [same flags]
+any devices pair [--display | --scan] [--yes] [--no-qr] [--invert-qr]                 # relay-only device pairing (holder)
 ```
 
 `GET /v1/account` has no subcommand — call it with `curl`.

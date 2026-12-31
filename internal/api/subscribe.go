@@ -78,6 +78,11 @@ const (
 	// open failed after the 200 stream was committed. Status, Code and
 	// Message carry the error envelope: act on them as on the envelope.
 	SubscribeClosedOpenFailed = "open_failed"
+
+	// SubscribeClosedSessionEnded — only on pairing subscribe streams.
+	// The pairing session reached a terminal state (completed or failed)
+	// and its final snapshot has been delivered.
+	SubscribeClosedSessionEnded = "session_ended"
 )
 
 // QuerySubscribeSnapshot is the data payload of the `event: snapshot`

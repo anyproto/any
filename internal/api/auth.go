@@ -25,6 +25,10 @@ type AuthCapabilities struct {
 	SwitchAccount bool `json:"switchAccount"`
 	// Shutdown: POST /v1/shutdown stops the server.
 	Shutdown bool `json:"shutdown"`
+	// Pair: POST /v1/auth/pair and POST /v1/devices/pair may run
+	// (relay URLs configured and pairing enabled). Can be true in
+	// either mode.
+	Pair bool `json:"pair"`
 }
 
 // LoginState describes a login that waits for the account's first
@@ -75,7 +79,8 @@ type AuthStatusResponse struct {
 	// Mode is the server's ownership mode, fixed at launch.
 	Mode string `json:"mode" enums:"standalone,managed"`
 	// Capabilities lists which lifecycle operations this server
-	// accepts; every bit is false on a standalone server.
+	// accepts. Deauthorize, SwitchAccount and Shutdown are managed-only;
+	// Pair reflects whether relay-only pairing is enabled.
 	Capabilities AuthCapabilities `json:"capabilities"`
 	// Accounts are the wallets on disk (standalone only — a managed
 	// server holds no keys and reports an empty list; the client owns
@@ -83,12 +88,16 @@ type AuthStatusResponse struct {
 	Accounts []AuthAccount `json:"accounts"`
 }
 
-// AuthRequest is the POST /v1/auth body. Mnemonic and AccountId are
-// mutually exclusive; with neither set a fresh account is generated.
+// AuthRequest is the POST /v1/auth body. Mnemonic, AccountKey and
+// AccountId are pairwise mutually exclusive; with none set a fresh
+// account is generated.
 type AuthRequest struct {
 	// Mnemonic restores (or first-creates) the account derived from
 	// this BIP-39 phrase.
 	Mnemonic string `json:"mnemonic,omitempty"`
+	// AccountKey is a base64-encoded 32-byte Ed25519 account seed
+	// (paired device or host-derived key, without a recovery phrase).
+	AccountKey string `json:"accountKey,omitempty"`
 	// AccountId selects an account that already has a local wallet
 	// (standalone only).
 	AccountId string `json:"accountId,omitempty"`
@@ -100,6 +109,22 @@ type AuthRequest struct {
 	// the one this request names, tearing the current engine down
 	// first. Without it a different account is refused. Never implied.
 	Replace bool `json:"replace,omitempty"`
+}
+
+// AuthDeriveRequest is the POST /v1/auth/derive body.
+type AuthDeriveRequest struct {
+	// Mnemonic is the BIP-39 recovery phrase to derive from.
+	Mnemonic string `json:"mnemonic" validate:"required"`
+	// Index is the SLIP-10 account index. Omitted means 1 (the `any`
+	// default); pass 0 for anytype-derived accounts.
+	Index *uint32 `json:"index,omitempty"`
+}
+
+// AuthDeriveResponse is the POST /v1/auth/derive reply.
+type AuthDeriveResponse struct {
+	AccountId string `json:"accountId"`
+	// AccountKey is the base64-encoded 32-byte Ed25519 account seed.
+	AccountKey string `json:"accountKey"`
 }
 
 // AuthResponse is the POST /v1/auth reply.

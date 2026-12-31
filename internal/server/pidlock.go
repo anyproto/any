@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -14,7 +15,10 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
-var pidLockLog = logger.NewNamed("pidlock")
+var (
+	pidLockLog    = logger.NewNamed("pidlock")
+	testOnTryLock func(attempt int) // tests only
+)
 
 // Lock is the single-instance lock on an account dir: an exclusive OS
 // file lock on <dir>/server.lock (flock(2) on unix, LockFileEx with
@@ -26,9 +30,10 @@ var pidLockLog = logger.NewNamed("pidlock")
 // blocks nobody. server.pid is advisory — it never decides who holds the
 // lock, and it can name a dead process whenever the lock is free.
 //
-// Neither file is removed, on release or on crash. Unlinking a file
-// under an OS lock lets the next process create a fresh inode and lock
-// THAT, so both would hold "the" lock.
+// Neither file is removed on normal release or on crash. Unlinking a
+// file under an OS lock lets the next process create a fresh inode and
+// lock THAT, so both would hold "the" lock. Only an aborted first boot
+// of a new account dir and DELETE /v1/auth/login remove them.
 //
 // The lock file is opened only here: on aix/solaris/illumos gofrs/flock
 // falls back to POSIX fcntl records, which any close of any descriptor
@@ -53,15 +58,45 @@ const (
 func Acquire(dir string) (*Lock, error) {
 	lockPath, pidPath := config.LockPath(dir), config.PIDPath(dir)
 
-	fl := flock.New(lockPath)
-	var ok bool
+	var (
+		fl  *flock.Flock
+		ok  bool
+		err error
+	)
 	for attempt := 0; ; attempt++ {
-		var err error
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create account dir %s: %w", dir, err)
+		}
+
+		fl = flock.New(lockPath)
 		ok, err = fl.TryLock()
 		if err != nil {
+			_ = fl.Close()
+			if errors.Is(err, os.ErrNotExist) && attempt < acquireProbeRetries {
+				time.Sleep(acquireProbeDelay)
+				continue
+			}
 			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
 		}
-		if ok || attempt == acquireProbeRetries {
+		if ok {
+			if hook := testOnTryLock; hook != nil {
+				hook(attempt)
+			}
+			// Verify the locked handle still matches the live directory entry;
+			// an aborting peer may have unlinked server.lock before releasing it.
+			if lockedFileMatchesPath(fl, lockPath) {
+				break
+			}
+			_ = fl.Unlock()
+			ok = false
+			if attempt == acquireProbeRetries {
+				break
+			}
+			time.Sleep(acquireProbeDelay)
+			continue
+		}
+		_ = fl.Close()
+		if attempt == acquireProbeRetries {
 			break
 		}
 		time.Sleep(acquireProbeDelay)
@@ -82,13 +117,19 @@ func Acquire(dir string) (*Lock, error) {
 }
 
 // Release drops the OS lock and closes the lock file. Safe to call from
-// a defer — no-op on a nil Lock (the mobile build's bypass). The lock
-// and pid files stay on disk by design.
+// a defer — no-op on a nil Lock (the mobile build's bypass). Release
+// itself leaves the lock and pid files on disk.
 func (l *Lock) Release() error {
 	if l == nil {
 		return nil
 	}
 	return l.fl.Unlock()
+}
+
+func lockedFileMatchesPath(fl *flock.Flock, lockPath string) bool {
+	stLocked, errLocked := fl.Stat()
+	stPath, errPath := os.Stat(lockPath)
+	return errLocked == nil && errPath == nil && os.SameFile(stLocked, stPath)
 }
 
 // ErrLocked is returned when Acquire finds another process holding the

@@ -8,6 +8,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/anyproto/any/internal/api"
 	"github.com/anyproto/any/internal/config"
 	"github.com/anyproto/any/internal/embedded"
 )
@@ -229,5 +231,96 @@ func TestStopWhenNotRunning(t *testing.T) {
 	reset(t)
 	if err := Stop(); err != nil {
 		t.Fatalf("Stop with no server running: %v", err)
+	}
+}
+
+func TestStartWithOptions(t *testing.T) {
+	reset(t)
+	defer reset(t)
+
+	nilRes := StartWithOptions(nil)
+	require.Equal(t, embedded.CodeBadOptions, nilRes.Code)
+	assert.NotEmpty(t, nilRes.Message)
+
+	for _, badGlobal := range []int32{-2, 2, 99} {
+		res := StartWithOptions(&StartOptions{
+			DataDir:      t.TempDir(),
+			ListenAddr:   loopbackEphemeral,
+			NodeconfYAML: nodeconfFixture(t),
+			GlobalP2P:    badGlobal,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.Code, "GlobalP2P=%d", badGlobal)
+		assert.NotEmpty(t, res.Message)
+	}
+
+	for _, badRelay := range []string{"http://relay.example.com", "not-a-url"} {
+		res := StartWithOptions(&StartOptions{
+			DataDir:      t.TempDir(),
+			ListenAddr:   loopbackEphemeral,
+			NodeconfYAML: nodeconfFixture(t),
+			RelayUrls:    badRelay,
+		})
+		require.Equal(t, embedded.CodeBadOptions, res.Code, "RelayUrls=%q", badRelay)
+		assert.NotEmpty(t, res.Message)
+	}
+
+	// Staging/custom nodeconf with explicit relays and GlobalP2PDisabled keeps
+	// pairing enabled in GET /v1/auth capabilities.
+	res := StartWithOptions(&StartOptions{
+		DataDir:      t.TempDir(),
+		ListenAddr:   loopbackEphemeral,
+		NodeconfYAML: nodeconfFixture(t),
+		RelayUrls:    "https://relay.example.com",
+		GlobalP2P:    GlobalP2PDisabled,
+	})
+	require.Equal(t, embedded.CodeOK, res.Code, res.Message)
+	resp, err := http.Get("http://" + res.Address + "/v1/auth")
+	require.NoError(t, err)
+	var status api.AuthStatusResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	resp.Body.Close()
+	assert.True(t, status.Capabilities.Pair)
+	require.NoError(t, Stop())
+
+	// GlobalP2PEnabled on custom network without relays is rejected up front.
+	noRelays := StartWithOptions(&StartOptions{
+		DataDir:      t.TempDir(),
+		ListenAddr:   loopbackEphemeral,
+		NodeconfYAML: nodeconfFixture(t),
+		GlobalP2P:    GlobalP2PEnabled,
+	})
+	require.Equal(t, embedded.CodeBadOptions, noRelays.Code)
+	assert.NotEmpty(t, noRelays.Message)
+
+	// StartOptions.String must redact ControlToken.
+	s := (&StartOptions{
+		DataDir:      "/d",
+		ListenAddr:   loopbackEphemeral,
+		Mode:         "managed",
+		ControlToken: "super-secret-control-token",
+		RelayUrls:    "https://relay.example.com",
+	}).String()
+	assert.NotContains(t, s, "super-secret-control-token")
+	assert.Contains(t, s, "[REDACTED]")
+	assert.Equal(t, "<nil>", (*StartOptions)(nil).String())
+
+	// GlobalP2PEnabled and GlobalP2PDefault with RequireTokens boot cleanly.
+	for _, g := range []int32{GlobalP2PDefault, GlobalP2PEnabled} {
+		res = StartWithOptions(&StartOptions{
+			DataDir:       t.TempDir(),
+			ListenAddr:    loopbackEphemeral,
+			NodeconfYAML:  nodeconfFixture(t),
+			RelayUrls:     "https://relay.example.com",
+			Mode:          "managed",
+			ControlToken:  "tok",
+			GlobalP2P:     g,
+			RequireTokens: true,
+		})
+		require.Equal(t, embedded.CodeOK, res.Code, "GlobalP2P=%d: %s", g, res.Message)
+		resp, err := http.Get("http://" + res.Address + "/v1/auth")
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		require.NoError(t, Stop())
 	}
 }

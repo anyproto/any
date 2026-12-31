@@ -23,6 +23,9 @@ type Identity struct {
 	// WalletPath is the wallet file to open. Empty under managed
 	// custody, where the account key never touches disk.
 	WalletPath string
+	// DeviceName is an optional initial display name seeded on first
+	// device-registry registration when the device's row has no name yet.
+	DeviceName string
 }
 
 // keyPath is the key file this identity's custody keeps in the account

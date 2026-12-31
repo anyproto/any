@@ -45,7 +45,9 @@ required.
 | list, create, change and revoke keys | `GET` / `POST /v1/keys`, `PUT` / `DELETE /v1/keys/:id` |
 | list the requests for a key, allow or deny one | `GET /v1/key-requests`, `PUT /v1/key-requests/:id` |
 | open, switch or sign out the account | `POST` / `DELETE /v1/auth` |
+| derive an account seed from a mnemonic | `POST /v1/auth/derive` |
 | end a login that waits for its first sync | `DELETE /v1/auth/login` |
+| pair a joining device or a new device | `/v1/auth/pair/*`, `/v1/devices/pair/*` |
 | delete the account, or revert that | `POST` / `DELETE /v1/account/deletion` |
 | switch local discovery | `PUT /v1/local-discovery` |
 | stop the server | `POST /v1/shutdown` |
@@ -568,8 +570,9 @@ auth:
 ```
 
 or with `ANY_AUTH_REQUIRE_TOKENS=true`, `embedded.Options.RequireTokens`,
-or the `requireTokens` argument of `Mobile.startWithTokens` and
-`AnyLibStartWithTokens`. It is fixed for the life of the process.
+or the `requireTokens` field/argument of `Mobile.startWithTokens`,
+`Mobile.startWithOptions`, `AnyLibStartWithTokens`, and
+`AnyLibStartWithOptions`. It is fixed for the life of the process.
 
 **On a standalone server, look through `any key list` first** and revoke what
 you don't know: while tokens are optional, any program on the machine can
@@ -589,9 +592,11 @@ With tokens required:
   `localhost` or a loopback IP, on any port. This stops a web page whose
   own domain resolves to `127.0.0.1`: it is same-origin with itself, so
   CORS does not. The Android emulator's `10.0.2.2` is refused too; forward
-  the port instead (`adb reverse`). `POST /v1/tokens`, `POST /v1/keys`, `PUT
-  /v1/keys/:id` and `PUT /v1/key-requests/:id` refuse it while tokens are
-  optional too: a key made then would still work later.
+  the port instead (`adb reverse`). Seventeen routes refuse it while tokens
+  are optional too — `POST /v1/tokens`, `POST /v1/keys`, `PUT /v1/keys/:id`,
+  `PUT /v1/key-requests/:id`, `POST /v1/auth/derive`, all seven
+  `/v1/auth/pair*` routes, and all five `/v1/devices/pair*` routes — because
+  a key, seed or pairing grant made then would still work later.
 - **`GET /v1/health` without a token tells only this much**, enough to find
   the server and learn that it wants a token:
 
@@ -605,8 +610,8 @@ off. A server without the field has no tokens.
 ## The check
 
 With tokens required, the `Host` check comes first, ahead of CORS. While they
-are optional, only the four routes named there have it, after the check of the
-token. One middleware does the rest. It runs after routing and ahead of the
+are optional, only the seventeen routes listed in the foreign-`Host` bullet
+above have it, after the check of the token. One middleware does the rest. It runs after routing and ahead of the
 engine gate, and it goes by one table: `routeAccessRules` in
 `internal/server/route_access.go` holds a rule for every route, in `/v1`
 and outside it. **A new route needs its rule there**; a test fails without
@@ -629,7 +634,7 @@ CORS preflights carry no credentials and are answered before the check;
 | `403 token.forbidden` | the token is valid and does not open this route, this space or this field |
 | `403 control.forbidden` | managed: the control token is missing or wrong |
 | `401 auth.required` | no account is open: the call needs one, or it carries a token the server does not know, or a file link |
-| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call is one of the four above |
+| `403 request.foreign_host` | `Host` names another machine, and tokens are required or the call is one of the seventeen routes listed in the foreign-`Host` bullet above |
 | `403 request.from_web_page` | a request for a key with an `Origin` header |
 
 ## What it does not do

@@ -159,9 +159,16 @@ type deps struct {
 	// authMu serializes engine lifecycle: boot (POST /v1/auth vs.
 	// server.Run), teardown (shutdown, DELETE /v1/auth) and the switch
 	// that chains the two. Never taken by a request handler — teardown
-	// holds it while draining the gate. eng is the live engine.
-	authMu sync.Mutex
-	eng    *engine
+	// holds it while draining the gate. eng is the live engine;
+	// shuttingDown refuses new boots once process shutdown starts.
+	authMu       sync.Mutex
+	eng          *engine
+	shuttingDown bool
+
+	// pairing coordinates active joiner and holder device-pairing
+	// sessions. Created lazily via pairingMgr().
+	pairingOnce sync.Once
+	pairing     atomic.Pointer[pairingManager]
 
 	// Boot inputs for the deferred-auth path: the resolved root data
 	// dir, the effective config and the server's run context (engine
@@ -240,12 +247,22 @@ func (d *deps) refreshGrantsOnManualSync(spaceId string) {
 // Health and auth status run outside the guard middleware, so the read
 // takes the gate itself: a teardown in progress answers "".
 func (d *deps) accountID() string {
+	account, _ := d.accountAndPeerID()
+	return account
+}
+
+// accountAndPeerID returns the booted account id and device peer id
+// under a single gate hold, or ("", "") while unauthorized.
+func (d *deps) accountAndPeerID() (accountId, peerId string) {
 	h := d.enterGate()
 	if h == nil {
-		return ""
+		return "", ""
 	}
 	defer d.gate.leave(h)
-	return d.account
+	if d.sdk == nil {
+		return d.account, ""
+	}
+	return d.account, d.sdk.PeerId()
 }
 
 // bootstrapping reports whether the booted SDK's background boot pass

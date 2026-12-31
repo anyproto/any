@@ -26,8 +26,10 @@ that show it working.
   resolve the whole layer off.
 - **Enablement is derived, not defaulted.** `p2p.global.enabled` absent
   means "on exactly when relay URLs are known". An explicit `false`
-  always wins and leaves no iroh endpoint, no UDP socket and no relay
-  session; `ANY_P2P_GLOBAL_ENABLED` is the same switch without a file.
+  always wins for permanent global P2P (no standing iroh endpoint or
+  relay session; see § Relay-only device pairing below for ephemeral
+  pairing tunnels); `ANY_P2P_GLOBAL_ENABLED` is the same switch without
+  a file.
 - **An explicit `p2p.enabled: false` turns both layers off.** The two
   are independent and `p2p.enabled: false` with
   `p2p.global.enabled: true` remains a valid setup — but a config whose
@@ -140,3 +142,41 @@ close after five idle minutes.
 While a sync node stream is up, global peers receive nothing: head
 updates go through the nodes. A device with no node stream asks its
 connected global peers for pushes and becomes their sole path.
+
+## Relay-only device pairing
+
+Device pairing (`33-pairing.md`) reuses `p2p.global.relayUrls` on ephemeral,
+relay-only iroh endpoints (no local addresses advertised, no hole punching,
+no space-record ticket). This is the single enablement rule
+(`config.P2P.PairingEnabled()`, surfaced in `GET /v1/auth` →
+`capabilities.pair`):
+
+- Pairing is enabled iff `config.P2P.PairingRelayURLs()` is non-empty —
+  that is, `p2p.global.relayUrls` contains at least one clean HTTP(S)
+  origin/path URL accepted by `pairing.NormalizeRelayURL` (ASCII host, no
+  userinfo, query, fragment, IPv6 zone ID, or disallowed control/invisible
+  characters, and at most 255 bytes) **and**
+  either global P2P is enabled or the relays were configured explicitly and
+  `p2p.enabled` is not `false`. Pairing skips configured relays that fail
+  those checks (deduplicating normalized URLs) and logs one boot-time `WARN`
+  (without URLs or secrets) whenever any configured relay is skipped or all
+  are filtered out; both devices must share at
+  least one usable pairing relay. Note: do not put secrets anywhere in
+  `p2p.global.relayUrls` (userinfo, query, or path) — a device's advertised
+  endpoint ticket carries its home relay URL verbatim (replicating to members
+  of shared spaces and appearing in `GET /v1/debug/p2p`).
+- On the embedded production network, packaged relays enable pairing by
+  default unless `p2p.enabled: false` or `p2p.global.enabled: false`
+  (with no explicit `relayUrls`) suppresses them. In particular, a
+  production mobile build that disables global P2P (`GlobalP2P = -1`)
+  without passing explicit `RelayUrls` cannot pair (`capabilities.pair:
+  false`).
+- On a custom or staging network, passing explicit `p2p.global.relayUrls`
+  enables pairing even when `p2p.global.enabled: false` turns off permanent
+  global P2P, unless `p2p.enabled: false` disables P2P altogether.
+- Embedded mobile hosts supply comma-separated HTTPS relay URLs and the
+  `GlobalP2P` tristate through `embedded.Options.RelayUrls`, Android
+  `Mobile.startWithOptions(StartOptions)`, or iOS
+  `AnyLibStartWithOptions(AnyLibStartOptions)`. Invalid `relayUrls` (not
+  HTTPS or rejected by `pairing.NormalizeRelayURL`) or `globalP2P = 1`
+  without relays fail up front with code `5` (`CodeBadOptions`).

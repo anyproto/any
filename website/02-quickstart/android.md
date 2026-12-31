@@ -26,12 +26,13 @@ dependencies {
 
 ## The surface
 
-The binding is deliberately flat — top-level functions over strings, plus one result type:
+The binding is deliberately flat — top-level functions over strings, plus `StartOptions` and `StartResult`:
 
 | Function | Purpose |
 |----------|---------|
 | `Mobile.startWithResult(dataDir, listenAddr, nodeconfYAML, pushPeerId, pushAddrs, mode, controlToken) -> StartResult` | Boot the server. Returns once the listener is bound or the boot failed, and never throws: `code` says which. `mode` `""` (or `"standalone"`) boots the account on disk inside the start. `"managed"` makes the app the owner: the account arrives over `POST /v1/auth` on every launch, keys never touch disk, and sign-out / switch / shutdown need `controlToken` (`X-Any-Control-Token`). |
 | `Mobile.startWithTokens(…, mode, controlToken, requireTokens) -> StartResult` | `startWithResult` plus `requireTokens`: with `true` only a few public routes answer a call without a [token](../operations/security-model.html#requiring-tokens). A `"managed"` app creates its token with `POST /v1/tokens` and the control token, before signing in; a standalone one reads the server's own from the [data dir](../operations/data-dir.html). |
+| `Mobile.startWithOptions(opts: StartOptions) -> StartResult` | Structured start taking a `StartOptions` bag (`dataDir`, `listenAddr`, `nodeconfYAML`, `pushPeerId`, `pushAddrs`, `relayUrls`, `mode`, `controlToken`, `globalP2P`, `requireTokens`). `relayUrls` is a comma-separated list of HTTPS iroh relay URLs (validated up front; invalid URLs return code `5`); `globalP2P` is a tristate (`Mobile.GlobalP2PDefault` = `0`, `Mobile.GlobalP2PEnabled` = `1`, `Mobile.GlobalP2PDisabled` = `-1`). Setting explicit `relayUrls` with `GlobalP2PDisabled` keeps relay-only [device pairing](../auth/pairing.html) enabled on custom/staging networks without starting permanent global P2P. |
 | `Mobile.setDeviceState(state) -> StartResult` | Report the app's lifecycle state (`Mobile.DeviceBackground` = `0`, `Mobile.DeviceForeground` = `1`). Checks the loopback listener in either state, replaces it only if dead, updates the SDK device state (flushing hung network dials before returning when due), and returns the live `address` and `listenerGeneration`. Call it off the main thread: in rare cases it can take about a second. Safe when not running (returns code `8` and remembers the state for the next start). |
 | `Mobile.address()` | The actually bound `host:port`. Differs from `listenAddr` when you passed `:0`. Empty when not running. |
 | `Mobile.stop()` | Graceful shutdown; waits for the server to exit and returns its heap to the OS. Call it off the main thread. Safe when not running. |
@@ -51,7 +52,7 @@ The binding is deliberately flat — top-level functions over strings, plus one 
 | `2` | Bad data dir: empty, or not creatable. |
 | `3` | Boot failed. `message` says why. |
 | `4` | The boot could not rebuild a search index it refused. Delete the account's index directory (`<dataDir>/<accountId>/index`) and retry — the index is a derived cache, so nothing syncable is lost; "reset local data" is the fallback. |
-| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, a `nodeconfYAML` that isn't YAML or names no `networkId`, or an invalid `state` passed to `Mobile.setDeviceState`. A host bug — never retryable. |
+| `5` | Bad options: an unknown `mode`, `"managed"` without a `controlToken`, a `nodeconfYAML` that isn't YAML or names no `networkId`, an invalid `relayUrls` entry, `globalP2P = 1` without relays, a `nil` `StartOptions` or out-of-range `globalP2P`, or an invalid `state` passed to `Mobile.setDeviceState`. A host bug — never retryable. |
 | `6` | The disk is full: the data dir, the account dir or a store could not be written. Free space and retry. A full disk is `6` even when it broke the data dir or an index rebuild. |
 | `7` | The account's SDK store has a broken header or a page fails its checksum while opening (in the quick check on a dirty open or a later read). It is never repaired in place: remove `sdk.db` and the files named after it from `<dataDir>/<accountId>/sdk/` (the `accountId` that `POST /v1/auth` returned) and start again. The SDK replays the synced trees into a fresh store; what lived only in `sdk.db` is lost: the local store, local-scope values and the files bookkeeping (durable files download again, files not yet durable are gone). |
 | `8` | Not running: `Mobile.setDeviceState` found no running server; the state is remembered for the next start. |
@@ -131,7 +132,7 @@ POST http://$addr/v1/auth      { "mnemonic": "w1 … w12" }
 
 A created account is open when the call returns, with no network. A login on a device that holds nothing of the account is not: the reply carries `login`, and every other route but the [revert of a pending deletion](../auth/accounts.html#deleting-the-account-from-the-network) and `POST /v1/account/access-code` answers `503 auth.login_pending` until the account has synced once from the network or from another device of the account. Show a "waiting for sync" screen and [follow `GET /v1/auth?wait=<revision>`](../auth/accounts.html#create-or-log-in) until `authorized` is true, on a client whose read timeout is above 25 s (`OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS)`; the default is 10 s); the wait survives an app restart, and an account that has synced opens at once on later launches, offline too.
 
-Until an account is booted every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/tokens`, `/v1/local-discovery` answers `401 auth.required`. On later launches a standalone server finds the wallet in `filesDir` and boots the engine on `startWithResult`; a managed one waits for `POST /v1/auth` again ([Accounts](../auth/accounts.html)).
+Until an account is booted every route except `/v1/health`, `/v1/shutdown`, `/v1/openapi.json`, `/v1/auth`, `/v1/auth/derive`, `/v1/auth/pair*`, `/v1/tokens`, `/v1/local-discovery` answers `401 auth.required`. On later launches a standalone server finds the wallet in `filesDir` and boots the engine on `startWithResult`; a managed one waits for `POST /v1/auth` again ([Accounts](../auth/accounts.html)).
 
 ## Then it is just HTTP
 

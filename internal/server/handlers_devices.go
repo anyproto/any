@@ -31,6 +31,7 @@ func registerDevicesRoutes(g *echo.Group, d *deps) {
 	g.POST("/devices/query/subscribe", d.devicesQuerySubscribe)
 	g.PUT("/devices/me", d.deviceUpdateMe)
 	g.POST("/devices/activate", d.deviceActivate)
+	registerDevicePairRoutes(g, d)
 	g.DELETE("/devices/:peerId", d.deviceDelete)
 }
 

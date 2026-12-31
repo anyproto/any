@@ -18,7 +18,7 @@ order: 30
 ├── network.json  server.*       #   its data stays directly at the root
 ├── sdk/  index/  files/         #   exactly as below
 └── <accountId>/                 # every other account
-    ├── wallet.key               # standalone: mnemonic + device key (mode 0600)
+    ├── wallet.key               # standalone: mnemonic (or paired 32-byte seed) + device key (mode 0600)
     ├── device.key               # managed: cached device key (mode 0600); the account key is never written
     ├── network.json             # the any-sync network this account's data belongs to
     ├── login.json               # only for an account logged in on this device: pending until its first sync, then complete
@@ -30,13 +30,13 @@ order: 30
     └── index/                   # local search and link index (index.db) — owned by the indexer
 ```
 
-A `wallet.key` directly at the root is the legacy flat layout: it acts as the default account with its data flat at the root, and nothing migrates it. New accounts always nest. A standalone server keeps the mnemonic and the device key in `wallet.key`, plain JSON unless a passkey encrypts it; a managed server never writes the account key and caches only the device key in `device.key`, minted once so every login keeps the same peer id.
+A `wallet.key` directly at the root is the legacy flat layout: it acts as the default account with its data flat at the root, and nothing migrates it. New accounts always nest. A standalone server keeps either the mnemonic or a paired 32-byte account seed together with the device key in `wallet.key` (plain JSON unless a passkey encrypts it; logging in later with the matching mnemonic upgrades a seed-only wallet in place while keeping the same device key); a managed server never writes the account key and caches only the device key in `device.key`, minted once so every login keeps the same peer id.
 
 ## What each part is
 
 | Path | Owner | Contents | Derived? |
 |---|---|---|---|
-| `wallet.key` | server | standalone: the mnemonic (the account) and this device's key | **no — the only copy of the device key** |
+| `wallet.key` | server | standalone: the account credential (mnemonic or paired 32-byte seed) and this device's key | **no — the only copy of the device key** |
 | `device.key` | server | managed: this device's key, reused on every login of the account | no — removing it registers this install as a new device |
 | `network.json` | server | the id of the any-sync network the account's data belongs to, pinned on the first boot | no — without it the next boot adopts whatever network it starts on |
 | `login.json` | server | whether a login on this device has seen the account's first sync: `pending` keeps the server closed, `complete` or no file opens it at once ([Accounts](../auth/accounts.html)) | no — removing a `pending` one opens an account that may have synced nothing |
@@ -66,7 +66,7 @@ A `wallet.key` directly at the root is the legacy flat layout: it acts as the de
 
 ## Backup and second devices
 
-Back up the **mnemonic**, not `wallet.key`. Copying `wallet.key` to another machine duplicates the device key, which collides peer ids and breaks realtime sync between the two. The supported second-device flow is:
+Back up the **mnemonic**, not `wallet.key`. Copying `wallet.key` to another machine duplicates the device key, which collides peer ids and breaks realtime sync between the two. Add a second device either with [device pairing](../auth/pairing.html) (`any auth pair` + `any devices pair`, which transfers only the 32-byte seed) or with the phrase:
 
 ```bash
 any init --mnemonic-stdin < phrase.txt     # same account id, fresh device key
