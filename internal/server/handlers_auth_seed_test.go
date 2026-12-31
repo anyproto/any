@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -996,7 +997,57 @@ func TestAuth_SyncRunningAccountRefusesShutdownTeardown(t *testing.T) {
 	})
 }
 
+type postBootCancelCtx struct {
+	context.Context
+	err   error
+	calls int
+}
+
+func (c *postBootCancelCtx) Err() error {
+	pc, _, _, ok := runtime.Caller(1)
+	if ok && strings.HasSuffix(runtime.FuncForPC(pc).Name(), "bootAccountLockedWithCommit") {
+		c.calls++
+		if c.calls > 1 {
+			return c.err
+		}
+	}
+	return nil
+}
+
 func TestBootEngine_AbortCleansOrphanDirAndArtifacts(t *testing.T) {
+	t.Run("post_boot_cancel_skips_pre_publish_and_cleans_orphan_dir", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+
+		identity, open, _ := d.credentialForSeed(context.Background(), id, slices.Clone(raw[:ed25519.SeedSize]), raw)
+		revBefore, _, _ := d.authWatch.current()
+		var preCalled, postCalled int
+		_, err = d.bootAccountWithCommit(
+			&postBootCancelCtx{Context: context.Background(), err: context.Canceled},
+			identity,
+			loginCredential(identity.Dir, identity.keyPath(), open),
+			bootCommitHooks{
+				prePublish:  func(*engine) error { preCalled++; return nil },
+				postPublish: func(*engine) { postCalled++ },
+			},
+		)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Zero(t, preCalled, "cancelled post-boot context must skip prePublish")
+		assert.Zero(t, postCalled, "cancelled post-boot context must not publish")
+		assert.Nil(t, d.eng)
+		_, statErr := os.Lstat(identity.Dir)
+		assert.True(t, errors.Is(statErr, os.ErrNotExist), "post-boot cancel must remove orphan account dir")
+		revAfter, _, _ := d.authWatch.current()
+		assert.NotEqual(t, revBefore, revAfter)
+
+		_, openRetry, _ := d.credentialForSeed(context.Background(), id, slices.Clone(raw[:ed25519.SeedSize]), raw)
+		_, err = d.bootAccount(identity, openRetry)
+		require.NoError(t, err, "aborted post-boot must release account dir for retry")
+	})
+
 	t.Run("pre_publish_cancel_removes_orphan_dir", func(t *testing.T) {
 		d := newOfflineUnauthorizedDeps(t)
 		m, err := auth.GenerateMnemonic()
@@ -1083,6 +1134,14 @@ func TestBootEngine_AbortCleansOrphanDirAndArtifacts(t *testing.T) {
 		assert.NoError(t, lockErr, "cleanupPostRelease must be a no-op on Unix")
 		_, pidErr := os.Stat(config.PIDPath(dir))
 		assert.NoError(t, pidErr, "cleanupPostRelease must not disturb winner server.pid on Unix")
+
+		// Even a bare server.lock before server.pid is written must stay untouched on Unix.
+		bareDir := filepath.Join(t.TempDir(), "bare")
+		require.NoError(t, os.MkdirAll(bareDir, 0o700))
+		require.NoError(t, os.WriteFile(config.LockPath(bareDir), nil, 0o600))
+		bootArtifacts{dir: bareDir, removeDir: true}.cleanupPostRelease()
+		_, bareLockErr := os.Stat(config.LockPath(bareDir))
+		assert.NoError(t, bareLockErr, "cleanupPostRelease must leave bare server.lock untouched on Unix")
 	})
 }
 

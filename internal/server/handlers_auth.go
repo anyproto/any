@@ -77,7 +77,8 @@ func (e *authHTTPError) write(c echo.Context) error {
 // runningWalletError wraps a wallet verification or upgrade failure observed
 // while verifying the on-disk wallet of an already-running standalone account.
 type runningWalletError struct {
-	err error
+	err          error
+	walletIntact bool
 }
 
 func (e *runningWalletError) Error() string { return e.err.Error() }
@@ -479,7 +480,15 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 	}
 	prov, _, err := openExistingOrSeededWallet(walletPath, passkey, seed)
 	if err != nil {
-		return true, &runningWalletError{err: err}
+		intact := false
+		if parsed.mnemonic != "" && !isWalletCredentialOrStorageErr(err) {
+			if existing, _, rerr := openExistingOrSeededWallet(walletPath, passkey, walletSeed{}); rerr == nil {
+				if gotID, idErr := AccountID(ctx, existing); idErr == nil && gotID == accountId {
+					intact = true
+				}
+			}
+		}
+		return true, &runningWalletError{err: err, walletIntact: intact}
 	}
 	if parsed.accountId != "" {
 		gotID, err := AccountID(ctx, prov)
@@ -811,7 +820,10 @@ func classifyBootError(err error) bootErrorMapping {
 		}
 	case errors.As(err, &rwErr):
 		msg := "wallet for the running account is unreadable or damaged"
-		if errors.Is(err, os.ErrNotExist) {
+		switch {
+		case rwErr.walletIntact:
+			msg = "wallet for the running account could not be upgraded on disk; existing wallet is intact"
+		case errors.Is(err, os.ErrNotExist):
 			msg = "wallet for the running account is missing on disk"
 		}
 		return bootErrorMapping{
@@ -871,6 +883,13 @@ func classifyCredentialError(err error) (bootErrorMapping, bool) {
 	default:
 		return bootErrorMapping{}, false
 	}
+}
+
+func isWalletCredentialOrStorageErr(err error) bool {
+	if _, ok := classifyCredentialError(err); ok {
+		return true
+	}
+	return errors.Is(err, os.ErrPermission) || StorageFull(err)
 }
 
 func isAllZero(b []byte) bool {

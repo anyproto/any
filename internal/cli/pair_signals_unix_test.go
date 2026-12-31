@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -491,9 +492,14 @@ func TestPairCLI_NullDeviceDetection(t *testing.T) {
 	regInfo := fakeStatFileInfo{FileInfo: ni, mode: 0o600, sys: &sameRdev}
 	assert.False(t, isNullDeviceInfo(regInfo, ni, nil))
 
-	// Missing or regular-file /dev/null still falls back to platform rdev on Linux/Darwin.
+	// Missing or regular-file /dev/null falls back to platform rdev on Linux/Darwin.
+	wantFallback := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	zeroStat := syscall.Stat_t{Ino: ns.Ino + 10}
+	regDevNull := fakeStatFileInfo{FileInfo: ni, mode: 0o600, sys: &zeroStat}
 	zeroInfo, err := devZero.Stat()
 	require.NoError(t, err)
-	assert.True(t, isNullDeviceInfo(altNull, nil, os.ErrNotExist))
+	assert.Equal(t, wantFallback, isNullDeviceInfo(altNull, nil, os.ErrNotExist))
+	assert.Equal(t, wantFallback, isNullDeviceInfo(altNull, regDevNull, nil))
 	assert.False(t, isNullDeviceInfo(zeroInfo, nil, os.ErrNotExist))
+	assert.False(t, isNullDeviceInfo(zeroInfo, regDevNull, nil))
 }
