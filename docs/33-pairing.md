@@ -82,12 +82,11 @@ whose relay URL matches one of the scanner's configured
 - **In-place mnemonic upgrade (standalone):** posting a `mnemonic` (and
   optional `index`) whose derived account matches a seed-only `wallet.key` —
   including on a running standalone server (`alreadyAuthorized: true`) —
-  overwrites `wallet.key` in place with the mnemonic (shrinking only when
-  shorter and restoring the prior seed-only bytes in place if the write
-  fails), preserving `deviceKey` (same `peerId`), permissions, and symlinks.
-  If an abrupt process kill mid-write or power loss before kernel writeback
-  leaves a damaged `wallet.key`, delete it and restore with the recovery
-  phrase (which mints a fresh device key).
+  upgrades `wallet.key` in place, tightening permissions to `0600` and
+  preserving `deviceKey` (same `peerId`), passkey encryption, and symlinks. A
+  refused upgrade leaves `wallet.key` usable as-is; if `wallet.key` itself is
+  damaged, delete it and log in with the recovery phrase — or pair the device
+  again if it has no phrase — which mints a fresh device key.
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -157,17 +156,18 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   10 min total session lifetime), so `expiresAt` moves forward on state
   transitions; once granted, the 2 min boot-confirmation deadline runs from
   the grant (a managed `/claim` never extends it). In scan mode,
-  `POST …/pair` dials the displayer over the relay before answering `201`:
-  if the relay cannot be reached or the displayer is already gone,
-  `POST …/pair` fails directly (`503 pair.relay_unreachable` or
-  `503 pair.peer_disconnected`) and no session is created (`409 pair.busy`
-  on `POST …/pair` means this server already has an active session in that
-  role). Admission is awaited after `201`: if the displayer is busy with
-  another scanner, just cancelled or expired, or does not admit the scan
-  within 5 s, the session moves to `failed` (`pair.busy`, `pair.rejected`,
-  `pair.expired`, or `pair.peer_disconnected`). Mobile and desktop UIs should
-  keep the pairing screen in the foreground and tell users not to close or
-  background the app while pairing is active.
+  `POST …/pair` dials the displayer over the relay before answering `201`, so
+  the call can take several seconds and can fail directly with no session
+  created (`503 pair.relay_unreachable`, `503 pair.peer_disconnected`,
+  `409 pair.busy` when this server already has an active session in that role
+  or the displayer is already claimed, or `409 pair.rejected`). After `201`,
+  the session can still move to `failed` during admission (`pair.busy`,
+  `pair.rejected`, `pair.expired`, or `pair.peer_disconnected` if not
+  admitted within 5 s); a displayer that is already claimed or has just ended
+  can surface either on `POST …/pair` or on the session after `201`, so
+  clients must handle both. Mobile and desktop UIs should keep the pairing
+  screen in the foreground and tell users not to close or background the app
+  while pairing is active.
 - **Slot release & `pair.grant_unconfirmed`:** the joiner frees its active
   slot as soon as `completed` is recorded (`POST /v1/auth` waits briefly for
   wire `done` delivery, so on high-RTT or unreachable relays the holder's
