@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -214,6 +215,10 @@ const (
 	maxParts      = 32
 	maxProperties = 64
 )
+
+// maxGuideChars bounds a usecase's guide, in characters: the catalog
+// listing carries every guide.
+const maxGuideChars = 4000
 
 // decode parses the yaml, refuses unknown keys against the api structs
 // (with their path), and produces the typed document.
@@ -404,6 +409,12 @@ func (c *Catalog) validate(opts Options) Problems {
 		}
 		if u.Name == "" {
 			add(up+".name", CodeMissing, "name required")
+		}
+		if strings.TrimSpace(u.Guide) == "" && slices.ContainsFunc(u.Bundles, func(b api.CatalogBundle) bool { return b.Miniapp != nil }) {
+			add(up+".guide", CodeMissing, "a usecase with a miniapp bundle needs a guide")
+		}
+		if n := utf8.RuneCountInString(u.Guide); n > maxGuideChars {
+			add(up+".guide", CodeBadField, fmt.Sprintf("guide is %d characters, the limit is %d", n, maxGuideChars))
 		}
 		if len(u.Bundles) == 0 {
 			add(up+".bundles", CodeMissing, "at least one bundle")

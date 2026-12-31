@@ -930,6 +930,11 @@ components:
           uniqueItems: false
         description:
           type: string
+        guide:
+          description: |-
+            Guide is markdown written for an agent: what the app is for, its
+            screens and flows, and what its data means in use.
+          type: string
         id:
           description: |-
             Id is the usecase slug — the `:usecaseId` path segment. Never

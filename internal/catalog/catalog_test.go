@@ -194,6 +194,7 @@ usecases:
                 xFormat: { type: relation, relation: { targetTypes: [ contact ] }, config: { multiple: true } } }
   - id: crm
     name: CRM
+    guide: Deals move through a pipeline.
     requires: [ company ]
     bundles:
       - id: system:crm/v1
@@ -224,6 +225,28 @@ func bareRoot(s string) string {
 func TestCatalog_BaseIsValid(t *testing.T) {
 	if _, problems := Load([]byte(base), knownTypes); len(problems) > 0 {
 		t.Fatalf("base: %v", problems)
+	}
+}
+
+// A guide is markdown in a block scalar, kept as written; the cap counts
+// characters, not bytes.
+func TestCatalog_Guide(t *testing.T) {
+	src := strings.Replace(base, "    name: Contact\n",
+		"    name: Contact\n    guide: |-\n      ### Data\n\n      A *contact*.\n", 1)
+	cat, problems := Load([]byte(src), knownTypes)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if u, _ := cat.Get("contact"); u.Guide != "### Data\n\nA *contact*." {
+		t.Fatalf("guide = %q", u.Guide)
+	}
+	if u, _ := cat.Get("company"); u.Guide != "" {
+		t.Fatalf("company guide = %q", u.Guide)
+	}
+	src = strings.Replace(base, "    name: Contact\n",
+		"    name: Contact\n    guide: "+strings.Repeat("é", maxGuideChars)+"\n", 1)
+	if _, problems := Load([]byte(src), knownTypes); len(problems) > 0 {
+		t.Fatalf("guide at the cap: %v", problems)
 	}
 }
 
@@ -278,6 +301,26 @@ func TestCatalog_Problems(t *testing.T) {
 				return strings.Replace(s, "    name: Contact\n", "    name: Contact\n    colour: red\n", 1)
 			},
 			code: CodeUnknownField, path: "usecases[0].colour",
+		},
+		{
+			name:   "miniapp usecase without a guide",
+			mutate: func(s string) string { return strings.Replace(s, "    guide: Deals move through a pipeline.\n", "", 1) },
+			code:   CodeMissing, path: "usecases[2].guide",
+		},
+		{
+			name: "miniapp usecase with a blank guide",
+			mutate: func(s string) string {
+				return strings.Replace(s, "guide: Deals move through a pipeline.", `guide: "  \n"`, 1)
+			},
+			code: CodeMissing, path: "usecases[2].guide",
+		},
+		{
+			name: "guide over the cap",
+			mutate: func(s string) string {
+				return strings.Replace(s, "    name: Contact\n",
+					"    name: Contact\n    guide: "+strings.Repeat("a", maxGuideChars+1)+"\n", 1)
+			},
+			code: CodeBadField, path: "usecases[0].guide", contains: "4001 characters",
 		},
 		{
 			name:   "usecase id not a slug",

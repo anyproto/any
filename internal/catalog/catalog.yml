@@ -19,6 +19,9 @@
 # space that has one of them installed keeps it and never receives the
 # bundle superseding it; every other space receives the new bundle and never
 # the old one. The two may share an xKey: they never meet in a space.
+#
+# `guide` is markdown that teaches an agent the app; a usecase with a
+# `miniapp` bundle must carry one (docs/28-well-known-bundles.md § Guides).
 
 usecases:
 
@@ -27,6 +30,26 @@ usecases:
   - id: wiki
     name: Wiki
     description: A tree of pages — parent link, sibling order and folder flag
+    guide: |-
+      The Wiki is the space's tree of pages.
+
+      ### Views and flows
+
+      - The tree lists the top-level pages. A page or a folder opens onto what sits under it.
+      - A person creates a page at the top level, under another page or in a folder. They can also add an existing object, and it keeps its own type.
+      - A person moves a page by giving it another parent or another place in the order.
+      - Removing a page from the Wiki takes it out of the tree and does not delete it. Deleting a page moves it to the bin together with the pages under it.
+      - A page created elsewhere is not in the Wiki until someone adds it. Search the space to find it.
+
+      ### Data
+
+      The app root is also the `wiki` collection. An object is in the tree only while it is filed under that collection, and its place is three values there:
+
+      - `parentId` is the object id of the parent as a plain string, not a relation. An empty string means the top level. A parent must be in the tree itself, or what is under it cannot be reached from the top.
+      - `pos` orders siblings. It is a string that sorts alphabetically, so a page goes between two others by taking a string between theirs.
+      - `folder` marks a node that only groups other pages. A page can hold pages too, so a folder is optional.
+
+      A wiki page is usually an object of type `page`. Its text is the page body and its title is the object's name. To add a page, create it filed under `wiki` with all three values set. To move it, change `parentId` and `pos` and leave the page itself alone. A link in a page's text does not by itself set the parent.
     bundles:
       - id: system:wiki/v1
         name: Wiki
@@ -45,6 +68,28 @@ usecases:
   - id: collections
     name: Collections
     description: Work with types — create, view and manage objects by type
+    guide: |-
+      This app is where a person works with the space's types and collections. Clients may show it under the name Library.
+
+      ### The two ideas
+
+      - A **type** says what an object is: a page, a task, a meeting. An object has exactly one.
+      - A **collection** is a set an object is filed under, and it adds properties. An object can be in many collections or in none.
+
+      "Reading list" is a collection of pages, not a new type.
+
+      ### Views and flows
+
+      - The app lists the types and the collections of the space. Opening one shows its objects. A separate list shows the most recent objects of the whole space.
+      - A type or a collection is shown through saved views: a table, a list, a gallery or a board. A view keeps its own filters, sorting and grouping, and every member sees the same views.
+      - A person creates a collection, adds properties to it and files objects under it. A new object made inside a collection is filed there at once.
+      - Removing an object from a collection only unfiles it. The object stays in the space.
+
+      ### Data
+
+      The app root holds no content and declares no type: installing it turns the feature on. The content is the space's own types and collections. An object names its type in `any.type` and its collections in `any.collections`, and a collection's values live under that collection's id.
+
+      A collection can name the type for objects created inside it in `meta.defaultType`; without one, use `page`. Objects that differ only in their properties need a collection, not a new type. Saved views are objects of the `dataview` type whose `host` is the type or the collection.
     bundles:
       - id: system:collections/v1
         name: Collections
@@ -57,6 +102,27 @@ usecases:
   - id: journal
     name: Journal
     description: One page per day, keyed by date
+    guide: |-
+      The Journal is a diary with one page per calendar day.
+
+      ### Views and flows
+
+      - The app shows one open day, a calendar that marks the days with an entry, and a list of recent entries. It opens on today.
+      - A person turns to a day and writes. Opening a day creates nothing: the first words create its entry.
+      - A day that has an entry opens that entry. Erasing everything moves the entry to the bin, and writing again starts a new one.
+
+      ### Data
+
+      An entry is an object of type `page` filed under the `journal` collection. The app root is that collection. In a space that has the older bundle `system:journal/v1`, `journal` is a type instead and the entry has that type.
+
+      - `date` is the key of an entry. It holds the calendar day as midnight UTC, whatever the person's time zone: take the person's local day and write that date. Read it back as a UTC date, or the day shifts.
+      - The text is the page body. The name is the date in the writer's locale, for example "September 4, 2026". The app shows the day from `date`, not from the name.
+
+      ### Working with entries
+
+      A day has one entry. To find it, query the collection for that `date` and leave out entries in the bin. A new entry needs both `date` and the name, and is right only when the day has none. If two entries hold the same day, the one with the lowest object id is the day's entry, and the other keeps its text.
+
+      "What did I do last week" is a query on a range of `date`, not on creation time: a person can write an entry for a day on another day.
     bundles:
       - id: system:journal/v2
         name: Journal
@@ -89,6 +155,31 @@ usecases:
   - id: meetings
     name: Meetings
     description: Meetings with their notes, transcript and summary
+    guide: |-
+      Meetings keeps a record of each meeting: what was agreed, what was said, and the person's own notes.
+
+      ### Views and flows
+
+      - The app lists meetings grouped by day, newest first. Opening one shows its summary, its transcript, its notes and, when a recording is attached, the audio.
+      - A person creates a meeting before it starts and writes notes in it. A recorder or another tool fills in the transcript later. Not every client can record.
+      - A summary is made from the transcript. A person can also write or correct it.
+      - A person can name a speaker in the transcript and file the meeting under any collection.
+
+      ### Data
+
+      A meeting is one object of type `meeting`. Its title is the object's name. A separate app root opens the list and holds no meetings.
+
+      - `date` is when the meeting started and decides its place in the list. A meeting without a date sorts last.
+      - `participants` and `labels` hold option keys, not names. `labels` is the kind of meeting, such as a stand-up. Read the option's name for display, and add an option before using a new value.
+      - `duration` is in seconds. `source` says where the recording came from.
+
+      The three texts are separate:
+
+      - **Notes** is the object's normal body and belongs to the person.
+      - **Summary** is a second document on the same object. It is the place for takeaways and decisions.
+      - **Transcript** is one record per spoken turn. Sort it by `startedAt`; each turn has a `speaker` and a `text`.
+
+      The summary is the short account; the transcript has the exact words. Speaker names are plain text and are not linked to people in Contacts.
     bundles:
       - id: system:meeting/v1
         name: Meeting
@@ -160,6 +251,34 @@ usecases:
   - id: tasks
     name: Tasks
     description: Personal tasks in projects and areas — inbox, today, upcoming, anytime, someday and a logbook
+    guide: |-
+      Tasks is a personal planner. A task is one piece of work. A project is an outcome that can be finished and groups tasks. An area is an ongoing responsibility that groups projects and tasks and is never completed.
+
+      ### Views
+
+      The lists are computed from a task's values; nothing stores them:
+
+      - **Inbox**: `planning` is `inbox` or empty. The task is captured and not sorted yet.
+      - **Today**: `planned` or `deadline` is today or earlier.
+      - **Upcoming**: `planned` is after today.
+      - **Anytime**: `planning` is `anytime`, with no later planned day.
+      - **Someday**: `planning` is `someday`. An idea without a commitment.
+      - **Logbook**: completed tasks and projects, latest first.
+
+      Of these lists, only the Logbook shows completed work. A project or an area also has a page with its own tasks, open and completed.
+
+      ### Flows
+
+      - **Capture**: create a task with a name and `planning` set to `inbox`.
+      - **Plan**: set `planned` and set `planning` to `anytime`. To move a task to Anytime or Someday, set `planning` and clear `planned`.
+      - **File**: set `parent` to one project or area. A task that leaves the Inbox this way becomes `anytime`.
+      - **Complete**: set `completed` to true and `completedAt` to now, in one change. To reopen, set `completed` to false and clear `completedAt`. A person can complete a project once it has no open tasks. Completing it changes only the project.
+
+      ### Data
+
+      A task is an object of type `task`. A project and an area are pages filed under the `project` and `area` collections; in an older space these two are types. A project's `parent` is its area.
+
+      `planned` is the day to work on the task; `deadline` is the day it must be done. `notes` is the task's text, in markdown: details go there. `position` is the manual order, lower first; a task without one sorts last.
     bundles:
       - id: system:task/v1
         name: Task
@@ -240,6 +359,31 @@ usecases:
   - id: bookmarks
     name: Bookmarks
     description: Saved links sorted from an inbox into nested folders
+    guide: |-
+      Bookmarks keeps links a person wants to find again. New links arrive in an inbox, and the person sorts them into folders.
+
+      ### Views
+
+      - **Inbox**: bookmarks with no folder that are not archived.
+      - **Archive**: bookmarks with `archived` set, whether or not they have a folder.
+      - **A folder**: its bookmarks that are not archived, and the folders inside it.
+
+      Clients compute these lists; nothing stores them.
+
+      ### Flows
+
+      - **Save**: create a bookmark with its `url` and a name. Use the page's title as the name, or the site's host when the title is unknown. Without a folder it goes to the Inbox.
+      - **File**: set `folder` to one folder and `archived` to false. To send a bookmark back to the Inbox, clear `folder`.
+      - **Archive**: set `archived` to true when the person is done with a link and wants to keep it. Deleting moves the bookmark to the bin instead.
+      - **Open**: a bookmark's page shows the link, its name and description, and the person's own notes.
+
+      ### Data
+
+      A bookmark is an object of type `bookmark`. `url` is the saved address, and a bookmark without one is not shown. The description is the object's own description. The body holds the person's notes about the link, not a copy of the linked page. A bookmark also has its own discussion.
+
+      A folder is a page filed under the `bookmark_folder` collection. Its `parent` names the folder it sits in, or is empty at the top level. Folders nest two levels deep at most.
+
+      `position` is the manual order inside a folder; bookmarks without one come first, newest first. Starring uses the account's favorites, not a bookmark property.
     bundles:
       - id: system:bookmark-folder/v1
         name: Bookmark folders
@@ -307,6 +451,27 @@ usecases:
   - id: general-chat
     name: General chat
     description: The space's general chat
+    guide: |-
+      The general chat is the space's shared conversation. All members read it, and those who can write in the space can post. A one-to-one space has the same chat for its two people.
+
+      ### Flows
+
+      - A person writes a message, replies to one, reacts with an emoji, mentions a member, and attaches objects, pictures, files or links.
+      - A person edits or deletes only their own messages.
+      - Unread messages and unread mentions are tracked for each account. Other members never see what a person has read.
+      - Messages are found through search.
+
+      ### Data
+
+      The app root is the chat: the messages are records on that one object. A space has exactly one general chat and it cannot be deleted. Other chats can exist, for example the discussion of a task or a bookmark. Each belongs to its own object.
+
+      - `text` is markdown. A link to an object with an `any://` address opens that object.
+      - A mention is a link to a member's identity in the text. A plain "@name" notifies nobody. The list of mentions on a message is computed from the text and from the reply.
+      - `replyToMessageId` marks a reply and also notifies the author of the original message.
+      - `agent` marks a message that an agent wrote for the account that signed it. It tells an agent's messages from a person's.
+      - Messages are ordered by when they were created, and an edit does not move them.
+
+      Send, edit and react through the chat endpoints; read through a query on the messages. A message reaches every member at once.
     bundles:
       - id: system:general-chat/v1
         name: General
@@ -644,6 +809,29 @@ usecases:
   - id: contacts
     name: Contacts
     description: One directory of people and organisations, with their record layouts
+    guide: |-
+      Contacts is the space's directory of people and organisations. It is separate from the space's members: a contact needs no account.
+
+      ### Views and flows
+
+      - The app shows one list of people and organisations by name. Opening one shows its page, with its properties and notes.
+      - A person creates a person or an organisation and can give it a role then or later.
+      - Deleting a contact moves it to the bin. Removing it from its identity collection takes it out of the directory and keeps the object.
+
+      ### Data
+
+      A contact is an object of type `profile`. A collection says what it is:
+
+      - `person` or `organization` is its identity and carries its facts. Use exactly one. In an older space these two are types.
+      - A role is one more collection on the same object: `contact`, `candidate`, `investor`, `cofounder`, `customer`, `partner` or `vendor`. An object can have several; `cofounder` and `candidate` are for people only. Each role is a usecase of its own, so set it up in the space before its first use.
+
+      A contact is one object, whatever its roles: a second role is a second collection on it, not a second object.
+
+      - `organization` on a person names where they work. An organisation's team is every person who points at it, so store the link on the person only.
+      - `main_contact` on an organisation names the one person to talk to.
+      - The `contact` role holds the relationship: `owner` is the person who looks after it, `last_contact` the last touch and `next_follow_up` the next one. "Who should I follow up with" is a query on `next_follow_up`.
+
+      Notes about a contact go in the object's body.
     requires: [ people, contact ]
     bundles:
       - id: system:contacts/v1
@@ -664,6 +852,28 @@ usecases:
   - id: crm
     name: CRM
     description: Deals on top of the contacts directory
+    guide: |-
+      CRM tracks deals on top of the Contacts directory.
+
+      ### Views and flows
+
+      - The app opens the Contacts directory. Deals are not in that list: they are the objects of the `deal` collection, and a person opens that collection to see them. A board grouped by `stage` shows them as a pipeline.
+      - A person creates a deal in the `deal` collection, names it, and links it to the organisation it is with and to its owner.
+      - A deal moves forward by changing its `stage`. The usual order is lead, qualified, proposal, negotiation, then won or lost.
+      - A deal opens as an ordinary page, with its properties and a body for notes.
+
+      ### Data
+
+      A deal is an object of type `page` filed under the `deal` collection. In an older space `deal` is a type instead.
+
+      - `stage` is the state of the deal. `won` and `lost` close it; every other stage is open. A closed deal stays in the collection.
+      - `organization` names the other side, and `owner` names the person who runs the deal. Both point at contacts, which must exist first.
+      - `close_date` is the day the deal closes or should close.
+      - `amount` is the value of the deal as a number. To total a pipeline, add up the amounts of the open deals.
+
+      The links are stored on the deal only. An organisation's deals are the deals that point at it.
+
+      A deal and a customer are different things. The deal is one sale; the `customer` role on the organisation says how the account stands. Winning a deal does not set that role. The role is a usecase of its own: set it up before its first use.
     requires: [ contacts ]
     bundles:
       - id: system:deal/v2

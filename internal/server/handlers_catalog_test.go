@@ -86,9 +86,7 @@ func rowCollections(row map[string]any) []string {
 }
 
 func TestServer_CatalogListAndGet(t *testing.T) {
-	d, teardown := newTestDeps(t)
-	defer teardown()
-	e := buildEcho(d)
+	_, e := newOfflineServer(t)
 
 	var list api.CatalogListResponse
 	decodeGet(t, e, "/v1/catalog", &list)
@@ -105,6 +103,14 @@ func TestServer_CatalogListAndGet(t *testing.T) {
 		t.Fatalf("crm requires = %v", got)
 	}
 
+	// Every app explains itself to an agent, in the listing and on its own.
+	for id, u := range ids {
+		hasApp := slices.ContainsFunc(u.Bundles, func(b api.CatalogBundle) bool { return b.Miniapp != nil })
+		if hasApp && u.Guide == "" {
+			t.Errorf("app %s has no guide in the list", id)
+		}
+	}
+
 	var wiki api.CatalogUsecase
 	decodeGet(t, e, "/v1/catalog/wiki", &wiki)
 	// The wiki files pages it does not type: it declares a COLLECTION.
@@ -114,6 +120,9 @@ func TestServer_CatalogListAndGet(t *testing.T) {
 	}
 	if got := wiki.Bundles[0].Miniapp["bundle"]; got != "system:wiki/v1" {
 		t.Fatalf("wiki miniapp.bundle = %v", got)
+	}
+	if wiki.Guide == "" || wiki.Guide != ids["wiki"].Guide {
+		t.Fatalf("wiki guide = %q, listed %q", wiki.Guide, ids["wiki"].Guide)
 	}
 	// A bundle declared as `miniapp: {}` lists what setup writes: the
 	// bundle id filled in, never an absent key.

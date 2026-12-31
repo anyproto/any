@@ -103,6 +103,8 @@ GET  /v1/catalog/:usecaseId         → 200 usecase             404 catalog.not_
 POST /v1/catalog/:usecaseId/setup   → 200 { usecase, bundles: [...] }      body { spaceId }
 ```
 
+Every usecase that installs an app carries a `guide`: markdown, at most 4000 characters, written for an agent that helps a person use the app or works with its data. It describes the app's screens and flows and says what the properties mean in use. Read it before writing into an app you did not build.
+
 Setup walks the dependency closure (dependencies first) against one pass of the registry gate and runs Ensure's adopt-or-install per bundle; it is idempotent, and a failure names the step in `details.bundleId` while the steps before it stand, so the next call resumes. Each reply entry carries the registry row (`bundle`), `installed`, and — for a bundle that declares a definition — `typeId` or `collectionId` (the root id, whichever kind it declares) plus `properties` (xKey → property id). An install whose `xKey` a type or collection in the space already holds is `409 type.xkey_conflict` with `details.existingTypeId` or `details.existingCollectionId`; its message names the rename that frees the handle (`POST …/properties/<id>/set/type`, or `…/set/collection`, with `{"patch":{"xkey":"<new handle>"}}`). Type and collection create, a client bundle install or adopt and a handle change all refuse a catalog handle, so a user definition never takes one that way. Which usecases a space has reads off `GET …/bundles`. CLI: `any catalog list | get | setup`.
 
 ### Bookmarks
