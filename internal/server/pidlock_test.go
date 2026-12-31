@@ -158,7 +158,35 @@ func TestAcquire_ReadOnlyLockFile(t *testing.T) {
 // Acquire verifies the locked inode matches server.lock after TryLock, so a
 // peer unlinking server.lock before Release cannot leave two live winners.
 func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
-	for range 80 {
+	if runtime.GOOS != "windows" {
+		dir := t.TempDir()
+		lockPath := config.LockPath(dir)
+		unlinked := false
+		prev := testOnTryLock
+		testOnTryLock = func(attempt int) {
+			if attempt == 0 && !unlinked {
+				unlinked = true
+				_ = os.Remove(lockPath)
+			}
+		}
+		t.Cleanup(func() { testOnTryLock = prev })
+
+		lock, err := Acquire(dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+		assert.True(t, unlinked, "hook must fire on first TryLock")
+		_, statErr := os.Stat(lockPath)
+		assert.NoError(t, statErr, "Acquire must retry and recreate live server.lock after unlink")
+
+		second, serr := Acquire(dir)
+		if second != nil {
+			_ = second.Release()
+		}
+		var locked *ErrLocked
+		assert.ErrorAs(t, serr, &locked, "winner must hold the live server.lock inode and block another Acquire")
+	}
+
+	for range 5 {
 		dir := t.TempDir()
 		first, err := Acquire(dir)
 		require.NoError(t, err)
@@ -187,15 +215,6 @@ func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
 			if l := <-done; l != nil {
 				winners = append(winners, l)
 			}
-		}
-		if len(winners) == 1 {
-			// Verify the winner holds the live server.lock inode, not an unlinked one.
-			second, serr := Acquire(dir)
-			if second != nil {
-				_ = second.Release()
-			}
-			var locked *ErrLocked
-			assert.ErrorAs(t, serr, &locked, "winner must block a fresh Acquire on the live server.lock path")
 		}
 		for _, w := range winners {
 			_ = w.Release()

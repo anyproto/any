@@ -699,17 +699,14 @@ func (d *deps) bootAccountLockedWithCommit(ctx context.Context, id *Identity, op
 		d.authWatch.bump()
 		return nil, err
 	}
-	if ctx.Err() != nil {
+	postBootErr := ctx.Err()
+	if postBootErr == nil && hooks.prePublish != nil {
+		postBootErr = hooks.prePublish(eng)
+	}
+	if postBootErr != nil {
 		eng.abortBoot(engineLog)
 		d.authWatch.bump()
-		return nil, ctx.Err()
-	}
-	if hooks.prePublish != nil {
-		if err := hooks.prePublish(eng); err != nil {
-			eng.abortBoot(engineLog)
-			d.authWatch.bump()
-			return nil, err
-		}
+		return nil, postBootErr
 	}
 	d.publishEngine(eng)
 	if hooks.postPublish != nil {
@@ -789,9 +786,6 @@ func (d *deps) publishEngine(eng *engine) {
 	}
 	if eng.initialDeviceName != "" {
 		_ = saveLoginDeviceName(eng.dir, eng.initialDeviceName)
-	}
-	if eng.walletPath != "" {
-		d.deleteTornWallet(eng.walletPath)
 	}
 	resumePendingAccessRedeem(eng, time.Now())
 	if !eng.loginPending {
@@ -966,11 +960,6 @@ func (d *deps) discardLogin(lg logger.CtxLogger) error {
 	lg.Info("discarding a login that waits for its first sync", zap.String("account", eng.account))
 	// eng is not used past the teardown, so its memory can be collected.
 	dir := eng.dir
-	walletPath := eng.walletPath
-	if walletPath == "" {
-		walletPath = config.WalletPath(d.cfg, dir)
-	}
-	d.deleteTornWallet(walletPath)
 	d.teardownEngineLocked(lg, api.SubscribeClosedDeauthorized)
 	if dirHeld(dir) {
 		return errAccountHeld

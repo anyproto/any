@@ -892,117 +892,36 @@ func TestBootEngine_CleansFreshArtifactsOnAbortedBoot(t *testing.T) {
 	})
 }
 
-func TestAuth_InProcessTornSeedUpgradeRecoversDeviceKey(t *testing.T) {
-	t.Run("recovers_after_truncate_or_delete_for_all_post_forms", func(t *testing.T) {
-		for _, form := range []string{"accountId", "accountKey", "mnemonic"} {
-			t.Run(form, func(t *testing.T) {
-				d := newOfflineUnauthorizedDeps(t)
-				e := buildEcho(d)
-				m, err := auth.GenerateMnemonic()
-				require.NoError(t, err)
-				id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
-				require.NoError(t, err)
-				seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+func TestAuth_DirectoryAtWalletPathFailsWithoutBlocking(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		name := "idle"
+		if running {
+			name = "running"
+		}
+		t.Run(name, func(t *testing.T) {
+			d := newOfflineUnauthorizedDeps(t)
+			e := buildEcho(d)
+			m, err := auth.GenerateMnemonic()
+			require.NoError(t, err)
+			id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+			require.NoError(t, err)
+			seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+			wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
 
+			if running {
 				rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
 				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-				require.Eventually(t, func() bool { return d.accountID() == id }, 5*time.Second, 20*time.Millisecond)
-				wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
-
-				prov0, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp})
-				require.NoError(t, err)
-				dev0, err := prov0.DeviceKey(context.Background())
-				require.NoError(t, err)
-				seedBytes, err := os.ReadFile(wp)
-				require.NoError(t, err)
-
-				// Simulate an in-process torn upgrade followed by operator deleting wallet.key.
 				require.NoError(t, os.Remove(wp))
-				d.putTornWallet(wp, append([]byte(nil), seedBytes...))
-
-				body := map[string]string{
-					"accountId":  `{"accountId":"` + id + `"}`,
-					"accountKey": `{"accountKey":"` + seedB64 + `"}`,
-					"mnemonic":   `{"mnemonic":"` + m + `"}`,
-				}[form]
-				rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", body, nil)
-				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-				assert.False(t, d.hasTornWallet(wp))
-
-				prov1, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp})
-				require.NoError(t, err)
-				dev1, err := prov1.DeviceKey(context.Background())
-				require.NoError(t, err)
-				assert.Equal(t, dev0, dev1, "recovered wallet must preserve original device key")
-				if form == "mnemonic" {
-					assert.Equal(t, m, prov1.Mnemonic())
-				}
-			})
-		}
-	})
-
-	t.Run("discard_login_clears_torn_wallet_entry", func(t *testing.T) {
-		d := newOfflineUnauthorizedDeps(t)
-		block := make(chan struct{})
-		defer close(block)
-		d.firstSync = func(ctx context.Context, _ *anysyncsdk.SDK) error {
-			select {
-			case <-block:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
+			} else {
+				require.NoError(t, os.MkdirAll(filepath.Dir(wp), 0o700))
 			}
-		}
-		e := buildEcho(d)
-		m, err := auth.GenerateMnemonic()
-		require.NoError(t, err)
-		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
-		require.NoError(t, err)
-		seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+			require.NoError(t, os.Mkdir(wp, 0o700))
 
-		rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
-		seedBytes, err := os.ReadFile(wp)
-		require.NoError(t, err)
-		require.NoError(t, os.Truncate(wp, 32))
-		d.putTornWallet(wp, append([]byte(nil), seedBytes...))
-
-		rec = doJSONWithHost(t, e, http.MethodDelete, "/v1/auth/login", "", "", nil)
-		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-		assert.False(t, d.hasTornWallet(wp), "login discard must clear tornWallets entry")
-
-		rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountId":"`+id+`"}`, nil)
-		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-		assert.Equal(t, "auth.account_not_found", errCode(t, rec.Body.Bytes()))
-	})
-
-	t.Run("clean_shutdown_restores_torn_wallet_before_clearing", func(t *testing.T) {
-		d := newOfflineUnauthorizedDeps(t)
-		m, err := auth.GenerateMnemonic()
-		require.NoError(t, err)
-		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
-		require.NoError(t, err)
-		wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
-		require.NoError(t, os.MkdirAll(filepath.Dir(wp), 0o700))
-		prov0, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp, AccountSeed: raw[:ed25519.SeedSize]})
-		require.NoError(t, err)
-		dev0, err := prov0.DeviceKey(context.Background())
-		require.NoError(t, err)
-		seedBytes, err := os.ReadFile(wp)
-		require.NoError(t, err)
-
-		require.NoError(t, os.Truncate(wp, 32))
-		d.putTornWallet(wp, append([]byte(nil), seedBytes...))
-
-		d.beginShutdown()
-		assert.False(t, d.hasTornWallet(wp))
-		prov1, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp})
-		require.NoError(t, err)
-		dev1, err := prov1.DeviceKey(context.Background())
-		require.NoError(t, err)
-		assert.Equal(t, dev0, dev1, "clean shutdown must flush torn wallet backup to disk")
-	})
+			rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+			assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			assert.NotContains(t, rec.Body.String(), d.root)
+		})
+	}
 }
 
 func TestAuth_TrailingGarbageAfterEmptyCredentialDoesNotMint(t *testing.T) {
@@ -1130,6 +1049,40 @@ func TestBootEngine_AbortCleansOrphanDirAndArtifacts(t *testing.T) {
 		removeDirAfterReleaseWindows(dir)
 		_, dirErr := os.Lstat(dir)
 		assert.True(t, errors.Is(dirErr, os.ErrNotExist), "post-release Windows cleanup removes orphan dir once only server.lock remains")
+	})
+
+	t.Run("unix_cleanup_removes_lock_before_release_and_post_release_is_noop", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Unix unlinks server.lock while the lock is held")
+		}
+		dir := filepath.Join(t.TempDir(), "acct")
+		lock, err := Acquire(dir)
+		require.NoError(t, err)
+
+		artifacts := bootArtifacts{
+			dir:               dir,
+			removeDir:         true,
+			walletExisted:     true,
+			deviceKeyExisted:  true,
+			loginStateExisted: true,
+			networkPinExisted: true,
+			sdkDirExisted:     true,
+			indexDirExisted:   true,
+		}
+		artifacts.cleanup()
+		_, statErr := os.Lstat(dir)
+		assert.True(t, errors.Is(statErr, os.ErrNotExist), "Unix cleanup must remove orphan dir before lock.Release")
+		require.NoError(t, lock.Release())
+
+		// A fresh lock acquired after Release must never be touched by cleanupPostRelease on Unix.
+		winner, err := Acquire(dir)
+		require.NoError(t, err)
+		defer func() { _ = winner.Release() }()
+		artifacts.cleanupPostRelease()
+		_, lockErr := os.Stat(config.LockPath(dir))
+		assert.NoError(t, lockErr, "cleanupPostRelease must be a no-op on Unix")
+		_, pidErr := os.Stat(config.PIDPath(dir))
+		assert.NoError(t, pidErr, "cleanupPostRelease must not disturb winner server.pid on Unix")
 	})
 }
 

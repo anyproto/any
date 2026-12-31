@@ -1332,7 +1332,6 @@ func (d *deps) pairingMgr() *pairingManager {
 func (d *deps) beginShutdown() {
 	d.authMu.Lock()
 	d.shuttingDown = true
-	d.flushAndClearTornWallets()
 	d.authMu.Unlock()
 }
 

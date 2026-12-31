@@ -389,16 +389,14 @@ func (d *deps) prepareAuthBoot(ctx context.Context, parsed *parsedAuthRequest) (
 
 	case parsed.accountId != "":
 		id := d.identityForAccountID(ctx, parsed.accountId)
-		if !d.hasTornWallet(id.WalletPath) {
-			if _, err := os.Stat(id.WalletPath); err != nil {
-				return authBootPlan{}, &authHTTPError{
-					status:  http.StatusNotFound,
-					code:    "auth.account_not_found",
-					message: "no local wallet for account " + parsed.accountId,
-				}
+		if _, err := os.Stat(id.WalletPath); err != nil {
+			return authBootPlan{}, &authHTTPError{
+				status:  http.StatusNotFound,
+				code:    "auth.account_not_found",
+				message: "no local wallet for account " + parsed.accountId,
 			}
 		}
-		return authBootPlan{identity: id, open: d.fileCredentialWithRecovery(id.WalletPath, walletSeed{})}, nil
+		return authBootPlan{identity: id, open: d.standaloneCredential(id.WalletPath, walletSeed{})}, nil
 
 	default:
 		m, err := auth.GenerateMnemonic()
@@ -456,9 +454,6 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 	if walletPath == "" {
 		walletPath = d.identityForAccountID(ctx, accountId).WalletPath
 	}
-	if err := d.maybeRestoreTornWallet(walletPath); err != nil {
-		return true, &runningWalletError{err: err}
-	}
 	fi, statErr := os.Stat(walletPath)
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) && parsed.accountId != "" {
@@ -482,7 +477,7 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 		seed = walletSeed{accountSeed: slices.Clone(parsed.seedBytes)}
 		defer clear(seed.accountSeed)
 	}
-	prov, _, err := d.openStandaloneWalletWithRecovery(walletPath, passkey, seed)
+	prov, _, err := openExistingOrSeededWallet(walletPath, passkey, seed)
 	if err != nil {
 		return true, &runningWalletError{err: err}
 	}
@@ -495,7 +490,6 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 			return true, auth.ErrAccountSeedMismatch
 		}
 	}
-	d.deleteTornWallet(walletPath)
 	return true, nil
 }
 
@@ -585,7 +579,7 @@ func (d *deps) credentialFor(ctx context.Context, id, mnemonic string, derivedKe
 	}
 	identity = d.identityForAccountID(ctx, id)
 	_, err := os.Stat(identity.WalletPath)
-	return identity, d.fileCredentialWithRecovery(identity.WalletPath, walletSeed{mnemonic: mnemonic, index: index}), os.IsNotExist(err)
+	return identity, d.standaloneCredential(identity.WalletPath, walletSeed{mnemonic: mnemonic, index: index}), os.IsNotExist(err)
 }
 
 // credentialForSeed resolves where an account backed by a 32-byte seed
@@ -597,7 +591,7 @@ func (d *deps) credentialForSeed(ctx context.Context, id string, seedBytes, deri
 	}
 	identity = d.identityForAccountID(ctx, id)
 	_, err := os.Stat(identity.WalletPath)
-	return identity, d.fileCredentialWithRecovery(identity.WalletPath, walletSeed{accountSeed: seedBytes}), os.IsNotExist(err)
+	return identity, d.standaloneCredential(identity.WalletPath, walletSeed{accountSeed: seedBytes}), os.IsNotExist(err)
 }
 
 // identityForAccountID places an account id in the root: its per-account dir

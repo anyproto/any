@@ -15,7 +15,10 @@ import (
 	"github.com/anyproto/any/internal/config"
 )
 
-var pidLockLog = logger.NewNamed("pidlock")
+var (
+	pidLockLog    = logger.NewNamed("pidlock")
+	testOnTryLock func(attempt int) // tests only
+)
 
 // Lock is the single-instance lock on an account dir: an exclusive OS
 // file lock on <dir>/server.lock (flock(2) on unix, LockFileEx with
@@ -76,6 +79,9 @@ func Acquire(dir string) (*Lock, error) {
 			return nil, fmt.Errorf("lock %s: %w", lockPath, err)
 		}
 		if ok {
+			if hook := testOnTryLock; hook != nil {
+				hook(attempt)
+			}
 			// Verify the locked handle still matches the live directory entry;
 			// an aborting peer may have unlinked server.lock before releasing it.
 			if lockedFileMatchesPath(fl, lockPath) {

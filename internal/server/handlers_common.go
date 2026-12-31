@@ -92,19 +92,19 @@ func decodeJSONBytes[T any](body []byte, strict bool, hint string) (*T, *decodeJ
 		dec.DisallowUnknownFields()
 	}
 	if err := dec.Decode(req); err != nil {
-		return nil, classifyDecodeError[T](err, hint, "")
+		decErr := classifyStrictDecodeError(err, reflect.TypeFor[T](), hint, bindErrorMessage[T])
+		return nil, &decErr
 	}
 	return req, nil
 }
 
-func classifyDecodeError[T any](err error, hint, prefix string) *decodeJSONError {
+func classifyStrictDecodeError(err error, acceptedType reflect.Type, hint string, badJSONMsg func(error) string) decodeJSONError {
 	if rest, ok := strings.CutPrefix(err.Error(), `json: unknown field `); ok {
 		unknown := []string{strings.Trim(rest, `"`)}
-		accepted := jsonFieldNames(reflect.TypeFor[T]())
-		msg, details := unknownFieldPayload(unknown, accepted, hint)
-		return &decodeJSONError{code: "request.unknown_field", message: msg, details: details}
+		msg, details := unknownFieldPayload(unknown, jsonFieldNames(acceptedType), hint)
+		return decodeJSONError{code: "request.unknown_field", message: msg, details: details}
 	}
-	return &decodeJSONError{code: "request.bad_json", message: prefix + bindErrorMessage[T](err)}
+	return decodeJSONError{code: "request.bad_json", message: badJSONMsg(err)}
 }
 
 // strictDecodeFailed renders a JSON decode failure with the shared
@@ -115,11 +115,8 @@ func classifyDecodeError[T any](err error, hint, prefix string) *decodeJSONError
 // documented shape. prefix, when non-empty, prefixes the bad-json
 // message (e.g. the body field being decoded).
 func strictDecodeFailed(c echo.Context, err error, acceptedType reflect.Type, hint, prefix string, msg func(error) string) error {
-	if rest, ok := strings.CutPrefix(err.Error(), `json: unknown field `); ok {
-		return unknownFieldRejected(c, []string{strings.Trim(rest, `"`)},
-			jsonFieldNames(acceptedType), hint)
-	}
-	return writeError(c, http.StatusBadRequest, "request.bad_json", prefix+msg(err), nil)
+	decErr := classifyStrictDecodeError(err, acceptedType, hint, func(e error) string { return prefix + msg(e) })
+	return writeError(c, http.StatusBadRequest, decErr.code, decErr.message, decErr.details)
 }
 
 // bindErrorMessage renders a JSON bind failure into a message that says
