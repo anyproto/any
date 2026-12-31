@@ -74,11 +74,19 @@ func (e *authHTTPError) write(c echo.Context) error {
 	return writeError(c, e.status, e.code, e.message, e.details)
 }
 
+type runningWalletState uint8
+
+const (
+	runningWalletDamaged runningWalletState = iota
+	runningWalletIntactSeed
+	runningWalletIntactUpgraded
+)
+
 // runningWalletError wraps a wallet verification or upgrade failure observed
 // while verifying the on-disk wallet of an already-running standalone account.
 type runningWalletError struct {
-	err          error
-	walletIntact bool
+	err   error
+	state runningWalletState
 }
 
 func (e *runningWalletError) Error() string { return e.err.Error() }
@@ -480,15 +488,19 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 	}
 	prov, _, err := openExistingOrSeededWallet(walletPath, passkey, seed)
 	if err != nil {
-		intact := false
+		state := runningWalletDamaged
 		if parsed.mnemonic != "" && !isWalletCredentialOrStorageErr(err) {
-			if existing, _, rerr := openExistingOrSeededWallet(walletPath, passkey, walletSeed{}); rerr == nil {
+			if existing, _, rerr := openExistingOrSeededWallet(walletPath, passkey, walletSeed{}); rerr == nil && !existing.Created() {
 				if gotID, idErr := AccountID(ctx, existing); idErr == nil && gotID == accountId {
-					intact = true
+					if existing.Mnemonic() != "" {
+						state = runningWalletIntactUpgraded
+					} else {
+						state = runningWalletIntactSeed
+					}
 				}
 			}
 		}
-		return true, &runningWalletError{err: err, walletIntact: intact}
+		return true, &runningWalletError{err: err, state: state}
 	}
 	if parsed.accountId != "" {
 		gotID, err := AccountID(ctx, prov)
@@ -821,8 +833,10 @@ func classifyBootError(err error) bootErrorMapping {
 	case errors.As(err, &rwErr):
 		msg := "wallet for the running account is unreadable or damaged"
 		switch {
-		case rwErr.walletIntact:
+		case rwErr.state == runningWalletIntactSeed:
 			msg = "wallet for the running account could not be upgraded on disk; existing wallet is intact"
+		case rwErr.state == runningWalletIntactUpgraded:
+			msg = "wallet update for the running account failed on close; wallet on disk is intact"
 		case errors.Is(err, os.ErrNotExist):
 			msg = "wallet for the running account is missing on disk"
 		}

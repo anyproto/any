@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -220,10 +221,17 @@ func TestAuth_RunningRefusedUpgradeReportsIntactWallet(t *testing.T) {
 
 	// Run the RLIMIT_FSIZE case in a child test process without -test.testlogfile
 	// so lowering the process-wide limit never breaks go test's test log.
-	cmd := exec.Command(os.Args[0], "-test.run=^TestAuth_RunningRefusedUpgradeReportsIntactWallet$", "-test.v")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=30s")
 	cmd.Env = append(os.Environ(), "ANY_TEST_RLIMIT_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
+	require.Contains(t, string(out), "--- PASS: "+t.Name(), string(out))
+
+	// A write that succeeded before Close failed reports close failure without calling the wallet damaged.
+	mClose := classifyBootError(&runningWalletError{err: errors.New("close failed"), state: runningWalletIntactUpgraded})
+	assert.Equal(t, http.StatusInternalServerError, mClose.status)
+	assert.Equal(t, "internal", mClose.code)
+	assert.Equal(t, "wallet update for the running account failed on close; wallet on disk is intact", mClose.message)
 
 	// A genuinely truncated wallet on disk still reports unreadable or damaged.
 	d := newOfflineUnauthorizedDeps(t)
