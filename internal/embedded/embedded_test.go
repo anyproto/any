@@ -561,8 +561,13 @@ func TestRelayUrlsEnablesPairingCapabilityAndRejectsInvalid(t *testing.T) {
 		wantSub string
 	}{
 		{raw: "http://plaintext-relay.example.com", wantSub: "must use https://"},
+		{raw: "relay.example:443", wantSub: "must use https://"},
+		{raw: "localhost:3340", wantSub: "must use https://"},
+		{raw: "https:relay.example", wantSub: "valid https:// relay URL"},
 		{raw: "https://user:S3cr3tPW@relay.example", wantSub: "credentials, query, or fragment"},
 		{raw: "https://user:S3cr3tPW/x@relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://user:S3cr3tPWexceeds/x@relay.example", wantSub: "valid https:// relay URL"},
+		{raw: "https://relay.example/%zz missing host", wantSub: "valid https:// relay URL"},
 		{raw: "https://relay.example?token=S3cr3tPW", wantSub: "credentials, query, or fragment"},
 		{raw: "https://relay.example,https://user:S3cr3tPW@relay-2.example", wantSub: "credentials, query, or fragment"},
 		{raw: "https://r\u00e9lay.example", wantSub: "ASCII host"},

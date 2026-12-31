@@ -30,10 +30,7 @@ var pidLockLog = logger.NewNamed("pidlock")
 // Neither file is removed on normal release or on crash. Unlinking a
 // file under an OS lock lets the next process create a fresh inode and
 // lock THAT, so both would hold "the" lock. Only an aborted first boot
-// of a newly created account directory (before Release on unix, or right
-// after Release on Windows where an open server.lock cannot be unlinked)
-// and DELETE /v1/auth/login (which removes the waiting login's account dir
-// after releasing the lock) remove server.lock and server.pid.
+// of a new account dir and DELETE /v1/auth/login remove them.
 //
 // The lock file is opened only here: on aix/solaris/illumos gofrs/flock
 // falls back to POSIX fcntl records, which any close of any descriptor

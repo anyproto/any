@@ -21,6 +21,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tmc/go-iroh/relayserver"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -1020,44 +1021,122 @@ func TestAuth_TrailingGarbageAfterEmptyCredentialDoesNotMint(t *testing.T) {
 }
 
 func TestAuth_SyncRunningAccountRefusesShutdownTeardown(t *testing.T) {
-	d := newOfflineUnauthorizedDeps(t)
-	m, err := auth.GenerateMnemonic()
-	require.NoError(t, err)
-	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
-	require.NoError(t, err)
-	seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+	for _, managed := range []bool{false, true} {
+		name := "standalone"
+		if managed {
+			name = "managed"
+		}
+		t.Run(name, func(t *testing.T) {
+			d := newOfflineUnauthorizedDeps(t)
+			if managed {
+				d.cfg.Mode = config.ModeManaged
+				d.controlToken = "test-control-token"
+			}
+			m, err := auth.GenerateMnemonic()
+			require.NoError(t, err)
+			id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+			require.NoError(t, err)
+			seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
 
-	e := buildEcho(d)
-	rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			e := buildEcho(d)
+			hdrs := map[string]string{}
+			if managed {
+				hdrs[api.ControlTokenHeader] = d.controlToken
+			}
+			rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, hdrs)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	d.beginShutdown()
-	handled, err := d.syncRunningAccount(context.Background(), id, parsedAuthRequest{accountId: id, target: id})
-	assert.False(t, handled)
-	assert.ErrorIs(t, err, errServerShuttingDown)
+			d.beginShutdown()
+			handled, err := d.syncRunningAccount(context.Background(), id, parsedAuthRequest{accountId: id, target: id})
+			assert.False(t, handled)
+			assert.ErrorIs(t, err, errServerShuttingDown)
+
+			// Same-account POST during shutdown must return 503, never a false 200.
+			rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, hdrs)
+			assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+			assert.Equal(t, "server.shutting_down", errCode(t, rec.Body.Bytes()))
+		})
+	}
+
+	t.Run("standalone_concurrent_teardown_reports_unhandled", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+		seedB64 := base64.StdEncoding.EncodeToString(raw[:ed25519.SeedSize])
+
+		e := buildEcho(d)
+		rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+seedB64+`"}`, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		d.teardownEngine(logger.NewNamed("test"), api.SubscribeClosedDeauthorized)
+		handled, err := d.syncRunningStandaloneWallet(context.Background(), id, parsedAuthRequest{accountId: id, target: id})
+		assert.False(t, handled)
+		assert.NoError(t, err)
+	})
 }
 
-func TestBootEngine_ContextCancelledAfterBootCleansOrphanDir(t *testing.T) {
-	d := newOfflineUnauthorizedDeps(t)
-	m, err := auth.GenerateMnemonic()
-	require.NoError(t, err)
-	id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
-	require.NoError(t, err)
+func TestBootEngine_AbortCleansOrphanDirAndArtifacts(t *testing.T) {
+	t.Run("pre_publish_cancel_removes_orphan_dir", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
 
-	bootCtx, cancelBoot := context.WithCancel(context.Background())
-	d.onDeviceState = func(*anysyncsdk.SDK, anysyncsdk.DeviceState, bool) {
-		cancelBoot()
-	}
-	d.deviceStateSet = true
+		identity, open, _ := d.credentialForSeed(context.Background(), id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+		_, err = d.bootAccountWithCommit(context.Background(), identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{
+			prePublish: func(*engine) error { return context.Canceled },
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		_, statErr := os.Lstat(identity.Dir)
+		assert.True(t, errors.Is(statErr, os.ErrNotExist), "prePublish cancellation must remove orphan account dir")
+	})
 
-	identity, open, _ := d.credentialForSeed(bootCtx, id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
-	_, err = d.bootAccountWithCommit(bootCtx, identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{})
-	require.ErrorIs(t, err, context.Canceled)
-	_, statErr := os.Lstat(identity.Dir)
-	assert.True(t, errors.Is(statErr, os.ErrNotExist), "post-boot context cancellation must remove orphan account dir")
+	t.Run("mid_boot_cancel_removes_orphan_dir", func(t *testing.T) {
+		d := newOfflineUnauthorizedDeps(t)
+		m, err := auth.GenerateMnemonic()
+		require.NoError(t, err)
+		id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+		require.NoError(t, err)
+
+		bootCtx, cancelBoot := context.WithCancel(context.Background())
+		d.onDeviceState = func(*anysyncsdk.SDK, anysyncsdk.DeviceState, bool) {
+			cancelBoot()
+		}
+		d.deviceStateSet = true
+
+		identity, open, _ := d.credentialForSeed(bootCtx, id, append([]byte(nil), raw[:ed25519.SeedSize]...), raw)
+		_, err = d.bootAccountWithCommit(bootCtx, identity, loginCredential(identity.Dir, identity.keyPath(), open), bootCommitHooks{})
+		require.ErrorIs(t, err, context.Canceled)
+		_, statErr := os.Lstat(identity.Dir)
+		assert.True(t, errors.Is(statErr, os.ErrNotExist), "mid-boot context cancellation must remove orphan account dir")
+	})
+
+	t.Run("post_release_windows_helper_preserves_winner_pid", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "acct")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.WriteFile(config.LockPath(dir), nil, 0o600))
+		require.NoError(t, os.WriteFile(config.PIDPath(dir), []byte("99999"), 0o600))
+
+		removeDirAfterReleaseWindows(dir)
+		_, pidErr := os.Stat(config.PIDPath(dir))
+		assert.NoError(t, pidErr, "post-release Windows cleanup must not remove a live holder's server.pid")
+		_, lockErr := os.Stat(config.LockPath(dir))
+		assert.NoError(t, lockErr, "post-release Windows cleanup must not remove server.lock when server.pid is present")
+
+		require.NoError(t, os.Remove(config.PIDPath(dir)))
+		removeDirAfterReleaseWindows(dir)
+		_, dirErr := os.Lstat(dir)
+		assert.True(t, errors.Is(dirErr, os.ErrNotExist), "post-release Windows cleanup removes orphan dir once only server.lock remains")
+	})
 }
 
 func TestPair_BootRelayWarningsLoggedOnceAtBoot(t *testing.T) {
+	relaySrv := httptest.NewServer(relayserver.New())
+	defer relaySrv.Close()
+
 	const secret = "S3cr3tRelayPW"
 	for _, tc := range []struct {
 		name     string
@@ -1066,16 +1145,16 @@ func TestPair_BootRelayWarningsLoggedOnceAtBoot(t *testing.T) {
 	}{
 		{
 			name:   "all_usable_no_warning",
-			relays: []string{"https://relay.example"},
+			relays: []string{relaySrv.URL},
 		},
 		{
 			name:     "mixed_skipped_logs_once",
-			relays:   []string{"https://relay.example", "https://user:" + secret + "@relay2.example"},
+			relays:   []string{relaySrv.URL, "http://user:" + secret + "@127.0.0.1:1"},
 			wantWarn: pairSkippedRelaysWarn,
 		},
 		{
 			name:     "filtered_only_logs_once",
-			relays:   []string{"https://user:" + secret + "@relay2.example", "https://relay.example?tok=" + secret},
+			relays:   []string{"http://user:" + secret + "@127.0.0.1:1", "http://127.0.0.1:1?tok=" + secret},
 			wantWarn: pairFilteredRelaysWarn,
 		},
 	} {
@@ -1091,6 +1170,7 @@ func TestPair_BootRelayWarningsLoggedOnceAtBoot(t *testing.T) {
 			cfg.Network.Nodeconf = string(config.NodeconfPlaceholder())
 			cfg.Index.Enabled = false
 			cfg.P2P.Global.RelayUrls = tc.relays
+			cfg.P2P.Global.InsecureRelay = true
 
 			ctx, cancel := context.WithCancel(context.Background())
 			ready := make(chan string, 1)

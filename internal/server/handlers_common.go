@@ -62,25 +62,49 @@ func bindBodyStrict[T any](c echo.Context, hint string) (*T, bool) {
 	return decodeBody[T](c, true, hint)
 }
 
+type decodeJSONError struct {
+	details map[string]any
+	code    string
+	message string
+}
+
 func decodeBody[T any](c echo.Context, strict bool, hint string) (*T, bool) {
 	body, err := readBody(c)
 	if err != nil {
 		_ = writeError(c, http.StatusBadRequest, "request.bad_json", "read body: "+err.Error(), nil)
 		return nil, false
 	}
+	req, decErr := decodeJSONBytes[T](body, strict, hint)
+	if decErr != nil {
+		_ = writeError(c, http.StatusBadRequest, decErr.code, decErr.message, decErr.details)
+		return nil, false
+	}
+	return req, true
+}
+
+func decodeJSONBytes[T any](body []byte, strict bool, hint string) (*T, *decodeJSONError) {
 	req := new(T)
 	if len(body) == 0 {
-		return req, true
+		return req, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if strict {
 		dec.DisallowUnknownFields()
 	}
 	if err := dec.Decode(req); err != nil {
-		_ = strictDecodeFailed(c, err, reflect.TypeFor[T](), hint, "", bindErrorMessage[T])
-		return nil, false
+		return nil, classifyDecodeError[T](err, hint, "")
 	}
-	return req, true
+	return req, nil
+}
+
+func classifyDecodeError[T any](err error, hint, prefix string) *decodeJSONError {
+	if rest, ok := strings.CutPrefix(err.Error(), `json: unknown field `); ok {
+		unknown := []string{strings.Trim(rest, `"`)}
+		accepted := jsonFieldNames(reflect.TypeFor[T]())
+		msg, details := unknownFieldPayload(unknown, accepted, hint)
+		return &decodeJSONError{code: "request.unknown_field", message: msg, details: details}
+	}
+	return &decodeJSONError{code: "request.bad_json", message: prefix + bindErrorMessage[T](err)}
 }
 
 // strictDecodeFailed renders a JSON decode failure with the shared
@@ -206,23 +230,27 @@ func checkUnknownFields(c echo.Context, root *fastjson.Value, hint string, accep
 	return unknownFieldRejected(c, unknown, accepted, hint), true
 }
 
+func unknownFieldPayload(unknown, accepted []string, hint string) (msg string, details map[string]any) {
+	noun := "field"
+	if len(unknown) > 1 {
+		noun = "fields"
+	}
+	msg = fmt.Sprintf(`unknown %s "%s"; accepted fields: %s`, noun,
+		strings.Join(unknown, `", "`), strings.Join(accepted, ", "))
+	if hint != "" {
+		msg += "; " + hint
+	}
+	return msg, map[string]any{"fields": unknown, "accepted": accepted}
+}
+
 // unknownFieldRejected writes the 400 request.unknown_field envelope
 // shared by checkUnknownFields (fastjson handlers) and bindBodyStrict
 // (encoding/json handlers): every rejected key named, the accepted
 // vocabulary enumerated, and the callsite hint pointing at where the
 // value belongs.
 func unknownFieldRejected(c echo.Context, unknown, accepted []string, hint string) error {
-	noun := "field"
-	if len(unknown) > 1 {
-		noun = "fields"
-	}
-	msg := fmt.Sprintf(`unknown %s "%s"; accepted fields: %s`, noun,
-		strings.Join(unknown, `", "`), strings.Join(accepted, ", "))
-	if hint != "" {
-		msg += "; " + hint
-	}
-	return writeError(c, http.StatusBadRequest, "request.unknown_field", msg,
-		map[string]any{"fields": unknown, "accepted": accepted})
+	msg, details := unknownFieldPayload(unknown, accepted, hint)
+	return writeError(c, http.StatusBadRequest, "request.unknown_field", msg, details)
 }
 
 // resolveSpace fetches the Space for the :spaceId path param. On error

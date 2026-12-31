@@ -51,7 +51,13 @@ func TestAuth_RealTornSeedUpgradeRecovery(t *testing.T) {
 		}{
 			{
 				name: "temporarily_unreadable_0000",
-				off:  func(t *testing.T, wp string) { require.NoError(t, os.Chmod(wp, 0o000)) },
+				off: func(t *testing.T, wp string) {
+					if os.Geteuid() == 0 {
+						t.Skip("root bypasses 0000 file mode")
+					}
+					require.NoError(t, os.Chmod(wp, 0o000))
+					t.Cleanup(func() { _ = os.Chmod(wp, 0o600) })
+				},
 				back: func(t *testing.T, wp string) { require.NoError(t, os.Chmod(wp, 0o600)) },
 			},
 			{
@@ -183,10 +189,187 @@ func TestAuth_RealTornSeedUpgradeRecovery(t *testing.T) {
 			assert.True(t, os.IsNotExist(err), "dangling symlink target must not be created")
 		})
 
-		t.Run("fifo_does_not_block_shutdown", func(t *testing.T) {
+		t.Run("zero_and_one_byte_torn_files_recover", func(t *testing.T) {
+			for _, tc := range []struct {
+				name string
+				data []byte
+			}{
+				{"zero_bytes", nil},
+				{"one_byte_brace", []byte("{")},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					f := tearSeedWalletWithRLimit(t)
+					require.NoError(t, os.WriteFile(f.wp, tc.data, 0o600))
+
+					f.d.beginShutdown()
+					assert.False(t, f.d.hasTornWallet(f.wp))
+
+					prov, err := auth.NewFileProvider(auth.FileProviderConfig{Path: f.wp})
+					require.NoError(t, err)
+					dev1, err := prov.DeviceKey(context.Background())
+					require.NoError(t, err)
+					assert.Equal(t, f.dev0, dev1)
+				})
+			}
+		})
+
+		t.Run("preexisting_symlinked_wallet_repairs_target_and_preserves_link", func(t *testing.T) {
+			for _, stopOnly := range []bool{false, true} {
+				name := "repeat_post"
+				if stopOnly {
+					name = "clean_stop"
+				}
+				t.Run(name, func(t *testing.T) {
+					target := filepath.Join(t.TempDir(), "real-wallet.key")
+					f := tearSeedWalletWithRLimitAt(t, target)
+					require.True(t, f.d.hasTornWallet(f.wp))
+
+					if stopOnly {
+						f.d.beginShutdown()
+						assert.False(t, f.d.hasTornWallet(f.wp))
+					} else {
+						rec := doJSONWithHost(t, f.e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+f.mnemonic+`"}`, nil)
+						require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+						assert.False(t, f.d.hasTornWallet(f.wp))
+					}
+
+					lfi, err := os.Lstat(f.wp)
+					require.NoError(t, err)
+					assert.NotZero(t, lfi.Mode()&os.ModeSymlink, "pre-existing symlink must be preserved")
+					prov, err := auth.NewFileProvider(auth.FileProviderConfig{Path: f.wp})
+					require.NoError(t, err)
+					dev1, err := prov.DeviceKey(context.Background())
+					require.NoError(t, err)
+					assert.Equal(t, f.dev0, dev1)
+				})
+			}
+		})
+
+		t.Run("failed_boot_after_restore_keeps_device_key_backup", func(t *testing.T) {
+			d := newOfflineUnauthorizedDeps(t)
+			e := buildEcho(d)
+			m, err := auth.GenerateMnemonic()
+			require.NoError(t, err)
+			id, raw, err := auth.DeriveAccount(m, auth.DefaultAccountIndex)
+			require.NoError(t, err)
+			wp := config.WalletPath(d.cfg, config.AccountDir(d.root, id))
+			require.NoError(t, os.MkdirAll(filepath.Dir(wp), 0o700))
+			prov0, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp, AccountSeed: raw[:ed25519.SeedSize]})
+			require.NoError(t, err)
+			dev0, err := prov0.DeviceKey(context.Background())
+			require.NoError(t, err)
+			origBytes, err := os.ReadFile(wp)
+			require.NoError(t, err)
+
+			var origLimit syscall.Rlimit
+			require.NoError(t, syscall.Getrlimit(syscall.RLIMIT_FSIZE, &origLimit))
+			small := syscall.Rlimit{Cur: uint64(len(origBytes) - 40), Max: origLimit.Max}
+			require.NoError(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &small))
+			func() {
+				defer func() { _ = syscall.Setrlimit(syscall.RLIMIT_FSIZE, &origLimit) }()
+				rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+				require.Equal(t, http.StatusInternalServerError, rec.Code)
+			}()
+			require.True(t, d.hasTornWallet(wp))
+
+			// Operator deletes torn wallet.key; next boot restores it, then fails in OpenSDK.
+			require.NoError(t, os.Remove(wp))
+			sdkPath := sdkDataDir(filepath.Dir(wp))
+			require.NoError(t, os.WriteFile(sdkPath, nil, 0o600))
+			rec := doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			assert.True(t, d.hasTornWallet(wp), "failed boot after restore must keep backup in memory")
+
+			// Clearing the SDK blocker allows the next boot to recover the original device key.
+			require.NoError(t, os.Remove(sdkPath))
+			rec = doJSONWithHost(t, e, http.MethodPost, "/v1/auth", "", `{"mnemonic":"`+m+`"}`, nil)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.False(t, d.hasTornWallet(wp))
+
+			prov1, err := auth.NewFileProvider(auth.FileProviderConfig{Path: wp})
+			require.NoError(t, err)
+			dev1, err := prov1.DeviceKey(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, dev0, dev1)
+		})
+
+		t.Run("brace_note_and_foreign_torn_wallet_preserved_with_shutdown_warn", func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				setup func(t *testing.T, wp string) []byte
+			}{
+				{
+					name: "note_starting_with_brace",
+					setup: func(t *testing.T, wp string) []byte {
+						b := []byte("{moved to vault, ask Bob}\n")
+						require.NoError(t, os.WriteFile(wp, b, 0o600))
+						return b
+					},
+				},
+				{
+					name: "foreign_torn_wallet",
+					setup: func(t *testing.T, wp string) []byte {
+						require.NoError(t, os.Remove(wp))
+						other, err := auth.GenerateMnemonic()
+						require.NoError(t, err)
+						_, otherRaw, err := auth.DeriveAccount(other, auth.DefaultAccountIndex)
+						require.NoError(t, err)
+						_, err = auth.NewFileProvider(auth.FileProviderConfig{Path: wp, AccountSeed: otherRaw[:ed25519.SeedSize]})
+						require.NoError(t, err)
+						require.NoError(t, os.Truncate(wp, 120))
+						b, err := os.ReadFile(wp)
+						require.NoError(t, err)
+						return b
+					},
+				},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					f := tearSeedWalletWithRLimit(t)
+					want := tc.setup(t, f.wp)
+
+					core, logs := observer.New(zapcore.WarnLevel)
+					prev := authLog
+					authLog = logger.CtxLogger{Logger: zap.New(core)}
+					t.Cleanup(func() { authLog = prev })
+
+					f.d.beginShutdown()
+					got, err := os.ReadFile(f.wp)
+					require.NoError(t, err)
+					assert.Equal(t, want, got)
+					assert.GreaterOrEqual(t, logs.Len(), 1, "discarded torn wallet copy must log a warning on shutdown")
+				})
+			}
+		})
+
+		t.Run("fifo_does_not_block_auth_or_shutdown", func(t *testing.T) {
 			f := tearSeedWalletWithRLimit(t)
 			require.NoError(t, os.Remove(f.wp))
 			require.NoError(t, syscall.Mkfifo(f.wp, 0o600))
+			unblockFIFO := func() {
+				if fd, err := os.OpenFile(f.wp, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+					_, _ = fd.WriteString("x")
+					_ = fd.Close()
+				}
+			}
+			t.Cleanup(unblockFIFO)
+
+			postDone := make(chan int, 1)
+			go func() {
+				rec := doJSONWithHost(t, f.e, http.MethodPost, "/v1/auth", "", `{"accountKey":"`+f.seedB64+`"}`, nil)
+				postDone <- rec.Code
+			}()
+			select {
+			case code := <-postDone:
+				assert.Equal(t, http.StatusInternalServerError, code)
+			case <-time.After(2 * time.Second):
+				unblockFIFO()
+				require.FailNow(t, "POST /v1/auth blocked on FIFO at wallet.key")
+			}
+
+			core, logs := observer.New(zapcore.WarnLevel)
+			prev := authLog
+			authLog = logger.CtxLogger{Logger: zap.New(core)}
+			t.Cleanup(func() { authLog = prev })
 
 			done := make(chan struct{})
 			go func() {
@@ -196,11 +379,16 @@ func TestAuth_RealTornSeedUpgradeRecovery(t *testing.T) {
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
+				unblockFIFO()
 				require.FailNow(t, "beginShutdown blocked on FIFO at wallet.key")
 			}
+			assert.GreaterOrEqual(t, logs.Len(), 1, "FIFO target must log a warning on shutdown")
 		})
 
 		t.Run("unwritable_torn_file_logs_warning_on_shutdown", func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root bypasses 0400 file mode")
+			}
 			f := tearSeedWalletWithRLimit(t)
 			require.NoError(t, os.Chmod(f.wp, 0o400))
 			t.Cleanup(func() { _ = os.Chmod(f.wp, 0o600) })
@@ -227,6 +415,11 @@ type tornWalletFixture struct {
 
 func tearSeedWalletWithRLimit(t *testing.T) tornWalletFixture {
 	t.Helper()
+	return tearSeedWalletWithRLimitAt(t, "")
+}
+
+func tearSeedWalletWithRLimitAt(t *testing.T, symlinkTarget string) tornWalletFixture {
+	t.Helper()
 	d := newOfflineUnauthorizedDeps(t)
 	echoSrv := buildEcho(d)
 
@@ -249,6 +442,11 @@ func tearSeedWalletWithRLimit(t *testing.T) tornWalletFixture {
 	require.NoError(t, err)
 	require.Greater(t, len(origBytes), 64)
 
+	if symlinkTarget != "" {
+		require.NoError(t, os.Rename(wp, symlinkTarget))
+		require.NoError(t, os.Symlink(symlinkTarget, wp))
+	}
+
 	var origLimit syscall.Rlimit
 	require.NoError(t, syscall.Getrlimit(syscall.RLIMIT_FSIZE, &origLimit))
 	small := syscall.Rlimit{Cur: uint64(len(origBytes) - 40), Max: origLimit.Max}
@@ -261,7 +459,7 @@ func tearSeedWalletWithRLimit(t *testing.T) tornWalletFixture {
 
 	tornBytes, err := os.ReadFile(wp)
 	require.NoError(t, err)
-	require.True(t, isTornWalletBytes(tornBytes), "wallet must be torn on disk after RLIMIT_FSIZE failure")
+	require.True(t, isTornWalletForSaved(tornBytes, origBytes), "wallet must be torn on disk after RLIMIT_FSIZE failure")
 	return tornWalletFixture{
 		d:        d,
 		e:        echoSrv,

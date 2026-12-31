@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
@@ -156,14 +158,17 @@ func TestAcquire_ReadOnlyLockFile(t *testing.T) {
 // Acquire verifies the locked inode matches server.lock after TryLock, so a
 // peer unlinking server.lock before Release cannot leave two live winners.
 func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
-	for range 20 {
+	for range 80 {
 		dir := t.TempDir()
 		first, err := Acquire(dir)
 		require.NoError(t, err)
 
+		var ready sync.WaitGroup
+		ready.Add(2)
 		done := make(chan *Lock, 2)
 		for range 2 {
 			go func() {
+				ready.Done()
 				l, err := Acquire(dir)
 				if err == nil {
 					done <- l
@@ -172,6 +177,8 @@ func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
 				done <- nil
 			}()
 		}
+		ready.Wait()
+		time.Sleep(time.Millisecond)
 		_ = os.Remove(config.LockPath(dir))
 		_ = first.Release()
 
@@ -180,6 +187,15 @@ func TestAcquire_UnlinkedUnderHolderSerializes(t *testing.T) {
 			if l := <-done; l != nil {
 				winners = append(winners, l)
 			}
+		}
+		if len(winners) == 1 {
+			// Verify the winner holds the live server.lock inode, not an unlinked one.
+			second, serr := Acquire(dir)
+			if second != nil {
+				_ = second.Release()
+			}
+			var locked *ErrLocked
+			assert.ErrorAs(t, serr, &locked, "winner must block a fresh Acquire on the live server.lock path")
 		}
 		for _, w := range winners {
 			_ = w.Release()

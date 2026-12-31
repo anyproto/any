@@ -1765,15 +1765,22 @@ func TestPair_StopWaitsForDrainingHolderAndAbortedHolderUnreachable(t *testing.T
 		bootTestAccount(t, dH)
 		eng := dH.eng
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		_, err := dH.pairingMgr().startHolder(ctx, eng, api.DevicePairStartRequest{Mode: "display"})
-		require.Error(t, err)
-
 		pm := dH.pairingMgr()
+		h, err := pm.startHolder(context.Background(), eng, api.DevicePairStartRequest{Mode: "display"})
+		require.NoError(t, err)
+		require.NotNil(t, h.sess.Load())
+		defer h.abortAndWaitFull(pm)
+
+		got, err := pm.getHolder(eng, h.id)
+		require.NoError(t, err)
+		assert.Equal(t, h, got)
+
+		// Marking a history entry aborted hides it from getHolder even while
+		// it remains in holderHistory with a non-nil session.
 		pm.mu.Lock()
-		assert.Nil(t, pm.activeHolder)
-		assert.Empty(t, pm.holderHistory.values())
+		h.aborted = true
 		pm.mu.Unlock()
+		_, err = pm.getHolder(eng, h.id)
+		assert.ErrorIs(t, err, errPairNotFound)
 	})
 }

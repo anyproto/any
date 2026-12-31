@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -250,7 +251,7 @@ func validateOptions(opts Options) error {
 	}
 	for i, raw := range splitAddrs(opts.RelayUrls) {
 		if _, err := pairing.NormalizeRelayURL(raw, false); err != nil {
-			return fmt.Errorf("%w: relayUrls[%d]: %s", ErrBadOptions, i, relayURLRefusalReason(err))
+			return fmt.Errorf("%w: relayUrls[%d]: %s", ErrBadOptions, i, relayURLRefusalReason(raw, err))
 		}
 	}
 	assembled := assembleConfig(opts)
@@ -260,11 +261,13 @@ func validateOptions(opts Options) error {
 	return nil
 }
 
-// relayURLRefusalReason translates pairing.NormalizeRelayURL failures into
-// fixed, secret-free descriptions so raw URLs never appear in error messages.
-func relayURLRefusalReason(err error) string {
+// STOPGAP: pairing.NormalizeRelayURL exports no error sentinels; inspect its
+// message text and raw input to return fixed, secret-free refusal reasons.
+func relayURLRefusalReason(raw string, err error) string {
 	msg := err.Error()
 	switch {
+	case strings.HasPrefix(msg, "parse relay url:"), strings.HasPrefix(msg, "relay url rejected by transport:"):
+		return "is not a valid https:// relay URL"
 	case strings.Contains(msg, "empty or padded"):
 		return "must not be empty or padded"
 	case strings.Contains(msg, "invalid utf-8"):
@@ -274,6 +277,12 @@ func relayURLRefusalReason(err error) string {
 	case strings.Contains(msg, "disallowed"):
 		return "contains disallowed control or invisible characters"
 	case strings.Contains(msg, "userinfo, query, or fragment"):
+		if u, parseErr := url.Parse(raw); parseErr == nil && u.Opaque != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" {
+			if strings.EqualFold(u.Scheme, "https") {
+				return "is not a valid https:// relay URL"
+			}
+			return "must use https://"
+		}
 		return "must not contain credentials, query, or fragment"
 	case strings.Contains(msg, "must use https"), strings.Contains(msg, "unsupported relay url scheme"):
 		return "must use https://"

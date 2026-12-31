@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -460,11 +459,15 @@ func (d *deps) syncRunningStandaloneWallet(ctx context.Context, accountId string
 	if err := d.maybeRestoreTornWallet(walletPath); err != nil {
 		return true, &runningWalletError{err: err}
 	}
-	if _, statErr := os.Stat(walletPath); statErr != nil {
+	fi, statErr := os.Stat(walletPath)
+	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) && parsed.accountId != "" {
 			return true, errAccountNotFound
 		}
 		return true, &runningWalletError{err: fmt.Errorf("wallet unavailable: %w", statErr)}
+	}
+	if !fi.Mode().IsRegular() {
+		return true, &runningWalletError{err: errors.New("wallet path is not a regular file")}
 	}
 
 	passkey, err := config.ResolvePasskey(d.cfg, false)
@@ -638,40 +641,16 @@ func bindAuthRequest(c echo.Context) (req *api.AuthRequest, explicitField string
 			message: "read body: " + err.Error(),
 		}
 	}
-	req, httpErr = decodeAuthBody(body)
-	if httpErr != nil {
-		return nil, "", httpErr
+	req, decErr := decodeJSONBytes[api.AuthRequest](body, true, authRequestHint)
+	if decErr != nil {
+		return nil, "", &authHTTPError{
+			status:  http.StatusBadRequest,
+			code:    decErr.code,
+			message: decErr.message,
+			details: decErr.details,
+		}
 	}
 	return req, findExplicitCredentialField(body), nil
-}
-
-func decodeAuthBody(body []byte) (*api.AuthRequest, *authHTTPError) {
-	req := new(api.AuthRequest)
-	if len(body) == 0 {
-		return req, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(req); err != nil {
-		if rest, ok := strings.CutPrefix(err.Error(), `json: unknown field `); ok {
-			field := strings.Trim(rest, `"`)
-			accepted := jsonFieldNames(reflect.TypeFor[api.AuthRequest]())
-			msg := fmt.Sprintf(`unknown field "%s"; accepted fields: %s; %s`,
-				field, strings.Join(accepted, ", "), authRequestHint)
-			return nil, &authHTTPError{
-				status:  http.StatusBadRequest,
-				code:    "request.unknown_field",
-				message: msg,
-				details: map[string]any{"fields": []string{field}, "accepted": accepted},
-			}
-		}
-		return nil, &authHTTPError{
-			status:  http.StatusBadRequest,
-			code:    "request.bad_json",
-			message: bindErrorMessage[api.AuthRequest](err),
-		}
-	}
-	return req, nil
 }
 
 func findExplicitCredentialField(body []byte) string {

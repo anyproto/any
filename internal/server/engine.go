@@ -280,18 +280,16 @@ func (a bootArtifacts) cleanup() {
 	if !a.indexDirExisted {
 		_ = os.RemoveAll(a.indexDir)
 	}
-	if a.removeDir && runtime.GOOS != "windows" {
-		removeDirIfOnlyLockFiles(a.dir)
+	if a.removeDir {
+		removeLockArtifactsBeforeRelease(a.dir)
 	}
 }
 
-// cleanupPostRelease finishes orphan account directory removal on Windows,
-// where server.lock cannot be unlinked while the handle is still open. Because
-// Go opens files without FILE_SHARE_DELETE on Windows, a concurrent winner's
-// open server.lock prevents os.Remove from disturbing it.
+// cleanupPostRelease finishes orphan dir removal on Windows after server.lock
+// closes; an open winner lock fails os.Remove without disturbing server.pid.
 func (a bootArtifacts) cleanupPostRelease() {
 	if a.removeDir && runtime.GOOS == "windows" {
-		removeDirIfOnlyLockFiles(a.dir)
+		removeDirAfterReleaseWindows(a.dir)
 	}
 }
 
@@ -340,12 +338,37 @@ func dirContainsOnlyLockFiles(dir string) bool {
 	return true
 }
 
-func removeDirIfOnlyLockFiles(dir string) {
+func dirContainsOnlyLockFile(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.Name() != "server.lock" {
+			return false
+		}
+	}
+	return true
+}
+
+func removeLockArtifactsBeforeRelease(dir string) {
 	if !dirContainsOnlyLockFiles(dir) {
 		return
 	}
 	_ = os.Remove(config.PIDPath(dir))
-	_ = os.Remove(config.LockPath(dir))
+	if runtime.GOOS != "windows" {
+		_ = os.Remove(config.LockPath(dir))
+		_ = os.Remove(dir)
+	}
+}
+
+func removeDirAfterReleaseWindows(dir string) {
+	if !dirContainsOnlyLockFile(dir) {
+		return
+	}
+	if err := os.Remove(config.LockPath(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return
+	}
 	_ = os.Remove(dir)
 }
 
@@ -388,12 +411,12 @@ func bootEngine(ctx context.Context, cfg config.Config, root string, id *Identit
 	pinned, err := checkNetworkPin(id.Dir, networkId)
 	if err != nil {
 		canRemove := !dirExisted && id.Dir != root
-		if canRemove && runtime.GOOS != "windows" {
-			removeDirIfOnlyLockFiles(id.Dir)
+		if canRemove {
+			removeLockArtifactsBeforeRelease(id.Dir)
 		}
 		_ = lock.Release()
 		if canRemove && runtime.GOOS == "windows" {
-			removeDirIfOnlyLockFiles(id.Dir)
+			removeDirAfterReleaseWindows(id.Dir)
 		}
 		return nil, err
 	}
