@@ -85,8 +85,9 @@ whose relay URL matches one of the scanner's configured
   upgrades `wallet.key` in place, tightening permissions to `0600` and
   preserving `deviceKey` (same `peerId`), passkey encryption, and symlinks. A
   refused upgrade leaves `wallet.key` usable as-is; if `wallet.key` itself is
-  damaged, delete it and log in with the recovery phrase — or pair the device
-  again if it has no phrase — which mints a fresh device key.
+  damaged, stop the server if it is running, delete `wallet.key`, and log in
+  with the recovery phrase — or pair the device again if it has no phrase —
+  which mints a fresh device key.
 - **`POST /v1/auth/derive {"mnemonic": "…", "index"?: N}`** derives
   `{accountId, accountKey}` from a BIP-39 phrase without touching disk or
   booting an engine, so a managed host can migrate from storing a phrase to
@@ -160,8 +161,8 @@ Holder states: `waiting` → `awaiting_approval` → `awaiting_code` →
   the call can take several seconds and can fail directly with no session
   created (`503 pair.relay_unreachable`, `503 pair.peer_disconnected`,
   `409 pair.busy` when this server already has an active session in that role
-  or the displayer is already claimed, or `409 pair.rejected`). After `201`,
-  the session can still move to `failed` during admission (`pair.busy`,
+  or the displayer is already claimed, `409 pair.rejected`, or
+  `409 pair.expired`). After `201`, the session can still move to `failed` during admission (`pair.busy`,
   `pair.rejected`, `pair.expired`, or `pair.peer_disconnected` if not
   admitted within 5 s); a displayer that is already claimed or has just ended
   can surface either on `POST …/pair` or on the session after `201`, so
