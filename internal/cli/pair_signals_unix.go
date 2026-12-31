@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 )
 
@@ -36,18 +37,34 @@ func isNullDeviceFile(f *os.File) bool {
 	if err != nil {
 		return false
 	}
-	ni, err := os.Stat(os.DevNull)
-	if err != nil {
-		return false
-	}
-	if os.SameFile(fi, ni) {
-		return true
-	}
+	ni, nerr := os.Stat(os.DevNull)
+	return isNullDeviceInfo(fi, ni, nerr)
+}
+
+func isNullDeviceInfo(fi, ni os.FileInfo, nerr error) bool {
 	const charDev = os.ModeDevice | os.ModeCharDevice
-	if fi.Mode()&charDev != charDev || ni.Mode()&charDev != charDev {
+	if fi == nil || fi.Mode()&charDev != charDev {
 		return false
 	}
-	fs, ok1 := fi.Sys().(*syscall.Stat_t)
-	ns, ok2 := ni.Sys().(*syscall.Stat_t)
-	return ok1 && ok2 && fs.Rdev != 0 && uint64(fs.Rdev) == uint64(ns.Rdev)
+	if nerr == nil && ni != nil && ni.Mode()&charDev == charDev {
+		if os.SameFile(fi, ni) {
+			return true
+		}
+		fs, ok1 := fi.Sys().(*syscall.Stat_t)
+		ns, ok2 := ni.Sys().(*syscall.Stat_t)
+		return ok1 && ok2 && fs.Rdev != 0 && uint64(fs.Rdev) == uint64(ns.Rdev)
+	}
+	fs, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && isPlatformNullRdev(uint64(fs.Rdev))
+}
+
+func isPlatformNullRdev(rdev uint64) bool {
+	switch runtime.GOOS {
+	case "linux":
+		return rdev == 0x0103 // major 1, minor 3
+	case "darwin":
+		return rdev == (3<<24)|2 // major 3, minor 2
+	default:
+		return false
+	}
 }

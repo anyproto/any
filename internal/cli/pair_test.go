@@ -930,7 +930,6 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(releaseNow)
 		f := newFakePairServer()
 		f.startFn = func(w http.ResponseWriter, _ *http.Request) {
 			close(inStart)
@@ -944,6 +943,7 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 			})
 		}
 		addr := startFakePairHTTP(t, f)
+		t.Cleanup(releaseNow)
 
 		parentCtx := context.Background()
 		sigCtx, cancelSig := context.WithCancel(parentCtx)
@@ -981,7 +981,6 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(releaseNow)
 		f := newFakePairServer()
 		f.startFn = func(_ http.ResponseWriter, r *http.Request) {
 			close(inStart)
@@ -991,6 +990,7 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 			}
 		}
 		addr := startFakePairHTTP(t, f)
+		t.Cleanup(releaseNow)
 
 		parentCtx := context.Background()
 		sigCtx, cancelSig := context.WithCancel(parentCtx)
@@ -1031,7 +1031,6 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(releaseNow)
 		f := newFakePairServer()
 		f.mode = "managed"
 		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
@@ -1041,6 +1040,7 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		}
 		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
 		addr := startFakePairHTTP(t, f)
+		t.Cleanup(releaseNow)
 
 		parentCtx := context.Background()
 		sigCtx, cancelSig := context.WithCancel(parentCtx)
@@ -1100,7 +1100,6 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 
 		inAuth := make(chan struct{})
 		release := make(chan struct{})
-		t.Cleanup(func() { close(release) })
 		f := newFakePairServer()
 		f.mode = "managed"
 		f.authFn = func(w http.ResponseWriter, r *http.Request) {
@@ -1112,6 +1111,7 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		}
 		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
 		addr := startFakePairHTTP(t, f)
+		t.Cleanup(func() { close(release) })
 
 		parentCtx := context.Background()
 		sigCtx, cancelSig := context.WithCancel(parentCtx)

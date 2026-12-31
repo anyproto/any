@@ -442,3 +442,58 @@ func TestPairCLI_FailedCancelWarnsOnStderr(t *testing.T) {
 	assert.Equal(t, 1, c.waitExit(t))
 	assert.Contains(t, c.stderr.String(), "WARNING: failed to cancel pairing session")
 }
+
+type fakeStatFileInfo struct {
+	os.FileInfo
+	mode os.FileMode
+	sys  any
+}
+
+func (f fakeStatFileInfo) Mode() os.FileMode { return f.mode }
+func (f fakeStatFileInfo) Sys() any          { return f.sys }
+
+func TestPairCLI_NullDeviceDetection(t *testing.T) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	defer devNull.Close()
+	assert.True(t, isNullDeviceFile(devNull))
+
+	devZero, err := os.Open("/dev/zero")
+	require.NoError(t, err)
+	defer devZero.Close()
+	assert.False(t, isNullDeviceFile(devZero), "non-null character device must not be treated as /dev/null")
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "out")
+	require.NoError(t, err)
+	defer tmpFile.Close()
+	assert.False(t, isNullDeviceFile(tmpFile))
+
+	ni, err := os.Stat(os.DevNull)
+	require.NoError(t, err)
+	ns, ok := ni.Sys().(*syscall.Stat_t)
+	require.True(t, ok)
+
+	// Separate inode with the same character-device rdev (e.g. private /dev/null mount).
+	sameRdev := *ns
+	sameRdev.Ino++
+	altNull := fakeStatFileInfo{FileInfo: ni, mode: ni.Mode(), sys: &sameRdev}
+	assert.False(t, os.SameFile(altNull, ni))
+	assert.True(t, isNullDeviceInfo(altNull, ni, nil), "char device matching /dev/null rdev must be detected")
+
+	// Separate inode with a different rdev must NOT match (guards against accepting all char devices).
+	otherRdev := *ns
+	otherRdev.Ino++
+	otherRdev.Rdev++
+	altChar := fakeStatFileInfo{FileInfo: ni, mode: ni.Mode(), sys: &otherRdev}
+	assert.False(t, isNullDeviceInfo(altChar, ni, nil), "char device with different rdev must not match")
+
+	// Regular file mode must never match even if sys carries the same rdev.
+	regInfo := fakeStatFileInfo{FileInfo: ni, mode: 0o600, sys: &sameRdev}
+	assert.False(t, isNullDeviceInfo(regInfo, ni, nil))
+
+	// Missing or regular-file /dev/null still falls back to platform rdev on Linux/Darwin.
+	zeroInfo, err := devZero.Stat()
+	require.NoError(t, err)
+	assert.True(t, isNullDeviceInfo(altNull, nil, os.ErrNotExist))
+	assert.False(t, isNullDeviceInfo(zeroInfo, nil, os.ErrNotExist))
+}
