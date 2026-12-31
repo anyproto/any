@@ -37,5 +37,17 @@ func isNullDeviceFile(f *os.File) bool {
 		return false
 	}
 	ni, err := os.Stat(os.DevNull)
-	return err == nil && os.SameFile(fi, ni)
+	if err != nil {
+		return false
+	}
+	if os.SameFile(fi, ni) {
+		return true
+	}
+	const charDev = os.ModeDevice | os.ModeCharDevice
+	if fi.Mode()&charDev != charDev || ni.Mode()&charDev != charDev {
+		return false
+	}
+	fs, ok1 := fi.Sys().(*syscall.Stat_t)
+	ns, ok2 := ni.Sys().(*syscall.Stat_t)
+	return ok1 && ok2 && fs.Rdev != 0 && uint64(fs.Rdev) == uint64(ns.Rdev)
 }

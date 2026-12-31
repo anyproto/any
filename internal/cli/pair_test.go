@@ -928,6 +928,9 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 	t.Run("start_post_cancel_grace_cancels_session", func(t *testing.T) {
 		inStart := make(chan struct{})
 		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseNow)
 		f := newFakePairServer()
 		f.startFn = func(w http.ResponseWriter, _ *http.Request) {
 			close(inStart)
@@ -967,15 +970,68 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		}
 		cancelSig()
 		time.Sleep(30 * time.Millisecond)
-		close(release)
+		releaseNow()
 		err := <-done
 		require.Error(t, err)
 		assert.True(t, f.hasCall("DELETE /v1/auth/pair/p1"), "expected session cancel after in-flight start completed")
 	})
 
+	t.Run("start_post_hang_cancelled_by_signal", func(t *testing.T) {
+		inStart := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseNow)
+		f := newFakePairServer()
+		f.startFn = func(_ http.ResponseWriter, r *http.Request) {
+			close(inStart)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		addr := startFakePairHTTP(t, f)
+
+		parentCtx := context.Background()
+		sigCtx, cancelSig := context.WithCancel(parentCtx)
+		var outBuf, errBuf bytes.Buffer
+		lr := newLineReader(strings.NewReader(""))
+		defer lr.close()
+
+		r := &authPairRunner{
+			parentCtx: parentCtx,
+			ctx:       sigCtx,
+			opts:      authPairOpts{noQR: true},
+			stdout:    &outBuf,
+			outErr:    &pairStderr{w: &errBuf},
+			lr:        lr,
+			cl:        client.New(addr, 5*time.Second),
+			streamCl:  client.New(addr, 0).WithoutTimeout(),
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.run() }()
+		select {
+		case <-inStart:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "POST /v1/auth/pair was never reached")
+		}
+		start := time.Now()
+		cancelSig()
+		select {
+		case err := <-done:
+			require.Error(t, err)
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "hung start POST was not cancelled on signal")
+		}
+		assert.Less(t, time.Since(start), time.Second)
+	})
+
 	t.Run("managed_post_claim_cancel_finishes_authorize_without_delete", func(t *testing.T) {
 		inAuth := make(chan struct{})
 		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseNow)
 		f := newFakePairServer()
 		f.mode = "managed"
 		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
@@ -1011,12 +1067,30 @@ func TestPairCLI_ContextCancellationPortable(t *testing.T) {
 		}
 		cancelSig()
 		time.Sleep(30 * time.Millisecond)
-		close(release)
+		releaseNow()
 		err := <-done
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "authorized on server before signal")
 		assert.Contains(t, outBuf.String(), "SEEDSEEDSEED")
 		assert.False(t, f.hasCall("DELETE /v1/auth/pair/p1"), "must not send DELETE after key was claimed and authorized")
+	})
+
+	t.Run("managed_finished_login_sends_no_delete", func(t *testing.T) {
+		f := newFakePairServer()
+		f.mode = "managed"
+		f.authFn = func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(api.AuthResponse{AccountId: "Aacc"})
+			f.snaps <- api.AuthPairSnapshot{State: "completed", AccountId: "Aacc", PeerId: "12D3KooW"}
+			f.snaps <- api.SubscribeClosedSessionEnded
+		}
+		f.snaps <- api.AuthPairSnapshot{State: "granted", AccountId: "Aacc"}
+		addr := startFakePairHTTP(t, f)
+
+		stdout, _, err := runCLICmd(t, addr, "", "", "auth", "pair", "--no-qr", "--yes")
+		require.NoError(t, err)
+		assert.Contains(t, stdout, "SEEDSEEDSEED")
+		assert.True(t, f.hasCall("POST /v1/auth"))
+		assert.False(t, f.hasCall("DELETE /v1/auth/pair/p1"), "completed managed login must not send DELETE")
 	})
 
 	t.Run("managed_authorize_outliving_grace_cancels_and_reports_unknown", func(t *testing.T) {
