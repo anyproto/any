@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/labstack/echo/v4"
 
@@ -103,9 +104,9 @@ func (d *deps) blocksPatch(c echo.Context) error {
 	if done {
 		return errResp
 	}
-	blockId := c.Param("blockId")
-	if blockId == "" {
-		return writeError(c, http.StatusBadRequest, "request.missing_field", "blockId required", nil)
+	blockId, errResp, done := blockIdParam(c)
+	if done {
+		return errResp
 	}
 
 	req, ok := bindBodyStrict[api.BlockPatchRequest](c, "")
@@ -144,15 +145,34 @@ func (d *deps) blocksDelete(c echo.Context) error {
 	if done {
 		return errResp
 	}
-	blockId := c.Param("blockId")
-	if blockId == "" {
-		return writeError(c, http.StatusBadRequest, "request.missing_field", "blockId required", nil)
+	blockId, errResp, done := blockIdParam(c)
+	if done {
+		return errResp
 	}
 	res, err := editor.Delete(c.Request().Context(), sp, objectId, collection, blockId)
 	if err != nil {
 		return blockOpError(c, err, sp.Id(), objectId)
 	}
 	return c.JSON(http.StatusOK, modifyResultToAPI(res))
+}
+
+// blockIdParam reads the :blockId path segment. The segment is still
+// percent-encoded only when the URL carries a RawPath; decoding it
+// otherwise would decode twice.
+func blockIdParam(c echo.Context) (blockId string, errResp error, done bool) {
+	blockId = c.Param("blockId")
+	if c.Request().URL.RawPath != "" {
+		unescaped, err := url.PathUnescape(blockId)
+		if err != nil {
+			return "", writeError(c, http.StatusBadRequest, "request.invalid_field",
+				"blockId must be percent-encoded", nil), true
+		}
+		blockId = unescaped
+	}
+	if blockId == "" {
+		return "", writeError(c, http.StatusBadRequest, "request.missing_field", "blockId required", nil), true
+	}
+	return blockId, nil, false
 }
 
 // blockOpError maps blocks-package errors to the canonical envelope.

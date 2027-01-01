@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/anyproto/any-store/v2/anyenc"
+	"github.com/anyproto/any-store/v2/query"
 
 	"github.com/anyproto/any-sync-sdk/space"
 
@@ -244,7 +245,20 @@ func Patch(ctx context.Context, sp space.Space, objectId, collection, blockId st
 // with the same id would be rejected by the SDK's tombstone rule.
 // Children of the deleted block aren't cascaded automatically; the
 // caller (or the markdown bulk path) is responsible for cleaning up.
+// An id the collection never held is ErrNotFound; a repeated delete
+// succeeds, so a client can retry one.
 func Delete(ctx context.Context, sp space.Space, objectId, collection, blockId string) (space.ModifyResult, error) {
+	_, err := sp.Query(objectId, collection).
+		Filter(query.Key{Path: []string{"id"}, Filter: query.NewComp(query.CompOpEq, blockId)}).
+		Projection(space.ProjectionOpts{IncludeDeleted: true}).
+		One(ctx)
+	if err != nil {
+		if errors.Is(err, space.ErrNotFound) {
+			return space.ModifyResult{}, ErrNotFound
+		}
+		return space.ModifyResult{}, fmt.Errorf("blocks: Delete: lookup: %w", err)
+	}
+
 	res, err := sp.Delete(ctx, space.DeleteBatch{
 		ObjectId:  objectId,
 		Dataset:   collection,

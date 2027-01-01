@@ -41,8 +41,9 @@ import (
 //  7. PATCH the middle block (set text + style); GET reflects the new
 //     value, untouched neighbours unchanged.
 //  8. PATCH unset clears the style.
-//  9. DELETE the first block; subsequent PATCH/DELETE on its id return
-//     404 blocks.not_found.
+//  9. DELETE the first block; a later PATCH on its id returns 404
+//     blocks.not_found, a repeated DELETE 200. DELETE of an id that
+//     never existed returns 404 blocks.not_found.
 //  10. Nested tree: create two children under the surviving top-level
 //     block; list returns parent-then-children in DFS order.
 //  11. Validation envelopes: POST without `type` → 400
@@ -149,8 +150,7 @@ func TestE2E_EditorBlocksBinary(t *testing.T) {
 		t.Errorf("post-unset style = %+v, want nil", listed.Records[1].Style)
 	}
 
-	// 9. Delete first; subsequent ops on its id return 404
-	// blocks.not_found.
+	// 9. Delete first.
 	mustStatus(t, http.MethodDelete, objBase+"/editor/editor_blocks/blocks/"+first.Id, "",
 		http.StatusOK)
 
@@ -165,8 +165,8 @@ func TestE2E_EditorBlocksBinary(t *testing.T) {
 	}
 
 	// PATCH on a tombstoned block surfaces 404 (Patch reads the record
-	// first to keep edits author-checkable). DELETE is idempotent at
-	// the SDK layer — the second delete returns 200 with no effect.
+	// first to keep edits author-checkable). A repeated DELETE returns
+	// 200, so a client can retry one.
 	var env api.ErrorEnvelope
 	mustJSON(t, http.MethodPatch, objBase+"/editor/editor_blocks/blocks/"+first.Id,
 		`{"set":{"text":"resurrect"}}`, http.StatusNotFound, &env)
@@ -175,6 +175,13 @@ func TestE2E_EditorBlocksBinary(t *testing.T) {
 	}
 	mustStatus(t, http.MethodDelete, objBase+"/editor/editor_blocks/blocks/"+first.Id, "",
 		http.StatusOK)
+
+	env = api.ErrorEnvelope{}
+	mustJSON(t, http.MethodDelete, objBase+"/editor/editor_blocks/blocks/noSuchBlock", "",
+		http.StatusNotFound, &env)
+	if env.Error.Code != api.ErrBlockNotFound {
+		t.Errorf("DELETE of an unknown id: code = %q, want %q", env.Error.Code, api.ErrBlockNotFound)
+	}
 
 	// 10. Nested tree: create two children under `second` (which
 	// survives the delete). The bare /query returns a flat list sorted
@@ -231,8 +238,8 @@ func TestE2E_EditorBlocksBinary(t *testing.T) {
 //     inserted, one unchanged → diff stats reflect that mix.
 //  4. PUT "" empties the dataset.
 //  5. Path-segment safety: the SDK suffixes batch-derived ids with
-//     `:N`; PATCH and DELETE on a suffixed id round-trip through
-//     echo's :blockId param without escaping.
+//     `:N`; PATCH and DELETE accept a suffixed id in the :blockId
+//     segment both raw and with the colon percent-encoded.
 func TestE2E_EditorMarkdownRoundTrip(t *testing.T) {
 	if _, err := os.Stat(stagingFixture); err != nil {
 		t.Skipf("staging fixture not present at %s: %v", stagingFixture, err)
@@ -340,40 +347,46 @@ func TestE2E_EditorMarkdownRoundTrip(t *testing.T) {
 
 	// 5. Path-segment safety. Batched markdown PUT produces ids with a
 	// `:N` suffix; the standard :blockId route param must accept them
-	// without escaping. Three blocks → two suffixed ids on the same
-	// ChangeId base.
+	// raw and with the colon as `%3A`. Three blocks → two suffixed ids
+	// on the same ChangeId base.
 	batched := "first batched\n\nsecond batched\n\nthird batched"
 	batchResp := putMarkdown(t, mdURL, batched)
 	if len(batchResp.Inserted) != 3 {
 		t.Fatalf("batched PUT inserted = %d, want 3", len(batchResp.Inserted))
 	}
 	listed = listBlocks(t, objBase)
-	var suffixed string
+	var suffixed []string
 	for _, b := range listed.Records {
 		if strings.Contains(b.Id, ":") {
-			suffixed = b.Id
-			break
+			suffixed = append(suffixed, b.Id)
 		}
 		if strings.ContainsAny(b.Id, "/") {
 			t.Fatalf("block id %q contains `/` — separator regressed; routes will 404", b.Id)
 		}
 	}
-	if suffixed == "" {
+	if len(suffixed) != 2 {
 		ids := make([]string, 0, len(listed.Records))
 		for _, b := range listed.Records {
 			ids = append(ids, b.Id)
 		}
-		t.Fatalf("no `:`-suffixed id in batched PUT result: %v", ids)
+		t.Fatalf("want two `:`-suffixed ids in batched PUT result: %v", ids)
 	}
 
-	patchBlock(t, objBase, suffixed, `{"set":{"text":"patched batched"}}`)
-	mustStatus(t, http.MethodDelete, objBase+"/editor/editor_blocks/blocks/"+suffixed, "",
-		http.StatusOK)
-
-	listed = listBlocks(t, objBase)
-	for _, b := range listed.Records {
-		if b.Id == suffixed {
-			t.Errorf("suffixed block %s not tombstoned", suffixed)
+	segments := []string{suffixed[0], strings.ReplaceAll(suffixed[1], ":", "%3A")}
+	for i, segment := range segments {
+		id := suffixed[i]
+		patchBlock(t, objBase, segment, `{"set":{"text":"patched batched"}}`)
+		for _, b := range listBlocks(t, objBase).Records {
+			if b.Id == id && b.Text != "patched batched" {
+				t.Errorf("PATCH via %q: text = %q", segment, b.Text)
+			}
+		}
+		mustStatus(t, http.MethodDelete, objBase+"/editor/editor_blocks/blocks/"+segment, "",
+			http.StatusOK)
+		for _, b := range listBlocks(t, objBase).Records {
+			if b.Id == id {
+				t.Errorf("DELETE via %q left the block live", segment)
+			}
 		}
 	}
 }
