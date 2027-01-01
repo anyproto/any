@@ -68,6 +68,11 @@ type ChatAgentMeta struct {
 	// server; clients key their rendering (a stop mark, a warning) on
 	// it instead of parsing the text.
 	Outcome string `json:"outcome,omitempty"`
+	// React asks the agent serving the chat to treat this message as
+	// input and start a run on it (a finished job's result, another
+	// agent's question). Absent = the agent skips it, as it skips its
+	// own replies. A message without the group is always input.
+	React bool `json:"react,omitempty"`
 }
 
 // ChatSendRequest is the body of POST /v1/spaces/:spaceId/objects/:objectId/messages.

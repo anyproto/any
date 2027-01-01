@@ -26,17 +26,18 @@ any chat send $SPACE $CHAT "Looking at the last 20 issues…" --agent-name bao -
 
 | Field | Rule |
 |---|---|
-| `name` | required, non-empty, ≤ 256 bytes — the display label |
+| `name` | required, non-empty, ≤ 1024 bytes — the display label |
 | `debugLink` | optional, ≤ 2 KiB; by convention `any://<spaceId>/<objectId>#turn_<n>` so a UI can deep-link from a message to the turn that produced it |
 | `done` | required boolean — `false` while the run is still going |
 | `outcome` | optional, ≤ 64 bytes — how a run that did not end normally ended; the runtime's terminal bubbles use `interrupted` and `error`, with the run id as `debugLink` |
+| `react` | optional boolean — `true` asks the agent serving the chat to start a run on the message; absent, the agent skips it |
 
 The group is a UI hint, not a signature: `creator` is still the change signer. It is immutable post-create and rejected with `400 chat.agent_invalid` on violations.
 
 Two client conventions follow from `done`:
 
 - **Typing indicator** — cycle one while the *last* message in the chat is an agent message with `done: false`. Every run ends with a `done: true` message, including a run the host interrupted.
-- **Self-filtering** — an agent subscribed to `chat_messages` responds only to messages where `agent` is absent (typed by a human) or posted under another agent name.
+- **Self-filtering** — an agent subscribed to `chat_messages` responds only to messages where `agent` is absent (typed by a human) or `agent.react` is `true`.
 
 Interim assistant text before a tool call posts as a `done: false` bubble; the final reply posts with `done: true`. Markdown links in a reply whose destination is an `any://` object or file URL become chat attachments automatically, so the UI shows chips without a hand-built map. Details of the message shape: [Chat](../types/chat.html).
 
@@ -66,7 +67,7 @@ Underneath, the transport is the server's [process registry](../notifications/pr
 
 Callers own the throttle: tick per work chunk or percentage step, and at least every 45 seconds on slow jobs (a running row unseen that long expires; the next tick re-registers it).
 
-**Notify on done.** Pass `notify=` — the agent-space config or a `{spaceId, chatId}` — and the terminal call posts a visible chat message under the agent identity `trigger:<job>` ("Job X is DONE — 4200/4200" or "FAILED: …"). Because the message is not under the serving agent's own name, it triggers the conversation loop like a user message: the agent answers it with the chat history in context, and the nudge is visible and attributed rather than impersonating the user. Best-effort — a notification hiccup never fails the job.
+**Notify on done.** Pass `notify=` — the agent-space config or a `{spaceId, chatId}` — and the terminal call posts a visible chat message with `agent.react: true` ("Job X is DONE — 4200/4200" or "FAILED: …"). Because the message is not under the serving agent's own name, it triggers the conversation loop like a user message: the agent answers it with the chat history in context, and the nudge is visible and attributed rather than impersonating the user. Best-effort — a notification hiccup never fails the job.
 
 > **Note.** The registry is a live view with staleness expiry, not a log. A client that reconnects after a bar finished sees nothing; use the notify message or the job's own state object for history.
 

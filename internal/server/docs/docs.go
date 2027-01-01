@@ -1036,6 +1036,10 @@ const docTemplate = `{
                     "outcome": {
                         "description": "Outcome says how the run behind a done:true message ended when\nit did not end normally — ` + "`" + `interrupted` + "`" + ` (the user stopped it),\n` + "`" + `error` + "`" + ` (it died). Absent on a normal reply. Opaque to the\nserver; clients key their rendering (a stop mark, a warning) on\nit instead of parsing the text.",
                         "type": "string"
+                    },
+                    "react": {
+                        "description": "React asks the agent serving the chat to treat this message as\ninput and start a run on it (a finished job's result, another\nagent's question). Absent = the agent skips it, as it skips its\nown replies. A message without the group is always input.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"

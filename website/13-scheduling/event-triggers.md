@@ -41,7 +41,7 @@ Always set `spaceId` for a chat outside the agent space. A subscription on an ob
 
 - **One watch per chat.** The owning device subscribes once per distinct `(spaceId, objectId)` across its enabled event triggers, and stops the subscription when no trigger needs it — disabled, repinned away, deleted or tripped.
 - **New messages only.** An added message fires; a reaction toggle or a text edit on an existing message never does.
-- **Never its own output.** A message whose `agent.name` is this agent's name, or an agent message with no name, does not fire. A message from another agent identity (a `trigger:<job>` nudge, a peer agent) does.
+- **Agent messages only on request.** A message a person typed fires. A message with an `agent` group fires only when `agent.react` is `true`, so an agent's own output never fires its own trigger.
 - **Live only**, mirroring cron: the subscription snapshot on connect only marks what already exists as seen, so a message that arrived while the owner was down or disconnected never fires later. An event that lands while the agent is still waiting for its overlays to sync is dropped, not queued.
 
 The program receives the record's `args` plus an `event` object:

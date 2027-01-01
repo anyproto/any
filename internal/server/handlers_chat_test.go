@@ -388,6 +388,18 @@ func TestServer_Chat_Agent(t *testing.T) {
 		t.Errorf("outcome agent = %+v, want {bao run_0123abcd true interrupted}", msg.Agent)
 	}
 
+	// A job's result the agent must answer — react round-trips.
+	rec = doJSON(t, e, http.MethodPost, base+"/chat/messages",
+		`{"text":"Job done.","agent":{"name":"bao","done":true,"react":true}}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("send react: %d %s", rec.Code, rec.Body.String())
+	}
+	res = decodeModifyResult(t, rec.Body.Bytes())
+	msg = getChatMsg(t, e, base, res.RecordIds[0])
+	if msg.Agent == nil || !msg.Agent.React || !msg.Agent.Done {
+		t.Errorf("react agent = %+v, want react and done", msg.Agent)
+	}
+
 	// A break signal: control group, no text — accepted and read back.
 	rec = doJSON(t, e, http.MethodPost, base+"/chat/messages", `{"text":"","control":{"kind":"break","hard":true}}`)
 	if rec.Code != http.StatusCreated {

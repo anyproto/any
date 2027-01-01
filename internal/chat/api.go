@@ -70,6 +70,9 @@ func Send(ctx context.Context, sp space.Space, objectId string, opts SendOpts) (
 		if opts.Agent.Outcome != "" {
 			agent[FieldAgentOutcome] = opts.Agent.Outcome
 		}
+		if opts.Agent.React {
+			agent[FieldAgentReact] = true
+		}
 		payload[FieldAgent] = agent
 	}
 	if len(opts.Attachments) > 0 {

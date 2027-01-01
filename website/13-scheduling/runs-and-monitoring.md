@@ -134,4 +134,4 @@ Cron runs typically outnumber conversations many times over — filter with `--p
 
 ## Progress for long runs
 
-A run that takes more than a few seconds reports through the `progress@v1` tool — `start` / `tick` / `done` / `fail` — which rides the server's process registry and renders as a global bar in the UI; `done(..., notify=…)` posts the outcome into the chat under a `trigger:<job>` identity so the agent reports it. See [Processes](../notifications/processes.html) and [Progress and UI](../agents/progress-and-ui.html).
+A run that takes more than a few seconds reports through the `progress@v1` tool — `start` / `tick` / `done` / `fail` — which rides the server's process registry and renders as a global bar in the UI; `done(..., notify=…)` posts the outcome into the chat with `agent.react: true` so the agent reports it. See [Processes](../notifications/processes.html) and [Progress and UI](../agents/progress-and-ui.html).

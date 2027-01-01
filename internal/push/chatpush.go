@@ -107,7 +107,7 @@ const defaultOwnDeviceDelay = 2 * time.Second
 // An agent's terminal message (`agent.done: true`) gets a second,
 // deferred leg to the owner's own devices (notifyOwnDevices): it is
 // signed with the owner's key, so the broadcast above never reaches
-// the owner's phone. Service nudges (agent name `trigger:*`) get the
+// the owner's phone. Messages that ask for a reaction (`agent.react`) get the
 // broadcast only — they start a run, and the reply that follows is
 // the one worth a buzz.
 func (s *Service) NotifyChatMessage(sp space.Space, objectId, msgId string) {
@@ -132,7 +132,7 @@ func (s *Service) NotifyChatMessage(sp space.Space, objectId, msgId string) {
 		}
 		s.Enqueue(sp.Id(), topics, payload, sha256hex(objectId), false, false)
 		if rec.GetBool(chat.FieldAgent, chat.FieldAgentDone) &&
-			!chat.IsNudgeAgentName(string(rec.GetStringBytes(chat.FieldAgent, chat.FieldAgentName))) {
+			!chat.AsksReaction(rec) {
 			s.notifyOwnDevices(ctx, sp, objectId, msgId, payload)
 		}
 	})

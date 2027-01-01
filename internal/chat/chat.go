@@ -94,6 +94,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/anyproto/any-store/v2/anyenc"
 	"github.com/anyproto/any-sync-sdk/handler"
 )
 
@@ -138,19 +139,20 @@ const (
 	FieldAgentDebugLink = "debugLink"
 	FieldAgentDone      = "done"
 	FieldAgentOutcome   = "outcome"
+	FieldAgentReact     = "react"
 )
 
-// AgentNameNudgePrefix marks a service nudge: a message a program
-// posts under a `trigger:<job>` agent name to start a run (anybao's
-// progress and connector programs; any-ui keys its typing indicator
-// on it). It is input to the agent, not a reply to the user: it
-// counts unread like any terminal agent message, but push leaves the
-// phone to the reply that follows.
-const AgentNameNudgePrefix = "trigger:"
-
-// IsNudgeAgentName reports whether an agent name marks a service nudge.
-func IsNudgeAgentName(name string) bool {
-	return strings.HasPrefix(name, AgentNameNudgePrefix)
+// AsksReaction reports whether an agent message is input to the agent
+// serving the chat (`agent.react: true`): a job's result, or another
+// agent's question. The agent starts a run on it. It counts unread like
+// any terminal agent message, but push leaves the phone to the reply
+// that follows.
+//
+// Bridge (2027-01-01): programs written before the flag ask by a
+// `trigger:<job>` agent name.
+func AsksReaction(rec *anyenc.Value) bool {
+	return rec.GetBool(FieldAgent, FieldAgentReact) ||
+		strings.HasPrefix(string(rec.GetStringBytes(FieldAgent, FieldAgentName)), "trigger:")
 }
 
 // Attachment sub-record keys. Each attachment in the attachments map
@@ -187,9 +189,10 @@ const (
 // normally — `interrupted`, `error`; opaque to the server). v5: the
 // create-only `control` group ({kind, hard?}) — a signal to the agent
 // (`break`), a message that needs no text. v6: the author may replace
-// `attachments` after create, and empty `text` beside them. The SDK
+// `attachments` after create, and empty `text` beside them. v7: the
+// optional `agent.react` sub-field, and a longer `agent.name`. The SDK
 // carries the label without comparing it, so it holds no peer back.
-const dataVersion = "chat_messages-v6"
+const dataVersion = "chat_messages-v7"
 
 // handlerVersion is this handler's LOCAL logic version — bumped when a
 // change to the handler makes rows already materialized on disk wrong,
@@ -205,7 +208,7 @@ const (
 	MaxTextBytes         = 32 * 1024 // ~heart's 8000 utf-16 cps × 4
 	MaxReplyIdBytes      = 256
 	MaxEmojiBytes        = 64
-	MaxAgentNameBytes    = 256
+	MaxAgentNameBytes    = 1024 // 256 characters in any script
 	MaxDebugLinkBytes    = 2 * 1024
 	MaxAgentOutcomeBytes = 64
 
@@ -292,7 +295,7 @@ func NewModule() handler.Module {
 // members and other devices). a type's property values live in the shared `objects`
 // namespace, not here. reactions / attachments / agent carry nested
 // keyspaces (emoji→accountId→ts, attachmentId→{type,link},
-// {name,debugLink,done}) so they declare an unconstrained object
+// {name,debugLink,done,outcome,react}) so they declare an unconstrained object
 // shape.
 //
 // Every field carries a description; a descriptor (docs/27-descriptors.md)
@@ -321,7 +324,7 @@ func datasetSchema() handler.Schema {
 			{Id: FieldReplyToMessageId, Name: "Reply To", Schema: str(), Scope: handler.ScopeSynced,
 				Description: "Id of the message this one replies to."},
 			{Id: FieldAgent, Name: "Agent", Schema: obj(), Scope: handler.ScopeSynced,
-				Description: "Agent authorship hint {name, debugLink, done, outcome}; set once on send."},
+				Description: "Agent authorship hint {name, debugLink, done, outcome, react}; set once on send."},
 			{Id: FieldReactions, Name: "Reactions", Schema: obj(), Scope: handler.ScopeSynced,
 				Description: "Reactions by emoji, then by identity, to the instant reacted."},
 			{Id: FieldAttachments, Name: "Attachments", Schema: obj(), Scope: handler.ScopeSynced,

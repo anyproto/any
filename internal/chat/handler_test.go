@@ -384,6 +384,14 @@ func TestBeforeCreate_AcceptsAgent(t *testing.T) {
 				agent.Set(FieldAgentDebugLink, a.NewString("run_0123abcd"))
 			},
 		},
+		{
+			name: "react — a job's result the agent answers",
+			build: func(a *anyenc.Arena, agent *anyenc.Value) {
+				agent.Set(FieldAgentName, a.NewString(strings.Repeat("🦊", 256)))
+				agent.Set(FieldAgentDone, a.NewTrue())
+				agent.Set(FieldAgentReact, a.NewTrue())
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -559,6 +567,20 @@ func TestBeforeCreate_Rejects(t *testing.T) {
 				return setRoot(a, p)
 			},
 			wantIn: "agent.outcome must be non-empty",
+		},
+		{
+			name: "agent react not a boolean",
+			build: func(a *anyenc.Arena) *handler.RecordChange {
+				p := a.NewObject()
+				p.Set(FieldText, a.NewString("hi"))
+				agent := a.NewObject()
+				agent.Set(FieldAgentName, a.NewString("bao"))
+				agent.Set(FieldAgentDone, a.NewTrue())
+				agent.Set(FieldAgentReact, a.NewString("yes"))
+				p.Set(FieldAgent, agent)
+				return setRoot(a, p)
+			},
+			wantIn: "agent.react must be a boolean",
 		},
 		{
 			name: "agent name too long",
