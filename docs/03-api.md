@@ -2948,8 +2948,9 @@ Each key in `set` is a dotted field path applied as one `$set` op.
 Each entry in `unset` is a dotted path applied as one `$unset`. Both
 fields are optional; an empty patch is a no-op — no change is produced,
 so the result carries `recordIds=[blockId]` with an empty `versionId`.
-All ops land in a single any-sync change (one VersionId). An unknown
-`blockId` is `404 blocks.not_found`.
+All ops land in a single any-sync change (one VersionId). An unknown or
+deleted `blockId` is `404 blocks.not_found`. The `:blockId` segment may
+be percent-encoded (`:` as `%3A`), here and on delete.
 
 Required fields cannot be `$unset`-ed (`type`, `nav`, `nav.parentId`,
 `nav.pos`), and only `type`, `text`, `style[.<key>]` and
@@ -2971,7 +2972,9 @@ Response: `200` with the shared write result (`recordIds=[blockId]`,
 → 200 with the shared write result `{versionId, changeId, recordIds}`
 (`recordIds=[blockId]`). Tombstones the record (sticky — re-creating
 the same id is rejected). Children of the deleted block are NOT
-cascaded; the client deletes the descendants explicitly.
+cascaded; the client deletes the descendants explicitly. A `blockId`
+the collection never held is `404 blocks.not_found`. Deleting an
+already deleted block answers 200, so a client can retry a delete.
 
 ##### Subscribe
 
