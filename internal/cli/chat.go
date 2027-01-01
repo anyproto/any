@@ -43,6 +43,7 @@ func newChatSendCmd() *cobra.Command {
 		agentName      string
 		agentDebugLink string
 		agentDone      bool
+		agentReact     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "send <spaceId> <objectId>",
@@ -55,9 +56,9 @@ func newChatSendCmd() *cobra.Command {
 			}
 			var agent *api.ChatAgentMeta
 			if agentName != "" {
-				agent = &api.ChatAgentMeta{Name: agentName, DebugLink: agentDebugLink, Done: agentDone}
-			} else if agentDebugLink != "" || cmd.Flags().Changed("agent-done") {
-				return fmt.Errorf("--agent-debug-link / --agent-done require --agent-name")
+				agent = &api.ChatAgentMeta{Name: agentName, DebugLink: agentDebugLink, Done: agentDone, React: agentReact}
+			} else if agentDebugLink != "" || cmd.Flags().Changed("agent-done") || agentReact {
+				return fmt.Errorf("--agent-debug-link / --agent-done / --agent-react require --agent-name")
 			}
 			cl := newClient(flags.Timeout)
 			out, err := cl.ChatSend(cmd.Context(), args[0], args[1], api.ChatSendRequest{
@@ -77,6 +78,7 @@ func newChatSendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&agentName, "agent-name", "", "mark this message as agent-authored under this display name")
 	cmd.Flags().StringVar(&agentDebugLink, "agent-debug-link", "", "debug drill-down link (any://spaceId/objectId#turn_N); requires --agent-name")
 	cmd.Flags().BoolVar(&agentDone, "agent-done", true, "agent run liveness: false while the run is still going; requires --agent-name")
+	cmd.Flags().BoolVar(&agentReact, "agent-react", false, "ask the agent serving the chat to start a run on this message; requires --agent-name")
 	return cmd
 }
 

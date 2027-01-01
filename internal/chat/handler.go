@@ -345,6 +345,8 @@ func validateControl(v *anyenc.Value) error {
 //   - `outcome` — optional, non-empty string when present,
 //     ≤ MaxAgentOutcomeBytes; opaque to the server (the agent's own
 //     vocabulary — `interrupted`, `error`)
+//   - `react` — optional boolean; true asks the serving agent to start
+//     a run on the message
 //   - no unknown sub-fields (bump dataVersion when adding any)
 func validateAgent(v *anyenc.Value) error {
 	if v.Type() != anyenc.TypeObject {
@@ -397,6 +399,11 @@ func validateAgent(v *anyenc.Value) error {
 			hasDone = true
 			if val.Type() != anyenc.TypeTrue && val.Type() != anyenc.TypeFalse {
 				visitErr = rejectCreate("agent.done must be a boolean")
+				return
+			}
+		case FieldAgentReact:
+			if val.Type() != anyenc.TypeTrue && val.Type() != anyenc.TypeFalse {
+				visitErr = rejectCreate("agent.react must be a boolean")
 				return
 			}
 		case FieldAgentOutcome:

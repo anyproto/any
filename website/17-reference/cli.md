@@ -184,7 +184,7 @@ any editor edit $SP $DOC --old '- [ ] buy milk' --new '- [x] buy milk'
 
 ```
 any chat send   <spaceId> <objectId> --text S | --file FILE|-  [--reply-to MSG]
-                [--agent-name N] [--agent-debug-link L] [--agent-done=false]
+                [--agent-name N] [--agent-debug-link L] [--agent-done=false] [--agent-react]
 any chat edit   <spaceId> <objectId> <msgId> --text S | --file FILE|-
 any chat delete <spaceId> <objectId> <msgId>
 any chat react  <spaceId> <objectId> <msgId> <emoji>          # toggle

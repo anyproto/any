@@ -5018,7 +5018,8 @@ message as written by an agent acting on the signer's behalf (vs typed
 by the signer directly). It is NOT cryptographically verified —
 `creator` is still the change signer; the group is a UI hint. Fields:
 
-- `name` — required, non-empty, ≤ 256 bytes. Display label.
+- `name` — required, non-empty, ≤ 1024 bytes (256 characters in any
+  script). Display label; nothing keys on it.
 - `debugLink` — optional, non-empty when present, ≤ 2 KiB. Opaque to
   the server; by convention `any://<spaceId>/<debugLogObjectId>` with
   an optional `#turn_<n>` fragment (1-based LLM-turn ordinal) so a UI
@@ -5033,10 +5034,14 @@ by the signer directly). It is NOT cryptographically verified —
   did not end normally — `interrupted` (the user stopped it), `error`
   (it died); absent on a normal reply. Clients key a stop mark or a
   warning on it instead of parsing the text.
+- `react` — optional boolean. `true` asks the agent serving the chat
+  to treat the message as input and start a run on it: a finished
+  job's result, another agent's question. Absent or `false`, the agent
+  skips the message, as it skips its own replies.
 
-No unknown sub-fields. Immutable post-create as a group. Typical use:
-an agent subscribed to `chat_messages` ignores its own messages
-(`agent` present) and only responds to human ones (`agent` absent).
+No unknown sub-fields. Immutable post-create as a group. An agent
+subscribed to `chat_messages` responds to a message when `agent` is
+absent (a person typed it) or `agent.react` is `true`.
 Omitted from responses when unset.
 
 `attachments` is an optional map keyed by short opaque

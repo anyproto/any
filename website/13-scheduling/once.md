@@ -92,4 +92,4 @@ Records accumulate; delete the ones you no longer want as history. A deleted id 
 
 ## Delayed work, not just reminders
 
-`program` is any resolvable program spec and `args` is free JSON, so a `once` is also "run this backfill at 02:00" or "retry that export in an hour". A detached job can end with a visible nudge — `progress.done(..., notify=…)` posts its outcome into the chat under a `trigger:<job>` identity so the agent reports it with history in context; see [Progress and UI](../agents/progress-and-ui.html).
+`program` is any resolvable program spec and `args` is free JSON, so a `once` is also "run this backfill at 02:00" or "retry that export in an hour". A detached job can end with a visible nudge — `progress.done(..., notify=…)` posts its outcome into the chat with `agent.react: true` so the agent reports it with history in context; see [Progress and UI](../agents/progress-and-ui.html).

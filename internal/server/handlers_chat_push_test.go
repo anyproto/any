@@ -292,16 +292,16 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 	assert.Equal(t, "Alice", nm.SenderName)
 	assert.Equal(t, "bao", nm.AgentName)
 
-	// 3. Service nudge (agent name `trigger:*`, done:true): broadcast
+	// 3. Message that asks for a reaction (`agent.react`, done:true): broadcast
 	//    only — the agent's reply that follows is the one worth a buzz.
-	send(`{"text":"[trigger: progress] Job 'index-notes' in space 'bao' is DONE. Report this briefly to the user.","agent":{"name":"trigger:index-notes","done":true}}`)
+	send(`{"text":"[trigger: progress] Job 'index-notes' in space 'bao' is DONE. Report this briefly to the user.","agent":{"name":"bao","done":true,"react":true}}`)
 	job = waitPushJob(t, jobs)
 	require.False(t, job.ownDevices)
 	require.False(t, job.silent)
 	wantPushTopics(t, job, "chats", "chats/"+chatSha)
 	nm = decode(job).NewMessagePayload
 	assert.Equal(t, "Alice", nm.SenderName)
-	assert.Equal(t, "trigger:index-notes", nm.AgentName)
+	assert.Equal(t, "bao", nm.AgentName)
 	wantNoPushJob(t, jobs, 3*delay)
 
 	// 4. Read within the delay: the own-devices leg is dropped. The

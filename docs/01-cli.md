@@ -431,7 +431,7 @@ any editor edit $SPID $OBJID --old '- [ ] buy milk' --new '- [x] buy milk'
 
 ```
 any chat send   <spaceId> <objectId> --text "..." | --file FILE|-  [--reply-to <msgId>]
-                [--agent-name NAME [--agent-debug-link LINK] [--agent-done=false]]
+                [--agent-name NAME [--agent-debug-link LINK] [--agent-done=false] [--agent-react]]
 any chat edit   <spaceId> <objectId> <msgId> --text "..." | --file FILE|-
 any chat delete <spaceId> <objectId> <msgId>
 any chat react  <spaceId> <objectId> <msgId> <emoji>
@@ -450,8 +450,8 @@ pipes in cleanly (`cat msg.md | any chat send … --file -`). Edit and
 delete only work on your own messages (server returns 403 otherwise).
 React is a toggle — adds the emoji on the first call, removes on the
 second. `--agent-name` marks the message agent-authored under that
-display name; `--agent-debug-link` and `--agent-done` (default true)
-require it (`03-api.md` § Chat). `read` marks a message and everything
+display name; `--agent-debug-link`, `--agent-done` (default true) and
+`--agent-react` (ask the agent serving the chat to answer it) require it (`03-api.md` § Chat). `read` marks a message and everything
 before it read, `read-all` the whole chat, `reactions-read` a message's
 reactions; they print nothing on success. Read state is the account's,
 so an agent never marks read a chat it serves (`16-chat.md` § Things
