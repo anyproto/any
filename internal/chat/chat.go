@@ -92,6 +92,7 @@ package chat
 
 import (
 	"context"
+	"strings"
 
 	"github.com/anyproto/any-store/v2/anyenc"
 	"github.com/anyproto/any-sync-sdk/handler"
@@ -146,8 +147,12 @@ const (
 // agent's question. The agent starts a run on it. It counts unread like
 // any terminal agent message, but push leaves the phone to the reply
 // that follows.
+//
+// Bridge (2027-01-01): programs written before the flag ask by a
+// `trigger:<job>` agent name.
 func AsksReaction(rec *anyenc.Value) bool {
-	return rec.GetBool(FieldAgent, FieldAgentReact)
+	return rec.GetBool(FieldAgent, FieldAgentReact) ||
+		strings.HasPrefix(string(rec.GetStringBytes(FieldAgent, FieldAgentName)), "trigger:")
 }
 
 // Attachment sub-record keys. Each attachment in the attachments map

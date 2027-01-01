@@ -304,6 +304,12 @@ func TestServer_ChatPushHooks_AgentOwnDevices(t *testing.T) {
 	assert.Equal(t, "bao", nm.AgentName)
 	wantNoPushJob(t, jobs, 3*delay)
 
+	//    A program written before the flag asks by its `trigger:` name.
+	send(`{"text":"Job done.","agent":{"name":"trigger:index-notes","done":true}}`)
+	job = waitPushJob(t, jobs)
+	require.False(t, job.ownDevices)
+	wantNoPushJob(t, jobs, 3*delay)
+
 	// 4. Read within the delay: the own-devices leg is dropped. The
 	//    read-all itself enqueues a silent job; nothing loud may follow.
 	//    A longer delay here keeps the read-all (a write tx plus the

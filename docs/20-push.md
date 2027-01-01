@@ -192,7 +192,8 @@ best-effort, never block or fail the HTTP response
   per-chat ones — nobody else matches, a muted chat stays silent).
   Those are the mention topics, so an owner in `mentions` mode gets
   every agent reply: a reply from your agent is addressed to you.
-  Messages that ask for a reaction (`agent.react: true`) get the
+  Messages that ask for a reaction (`agent.react: true`, or a
+  `trigger:` agent name from an older program) get the
   broadcast only — they start a run, and the reply that follows is the
   one worth a buzz. A
   reply read within the window — the desktop viewport rule through
